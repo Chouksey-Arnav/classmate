@@ -1,0 +1,7 @@
+# Netlify: the site is the Next.js app in apps/web, not the repo root (deploying the root is what gives a 404).
+# Netlify detects Next.js here and adds its runtime automatically. Set SUPPORT_EMAIL (and GEMINI_API_KEY for the
+# iPhone backend) under Site configuration → Environment variables.
+[build]
+  base = "apps/web"
+  command = "npm run build"
+  publish = ".next"

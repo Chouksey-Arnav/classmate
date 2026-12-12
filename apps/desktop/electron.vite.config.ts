@@ -11,6 +11,8 @@ export default defineConfig({
   main: {
     tsconfig,
     plugins: [externalizeDepsPlugin()],
+    // Only an https:// URL is baked in; anything else is ignored rather than shipping a plaintext or typo'd server.
+    define: { __CLASSMATE_BACKEND__: JSON.stringify(/^https:\/\/[^\s/]+/.test(process.env.CLASSMATE_BACKEND_URL ?? '') ? process.env.CLASSMATE_BACKEND_URL!.replace(/\/+$/, '') : '') },
     build: { rollupOptions: { input: resolve(__dirname, 'src/main/index.ts') } },
   },
   preload: {

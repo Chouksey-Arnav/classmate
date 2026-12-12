@@ -1,75 +1,103 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PageEffects } from '@/components/landing/Chrome';
-import { HeroDemo } from '@/components/landing/HeroDemo';
+import { Download } from '@/components/landing/Download';
+import { MacStage } from '@/components/landing/MacStage';
 import { QuizSnip } from '@/components/landing/QuizSnip';
-import { LearnScreen, PlanScreen } from '@/components/landing/screens';
-import { AskSnip, AutoSnip, LearnSnip, MemorySnip, PlanSnip } from '@/components/landing/Snippets';
+import { AwaySnip, HandsSnip, LearnSnip, PlanSnip, VaultSnip } from '@/components/landing/Snippets';
 import { SUPPORT_EMAIL } from '@/lib/site';
 
-// Rule for every line on this page: only claim what the app does today (docs/PRODUCT.md, App Review 2.3.1).
-// No "Hey, Classmate" (no wake word yet), no App Store badge (not live yet), no invented users, schools or stats.
+// Rule for every line on this page: only claim what the Mac app (apps/desktop) does today. See docs/PRODUCT.md,
+// "Desktop app". The website is the front door; everything happens in the app, so the page explains and downloads.
+// No invented users, schools or stats. No "first AI agent for students".
 
 const FEATURES: { tone: string; title: string; body: string; tryIt: string; snip: ReactNode }[] = [
   {
-    tone: 'plum',
-    title: 'Quick answers, read out loud',
-    body: 'Vocab, a date, a formula. Simple questions come back in a second or two. Tap the speaker and Classmate reads the answer while your eyes stay on your paper.',
-    tryIt: '“define osmosis”',
-    snip: <AskSnip />,
-  },
-  {
     tone: 'clay',
-    title: 'Snap the page, get the next step',
-    body: 'Stuck on a worksheet? Take a picture. Classmate reads your work, finds where it went off track, and gives you the next step, not the answer sheet.',
-    tryIt: '“take picture”',
+    title: 'Stuck? It looks at what you’re looking at',
+    body: 'Ask about the question on your screen, or hold your paper up to the camera. Classmate finds where your work went off track and gives you the next step. Not the answer key.',
+    tryIt: '“look at my screen, I’m stuck”',
     snip: <LearnSnip />,
   },
   {
+    tone: 'plum',
+    title: 'Opens things so you don’t have to hunt',
+    body: 'Saved links first, then your installed apps, then the website. It can also click, type and scroll on command, and it stops the moment you say “stop”.',
+    tryIt: '“open Perplexity”',
+    snip: <HandsSnip />,
+  },
+  {
+    tone: 'sand',
+    title: 'Auto mode handles the setup while you’re away',
+    body: 'Hand off the slow part: sorting files, gathering sources, building notes. It pauses as soon as you touch the mouse, asks before anything that submits or sends, and leaves a briefing in Notes.',
+    tryIt: '“organise my bio notes while I shower”',
+    snip: <AwaySnip />,
+  },
+  {
+    tone: 'sage',
+    title: 'Tasks, reminders and focus timers',
+    body: 'A small task list sits in the corner of your screen. Reminders chime with a “Do it now” button, and Pomodoro remembers your work and break lengths.',
+    tryIt: '“remind me to study bio at 9pm”',
+    snip: <PlanSnip />,
+  },
+  {
     tone: 'slate',
-    title: 'Quizzes and diagrams when they help',
-    body: 'Flows, timelines, tables, worked math and tap-to-answer quizzes, drawn right in the reply. Go ahead, answer this one.',
+    title: 'Quizzes and diagrams you can pin',
+    body: 'Flows, timelines, worked math and tap-to-answer quizzes come with the answer when they help. Pin one beside your work, or sketch on top of your screen.',
     tryIt: '“quiz me on the cell cycle”',
     snip: <QuizSnip />,
   },
   {
-    tone: 'sage',
-    title: 'A plan that pings you',
-    body: 'Type it however you want: due dates, reminders, focus timers. Every reminder fires even when the app is closed, including the 9 pm “stop and submit”.',
-    tryIt: '“bio test fri 8am”',
-    snip: <PlanSnip />,
-  },
-  {
-    tone: 'sand',
-    title: 'Hand it off, come back to a head start',
-    body: 'Say what’s due and how long you have. Auto builds a timed plan and does the slow prep: thesis options, an outline, flashcards. One tap adds it to your plan.',
-    tryIt: '“Bio test on cells Tuesday. Prep me”',
-    snip: <AutoSnip />,
-  },
-  {
-    tone: 'slate',
-    title: 'It remembers your classes',
-    body: 'Teachers, test days, the docs you open every day, so you never explain twice. It all stays on your phone, and you can see and delete every item.',
-    tryIt: '“save this link as my TED Talk”',
-    snip: <MemorySnip />,
+    tone: 'clay',
+    title: 'Logins, kept locked',
+    body: 'Optional. Save a school login and Classmate can sign you in during Auto mode. It’s encrypted by your Mac, the AI never sees it, and it only fills on the exact site you saved.',
+    tryIt: 'Logins tab → Add',
+    snip: <VaultSnip />,
   },
 ];
 
 const FAQ: [string, string][] = [
-  ['What does Classmate actually do?', 'It’s a study companion on your iPhone. It answers quick questions, helps with homework you snap a picture of, quizzes you, plans what’s due with reminders and focus timers, and remembers your classes so it never needs the backstory twice.'],
   [
-    'Is using Classmate cheating?',
-    'No. Classmate is built to coach. It explains, quizzes you, plans your time and gives you the next step when you’re stuck. It doesn’t write graded work, take tests or submit anything for you.',
+    'What does Classmate actually do?',
+    'It’s a study companion that lives on your Mac. Say “Hey Classmate” or press ⌥⇧Space and it shows up over whatever you’re working on. It helps with the problem on your screen or on your paper, opens your stuff, keeps your tasks and reminders, and does the slow setup in Auto mode while you’re away.',
   ],
-  ['How is it different from ChatGPT?', 'It’s built for school. It gives the next step instead of the full answer on homework, it knows your teachers, links and due dates, it turns plans into real reminders, and it reads answers out loud.'],
-  ['Does it need my school login?', 'No, and it never will. Classmate doesn’t ask for, read or store passwords. Anything that looks like one is blocked before it leaves your phone.'],
+  ['Is using Classmate cheating?', 'No. It explains, quizzes you, plans your time and gives you the next step when you’re stuck. It doesn’t write graded work, take tests or submit anything for you. Auto mode stops and asks before anything that submits, sends, buys or deletes.'],
+  [
+    'Why does my Mac say it can’t check Classmate?',
+    'This is a free test build, and it isn’t notarized by Apple yet. The first time you open it, macOS blocks it. Go to System Settings → Privacy & Security, scroll down, and click Open Anyway. You only do this once per install.',
+  ],
+  [
+    'Do I need an AI key?',
+    'For now, yes. A Claude key (from console.anthropic.com) unlocks everything. A Gemini key works for questions, but not for Auto mode or on-screen help. Both companies only let adults (18+) hold a key, so if you’re under 18, a parent or guardian sets it up. You pay that company for what you use. The key is encrypted with your Mac’s keychain and goes only to them.',
+  ],
   [
     'Who sees what I tell it?',
-    'Your memory, links and plan live only on your phone. When you ask a question, it goes to the AI service that writes the answer, only after you agree, and only to answer you. Classmate doesn’t keep your chats, never sells them and never uses them for ads.',
+    'Your notes, tasks, links and memory stay on your Mac. A question, plus a screenshot or photo if you asked it to look, goes to the AI company behind your key, only to answer you. “Hey Classmate” listening runs on your Mac and sends nothing. Classmate doesn’t sell your data or show ads.',
   ],
-  ['Can I use it without the AI?', 'Yes. Pick “Not now, just the planner” when you start. Reminders, focus timers, memory and quick links all work. Turn AI answers on or off in Settings anytime.'],
-  ['What if an answer is wrong?', 'Tap Report under the reply. It’s hidden right away and sent to us to review.'],
-  ['When can I get it?', 'Classmate is an iPhone app in final testing. It’s coming to the App Store soon.'],
+  [
+    'Does it store my passwords?',
+    'Only if you add one in the Logins tab, and that’s off until you do. Passwords are encrypted by your Mac’s keychain, never shown to the AI, and filled only on the exact https site you saved. Check your school’s rules before saving a school login.',
+  ],
+  [
+    'Which permissions does it ask for, and why?',
+    'Microphone for “Hey Classmate”. Screen Recording to look at your screen when you ask. Accessibility to click and type for you. Camera only when you show it paper. Skip any of them and the rest still works.',
+  ],
+  ['Windows? iPhone?', 'Windows is next. An iPhone version is in testing. Right now, Classmate is for Mac.'],
+];
+
+const INSTALL: { title: string; body: ReactNode }[] = [
+  { title: 'Download and drag', body: 'Open the .dmg and drag Classmate into Applications.' },
+  {
+    title: 'Open it once, then allow it',
+    body: (
+      <>
+        macOS blocks the first open because this test build isn’t notarized yet. Click <b>Done</b>, then go to <b>System Settings → Privacy &amp; Security</b>, scroll
+        down and click <b>Open Anyway</b>.
+      </>
+    ),
+  },
+  { title: 'Add your AI key', body: 'Paste a Claude key when Classmate asks (it powers Auto mode and on-screen help; a Gemini key covers questions only). Under 18? A parent or guardian sets this up.' },
+  { title: 'Say “Hey Classmate”', body: 'Or press ⌥⇧Space. Turn on the wake word in Settings → Voice, and allow only the permissions for features you want.' },
 ];
 
 export default function Home() {
@@ -90,6 +118,7 @@ export default function Home() {
           <nav className="nav-links" aria-label="Main">
             <a href="#features">Features</a>
             <a href="#guardrails">Guardrails</a>
+            <a href="#install">Install</a>
             <a href="#faq">FAQ</a>
           </nav>
           <div className="nav-end">
@@ -97,7 +126,7 @@ export default function Home() {
               Support
             </Link>
             <a className="btn dark sm" href="#get">
-              Get Classmate
+              Download
             </a>
           </div>
         </div>
@@ -106,54 +135,34 @@ export default function Home() {
       <main id="main">
         <div className="wrap">
           <section className="hero">
-            <a className="announce" href="#features">
+            <a className="announce" href="#install">
               <span className="dot" aria-hidden />
-              Snap a worksheet, get the next step
+              Free test build for Mac
               <b>
-                See how <span aria-hidden>›</span>
+                How to install <span aria-hidden>›</span>
               </b>
             </a>
-            <h1>
-              Homework help that gets you <em>unstuck.</em>
-            </h1>
+            <h1>A study partner that sits right on your Mac.</h1>
             <p className="lede">
-              Classmate answers quick questions, walks you through the problem you’re stuck on, plans what’s due and remembers your classes. It coaches you to the answer.
-              It never does the work for you.
+              Say “Hey Classmate” and it’s there, over whatever you’re working on. It looks at the problem you’re stuck on and coaches you to the next step, opens your
+              stuff, keeps your tasks, and does the slow setup while you’re away. It never does the graded work for you.
             </p>
-            <div className="hero-cta">
-              <a className="btn dark" href="#get">
-                Coming soon on iPhone
-              </a>
-              <a className="btn link" href="#features">
-                See what it does <span className="arrow">→</span>
-              </a>
-            </div>
+            <Download compact />
           </section>
 
-          <div className="field sage stage reveal" aria-label="Classmate on iPhone: Learn, Ask and Plan">
-            <div className="side left">
-              <LearnScreen />
-            </div>
-            <HeroDemo />
-            <div className="side">
-              <PlanScreen />
-            </div>
-            <div className="stage-caption" aria-hidden>
-              <span>Live demo · tap the quiz</span>
-            </div>
-          </div>
+          <MacStage />
 
           <section className="principle reveal">
             <p className="display">Guided steps, never shortcuts. Built to make you better at school, not to get you in trouble with it.</p>
-            <small>For high school students, on iPhone.</small>
+            <small>For high school students, on macOS 12 or newer.</small>
           </section>
 
           <section className="section" id="features">
             <div className="head reveal">
-              <h2>Ask, snap, plan, prep. One place.</h2>
+              <h2>Everything happens in the app. Ask out loud, or just press a key.</h2>
               <p className="sub">
-                Classmate stays with you through the whole assignment. Quick answers when you need a fact, the next step when you’re stuck, a plan with reminders for
-                what’s due, and a memory for your classes so you never start from zero.
+                The website is just the front door. Classmate runs on your Mac, sees your screen when you ask, works with your apps, and keeps your notes and tasks on your
+                computer.
               </p>
             </div>
             <div className="cards">
@@ -172,9 +181,7 @@ export default function Home() {
 
           <section className="section" id="guardrails" style={{ paddingTop: 24 }}>
             <div className="head reveal">
-              <h2>
-                Guided steps, <em>never</em> shortcuts.
-              </h2>
+              <h2>Guided steps, never shortcuts.</h2>
               <p className="sub">Most AI apps hand you the answer. Classmate hands you the next step, because that’s the one you’ll remember on the test.</p>
             </div>
 
@@ -211,8 +218,8 @@ export default function Home() {
                 <h3>The slow, boring setup</h3>
                 <ul>
                   <li>Explains, step by step</li>
-                  <li>Plans, outlines, flashcards, practice</li>
-                  <li>Reminders and focus timers</li>
+                  <li>Plans, notes, flashcards, practice</li>
+                  <li>Opens, sorts and finds your stuff</li>
                 </ul>
               </div>
               <div className="rail mine">
@@ -228,18 +235,33 @@ export default function Home() {
                 <span className="tag no">Never</span>
                 <h3>The things that get you in trouble</h3>
                 <ul>
-                  <li>Submits work or takes tests for you</li>
-                  <li>Asks for or stores your passwords</li>
-                  <li>Keeps your chats or sells your data</li>
+                  <li>Submits, sends or buys without asking</li>
+                  <li>Shows your passwords to the AI</li>
+                  <li>Sells your data or shows you ads</li>
                 </ul>
               </div>
             </div>
           </section>
 
+          <section className="section" id="install" style={{ paddingTop: 24 }}>
+            <div className="head reveal">
+              <h2>Up and running in about two minutes.</h2>
+              <p className="sub">This is a free test build, so macOS asks you to approve it once. Here’s exactly what you’ll see.</p>
+            </div>
+            <ol className="install reveal">
+              {INSTALL.map((s) => (
+                <li key={s.title}>
+                  <h3>{s.title}</h3>
+                  <p>{s.body}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
           <section className="section faq" id="faq" style={{ paddingTop: 24 }}>
             <div className="head reveal" style={{ marginBottom: 0 }}>
               <h2>Common questions</h2>
-              <p className="sub">Straight answers on cheating, privacy and what it can do.</p>
+              <p className="sub">Straight answers on cheating, privacy, keys and that first-open warning.</p>
             </div>
             <div className="faq-list reveal">
               {FAQ.map(([q, a]) => (
@@ -252,18 +274,9 @@ export default function Home() {
           </section>
 
           <section className="ready reveal" id="get">
-            <h2>
-              Your study companion, <em>ready.</em>
-            </h2>
-            <p className="sub">Classmate is in final testing for iPhone and coming to the App Store soon. Want a heads-up when it’s out? Send us a note.</p>
-            <div className="hero-cta">
-              <a className="btn dark" href={`mailto:${SUPPORT_EMAIL}?subject=Tell%20me%20when%20Classmate%20launches`}>
-                Email me at launch
-              </a>
-              <Link className="btn link" href="/support">
-                Get help <span className="arrow">→</span>
-              </Link>
-            </div>
+            <h2>Your study companion, ready.</h2>
+            <p className="sub">Download Classmate for Mac. It’s free while it’s in testing.</p>
+            <Download />
           </section>
         </div>
       </main>
@@ -286,7 +299,7 @@ export default function Home() {
                   <a href="#features">Features</a>
                 </li>
                 <li>
-                  <a href="#guardrails">Guardrails</a>
+                  <a href="#install">Install</a>
                 </li>
                 <li>
                   <a href="#faq">FAQ</a>
@@ -318,7 +331,7 @@ export default function Home() {
           </div>
           <div className="legal-line">
             <span>© 2026 Classmate</span>
-            <span>iPhone is a trademark of Apple Inc. Classmate is not affiliated with Apple.</span>
+            <span>Mac and macOS are trademarks of Apple Inc. Classmate is not affiliated with Apple.</span>
           </div>
         </div>
       </footer>

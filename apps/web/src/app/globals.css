@@ -83,7 +83,7 @@ h3 { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.
 .nav-end { display: flex; align-items: center; gap: 22px; justify-self: end; font-size: 15px; }
 
 /* ---------- hero ---------- */
-.hero { padding: 72px 0 64px; display: grid; gap: 28px; justify-items: start; }
+.hero { padding: 56px 0 48px; display: grid; gap: 28px; justify-items: start; }
 .hero .lede { margin-top: 4px; }
 .hero-cta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
 
@@ -335,4 +335,84 @@ h3 { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .js .reveal { opacity: 1; transform: none; }
   .shimmer { color: var(--ink-muted); background: none; }
+}
+
+/* ---------- Mac hero (MacStage.tsx) ---------- */
+.mac-stage { height: 620px; margin-top: 8px; }
+.mac-menubar { position: absolute; inset: 0 0 auto; height: 30px; display: flex; align-items: center; gap: 18px; padding: 0 18px; font-size: 12.5px; color: var(--ink); background: rgba(250, 250, 247, 0.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.mac-menubar .mac-app { font-weight: 600; }
+.mac-menu-end { margin-left: auto; display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+.mac-tray { width: 15px; height: 15px; }
+
+.mac-window { position: absolute; left: 5%; top: 84px; width: min(600px, 50%); bottom: 48px; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-lift), 0 0 0 1px rgba(0,0,0,0.06); overflow: hidden; display: flex; flex-direction: column; }
+.mac-titlebar { height: 38px; display: flex; align-items: center; border-bottom: 1px solid var(--line); background: var(--paper); flex: none; position: relative; }
+.mac-titlebar .lights { display: flex; gap: 7px; padding-left: 14px; }
+.mac-titlebar .lights i { width: 11px; height: 11px; border-radius: 50%; background: #e2e2dc; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.mac-title { position: absolute; left: 0; right: 0; text-align: center; font-size: 12.5px; font-weight: 500; color: var(--ink-muted); pointer-events: none; }
+.mac-doc { padding: 34px 44px; display: grid; gap: 12px; align-content: start; }
+.mac-doc h4 { font-family: var(--font-serif), Georgia, serif; font-weight: 400; font-size: 28px; letter-spacing: -0.015em; }
+.mac-doc .muted { color: var(--ink-muted); font-size: 14px; }
+.mac-doc ol { padding-left: 20px; display: grid; gap: 16px; margin-top: 6px; font-size: 15px; }
+.mac-doc li { display: grid; gap: 4px; padding-left: 6px; }
+.mac-doc .hand { font-family: 'Bradley Hand', 'Segoe Print', cursive; color: #2c4a7a; font-size: 17px; }
+.mac-doc li.stuck { background: var(--butter); margin-left: -12px; padding: 8px 12px 8px 18px; border-radius: 10px; }
+
+.mac-tasks { position: absolute; right: 22px; top: 48px; width: 214px; background: rgba(250, 250, 247, 0.94); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; font-size: 12.5px; box-shadow: 0 18px 40px -20px rgba(0,0,0,0.45); }
+.mac-tasks b { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.mac-tasks .row { display: flex; align-items: center; gap: 9px; }
+.mac-tasks .done { color: var(--ink-faint); text-decoration: line-through; }
+
+/* the floating "Hey Classmate" bar: the one orchestrated moment on the page */
+.presence { position: absolute; left: 61%; top: 150px; width: 400px; translate: -50% 0; background: rgba(250, 250, 247, 0.97); border-radius: 22px; padding: 14px 16px 16px; display: grid; gap: 10px; box-shadow: 0 40px 80px -30px rgba(0,0,0,0.55), 0 0 0 1px rgba(0,0,0,0.05); font-size: 13px; }
+.presence-head { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 13px; }
+.presence .modes { margin-left: auto; display: flex; background: var(--card); border-radius: 999px; padding: 2px; font-size: 11px; font-weight: 500; }
+.presence .modes span { padding: 3px 10px; border-radius: 999px; color: var(--ink-muted); }
+.presence .modes .on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
+.ribbon { display: inline-flex; gap: 2px; align-items: center; height: 14px; }
+.ribbon i { width: 3px; height: 14px; border-radius: 2px; background: var(--ember); animation: eq 1s ease-in-out infinite; }
+.ribbon i:nth-child(2) { animation-delay: -0.25s; }
+.ribbon i:nth-child(3) { animation-delay: -0.5s; }
+.ribbon i:nth-child(4) { animation-delay: -0.75s; }
+/* Plays once, when the stage scrolls into view (Chrome.tsx adds .in). Without JS, the finished frame just shows. */
+.presence .p-a { display: grid; gap: 10px; }
+.presence .p-think { overflow: hidden; opacity: 0; max-height: 0; }
+.js .mac-stage:not(.in) .presence, .js .mac-stage:not(.in) .p-q, .js .mac-stage:not(.in) .p-a { opacity: 0; }
+.mac-stage.in .presence { animation: drop 0.7s var(--ease) 0.5s both; }
+.mac-stage.in .p-q { animation: rise 0.45s var(--ease) 1.4s both; }
+.mac-stage.in .p-think { animation: think 1.9s var(--ease) 1.9s both; }
+.mac-stage.in .p-a { animation: rise 0.55s var(--ease) 3.7s both; }
+@keyframes drop { from { opacity: 0; transform: translateY(-18px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes think { 0% { opacity: 0; max-height: 0; } 12%, 85% { opacity: 1; max-height: 24px; } 100% { opacity: 0; max-height: 0; } }
+
+/* ---------- download ---------- */
+.download { display: grid; gap: 12px; justify-items: start; }
+.ready .download { justify-items: center; }
+.download .chip-name { font-size: 12.5px; font-weight: 500; opacity: 0.7; padding-left: 8px; margin-left: 2px; border-left: 1px solid rgba(250, 250, 247, 0.3); }
+.download-note { font-size: 14px; color: var(--ink-muted); max-width: 52ch; text-wrap: pretty; }
+
+/* ---------- install steps (a real sequence, so numbered) ---------- */
+.install { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.install li { counter-increment: step; background: var(--card); border-radius: var(--radius-lg); padding: 26px 24px 28px; display: grid; gap: 10px; align-content: start; }
+.install li::before { content: counter(step); width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.install p { color: var(--ink-muted); font-size: 15px; line-height: 1.65; }
+.install b { color: var(--ink); font-weight: 600; }
+
+.depth { height: 6px; border-radius: 999px; background: var(--card); overflow: hidden; }
+.depth i { display: block; height: 100%; background: var(--ember); border-radius: inherit; }
+
+@media (max-width: 1080px) {
+  .install { grid-template-columns: 1fr 1fr; }
+  .mac-tasks { display: none; }
+  .mac-window { left: 4%; width: 54%; }
+  .presence { left: auto; right: 4%; translate: none; width: 42%; min-width: 320px; }
+}
+@media (max-width: 720px) {
+  .mac-stage { height: 600px; }
+  .mac-menubar span:not(.mac-app):not(.mac-menu-end) { display: none; }
+  .mac-window { left: 16px; right: 16px; width: auto; top: 330px; bottom: -40px; }
+  .mac-doc { padding: 22px 20px; }
+  .mac-doc h4 { font-size: 22px; }
+  .presence { left: 16px; right: 16px; width: auto; min-width: 0; top: 46px; }
+  .install { grid-template-columns: 1fr; }
+  .download .btn.link { padding-left: 0; }
 }
