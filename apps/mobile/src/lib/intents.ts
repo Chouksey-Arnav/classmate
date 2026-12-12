@@ -2,12 +2,18 @@
 // round-trip should be resolved here: it's the difference between "instant" and "2 seconds".
 // PURE MODULE: no React Native imports (unit-tested with node --test).
 
+import { parsePomodoro, parseTimer } from './plan/pomodoro.ts';
+
 export type Intent =
   | { kind: 'open'; target: string }
   | { kind: 'saveLink'; name: string; url: string | null }
   | { kind: 'remember'; fact: string }
   | { kind: 'forget'; query: string }
   | { kind: 'camera' }
+  | { kind: 'schedule' }
+  | { kind: 'reminder'; text: string }
+  | { kind: 'pomodoro'; config: NonNullable<ReturnType<typeof parsePomodoro>> }
+  | { kind: 'timer'; minutes: number }
   | { kind: 'ask'; text: string };
 
 const URL_RE = /\bhttps?:\/\/[^\s<>"']+/i;
@@ -35,6 +41,18 @@ export function parseIntent(raw: string): Intent {
   // "take picture", "take a photo", "snap this", "scan my worksheet"
   if (/^(take|snap|grab)\s+(a\s+)?(picture|pic|photo|shot)\b|^(scan|snap)\b|^open (the )?camera$/.test(lower)) {
     return { kind: 'camera' };
+  }
+
+  // Plan & focus — checked before "open/start …" so "start a pomodoro" isn't an app launch.
+  const pomo = parsePomodoro(text);
+  if (pomo) return { kind: 'pomodoro', config: pomo };
+  const minutes = parseTimer(text);
+  if (minutes) return { kind: 'timer', minutes };
+  if (/^(?:open|show|pull up|check|see)\s+(?:me\s+)?(?:my\s+|the\s+)?(?:schedule|plan|planner|calendar|reminders|to-?dos?|tasks)\b|^what(?:'s| is)\s+(?:due|on my (?:plate|schedule))\b/i.test(text)) {
+    return { kind: 'schedule' };
+  }
+  if (/^(?:remind me|set (?:a )?reminder|add .+ to (?:my )?(?:schedule|plan|calendar))\b/i.test(text)) {
+    return { kind: 'reminder', text: text.replace(/\s+to (?:my )?(?:schedule|plan|calendar)\b/i, '').replace(/^add\s+/i, '') };
   }
 
   // "save this link as my TED Talk", "save https://... as ted talk", "save link to my essay as essay"

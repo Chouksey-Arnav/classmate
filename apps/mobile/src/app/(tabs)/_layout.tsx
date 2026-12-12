@@ -29,8 +29,9 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Ask', tabBarIcon: icon('✦') }} />
       <Tabs.Screen name="learn" options={{ title: 'Learn', tabBarIcon: icon('◎') }} />
-      <Tabs.Screen name="memory" options={{ title: 'Memory', tabBarIcon: icon('◇') }} />
+      <Tabs.Screen name="plan" options={{ title: 'Plan', tabBarIcon: icon('▦') }} />
       <Tabs.Screen name="auto" options={{ title: 'Auto', tabBarIcon: icon('↻') }} />
+      <Tabs.Screen name="memory" options={{ title: 'Memory', tabBarIcon: icon('◇') }} />
     </Tabs>
   );
 }

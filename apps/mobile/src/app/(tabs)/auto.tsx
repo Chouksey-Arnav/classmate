@@ -1,11 +1,18 @@
-// Auto mode v1 = "Plan & prep while you're away": Classmate breaks a task into steps, drafts
-// study materials (outlines, flashcards, research questions), and leaves a briefing.
+// Auto mode = "hand it off, come back to a head start". Classmate asks at most 2 quick questions (with one-tap
+// answers), then thinks hard and delivers a timed plan + the prep (thesis options, outline, flashcards, a worked
+// similar example). One tap puts the plan in the Plan tab with reminders; "back in 10" sets a real timer.
 // It does NOT log into school accounts or submit work — see docs/PRODUCT.md for why.
 import { View } from 'react-native';
 import { ChatView } from '@/components/ChatView';
 import { Body, Card, Chip, Eyebrow, Title } from '@/components/ui';
 import { useChat } from '@/lib/useChat';
 import { colors, fonts, space } from '@/lib/theme';
+
+const STARTERS = [
+  'APUSH essay on the New Deal, due Friday',
+  'Bio test on cells Tuesday. Prep me',
+  'Chem lab report. Going to shower, back in 10',
+];
 
 export default function Auto() {
   const chat = useChat('auto');
@@ -15,19 +22,20 @@ export default function Auto() {
       onSend={(t) => chat.send(t)}
       onStop={chat.stop}
       onConfirm={chat.confirm}
-      placeholder="Describe the assignment…"
+      placeholder="What’s due, and how long do you have?"
       empty={
         <View style={{ gap: space(3) }}>
-          <Eyebrow>Auto mode · preview</Eyebrow>
-          <Title>Hand it off. Come back to a plan.</Title>
-          <Body>Tell Classmate what’s due. It builds a step-by-step plan, drafts your study materials, and gives you a briefing with the key ideas.</Body>
+          <Eyebrow>Auto mode</Eyebrow>
+          <Title>Hand it off. Come back to a head start.</Title>
+          <Body>Say what’s due. Classmate asks one quick question at most, then builds a timed plan and does the prep: thesis options, outlines, flashcards, practice questions.</Body>
           <Card>
-            <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Coming next</Body>
-            <Body>Background runs with a notification when your briefing is ready, and an optional summary to your inbox.</Body>
+            <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Stepping away?</Body>
+            <Body>Say “back in 10”. You get a timer, and your plan is waiting when it pings. One tap puts the plan in your schedule with reminders.</Body>
           </Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
-            <Chip label="Social studies essay on the New Deal, due Friday" onPress={() => chat.send('Social studies essay on the New Deal, due Friday')} />
-            <Chip label="Bio test on cells next Tuesday" onPress={() => chat.send('Bio test on cells next Tuesday')} />
+            {STARTERS.map((s) => (
+              <Chip key={s} label={s} onPress={() => chat.send(s)} />
+            ))}
           </View>
         </View>
       }

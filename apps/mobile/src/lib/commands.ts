@@ -5,6 +5,7 @@ import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { findApp, findQuickLink } from './apps.ts';
 import type { Intent } from './intents.ts';
+import { addFromText, startPomodoro, startTimer } from './plan/actions.ts';
 import { actions, getState } from './store.ts';
 
 export type CommandResult =
@@ -73,6 +74,22 @@ export async function runIntent(intent: Intent): Promise<CommandResult> {
       }
       return null; // unknown target — let the model help ("open the periodic table" etc.)
     }
+
+    case 'schedule':
+      router.navigate('/plan');
+      return { reply: 'Here’s your plan.' };
+
+    case 'reminder':
+      return { reply: await addFromText(intent.text) };
+
+    case 'pomodoro': {
+      const reply = await startPomodoro(intent.config);
+      router.navigate('/plan');
+      return { reply };
+    }
+
+    case 'timer':
+      return { reply: await startTimer(intent.minutes) };
 
     case 'ask':
       return null;

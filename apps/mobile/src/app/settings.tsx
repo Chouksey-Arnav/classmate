@@ -1,36 +1,52 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { Body, Button, Card, Eyebrow } from '@/components/ui';
 import { backendUrl } from '@/lib/ai/client';
 import { secrets } from '@/lib/secrets';
-import { actions, useStore } from '@/lib/store';
-import { colors, fonts, space } from '@/lib/theme';
+import { removeTask, stopPomodoro, stopTimer } from '@/lib/plan/actions';
+import { actions, getState, useStore } from '@/lib/store';
+import { colors, fonts, radius, space } from '@/lib/theme';
 
 export default function Settings() {
   const transport = useStore((s) => s.transport);
+  const name = useStore((s) => s.name);
 
   return (
     <ScrollView contentContainerStyle={styles.wrap}>
       <Card>
         <Eyebrow>AI connection</Eyebrow>
-        <Body style={{ color: colors.ink }}>{transport === 'direct' ? 'Developer key (Gemini, on-device)' : 'Classmate cloud'}</Body>
-        {transport === 'proxy' && <Text style={styles.mono}>{backendUrl()}</Text>}
-        {transport === 'direct' && (
+        <Body style={{ color: colors.ink }}>{transport === 'direct' ? 'Your own Gemini key (on this phone, straight to Google)' : 'Classmate cloud'}</Body>
+        {transport === 'proxy' && __DEV__ && <Text style={styles.mono}>{backendUrl()}</Text>}
+        {transport === 'direct' ? (
           <Button
-            label="Remove developer key"
+            label="Remove my key, use Classmate cloud"
             variant="ghost"
             onPress={async () => {
               await secrets.clearGeminiKey();
               actions.setTransport('proxy');
             }}
           />
+        ) : (
+          <Button label="18+? Use your own free Gemini key" variant="ghost" onPress={() => router.push('/key')} />
         )}
       </Card>
 
       <Card>
+        <Eyebrow>You</Eyebrow>
+        <TextInput
+          defaultValue={name}
+          onEndEditing={(e) => actions.setName(e.nativeEvent.text)}
+          placeholder="First name (optional)"
+          placeholderTextColor={colors.inkFaint}
+          autoCapitalize="words"
+          style={styles.input}
+        />
+      </Card>
+
+      <Card>
         <Eyebrow>Privacy</Eyebrow>
-        <Body>Memory and quick links are stored only on this device. Classmate never stores passwords or one-time codes.</Body>
+        <Body>Memory, quick links and your plan are stored only on this phone. Classmate never stores passwords or one-time codes.</Body>
         <Button
           label="Erase everything"
           variant="ghost"
@@ -42,6 +58,7 @@ export default function Settings() {
                 style: 'destructive',
                 onPress: async () => {
                   await secrets.clearGeminiKey();
+                  await Promise.all([stopPomodoro(), stopTimer(), ...getState().tasks.map((t) => removeTask(t))]);
                   actions.resetEverything();
                   router.dismissAll();
                   router.replace('/onboarding');
@@ -58,6 +75,7 @@ export default function Settings() {
 
 const styles = StyleSheet.create({
   wrap: { padding: space(5), gap: space(4), backgroundColor: colors.paper, flexGrow: 1 },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: 12, fontFamily: fonts.regular, fontSize: 16, color: colors.ink, backgroundColor: colors.paper },
   mono: { fontFamily: 'Courier', fontSize: 12, color: colors.inkFaint },
   version: { textAlign: 'center', color: colors.inkFaint, fontFamily: fonts.regular, fontSize: 12 },
 });

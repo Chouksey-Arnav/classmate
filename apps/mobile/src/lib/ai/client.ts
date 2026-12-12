@@ -1,16 +1,17 @@
 // One streaming interface, two transports:
 //   - 'proxy'  (DEFAULT, production): app → Classmate backend → model provider. The provider key never
 //              ships in the app, we can swap providers, rate-limit, and enforce safety server-side.
-//   - 'direct' (DEVELOPER ONLY): app → Gemini with a user-supplied key.
+//   - 'direct' (OPT-IN, 18+ ONLY): app → Gemini with the user's own key from Google AI Studio (src/app/key.tsx).
+//              The key stays in the Keychain and requests go straight to Google; nothing passes through us.
 //
 // ⚠️ Gemini API terms (ai.google.dev/gemini-api/terms, checked Dec 2026): users must be 18+, and the API
 // may not be used in apps "directed towards or likely to be accessed by individuals under the age of 18".
-// A student app is exactly that. 'direct' mode exists only so an adult developer can test; it must not be
-// the production path. See docs/PRODUCT.md → "Model provider".
+// A student app is exactly that, so 'direct' is gated on the user confirming they're 18+ and is never the
+// default; under-18 students use 'proxy'. See docs/PRODUCT.md → launch blocker #1.
 import { fetch } from 'expo/fetch';
 import Constants from 'expo-constants';
 import { redact } from '../guardrails.ts';
-import { systemPrompt, type Mode } from './prompts.ts';
+import { systemPrompt, type Mode, type PromptContext } from './prompts.ts';
 import type { Tier } from './route.ts';
 
 export type ChatTurn = { role: 'user' | 'model'; text: string; imageBase64?: string };
@@ -19,6 +20,18 @@ export type Transport = { kind: 'proxy' } | { kind: 'direct'; apiKey: string };
 export const GEMINI_MODELS: Record<Tier, string> = {
   fast: 'gemini-3.5-flash-lite',
   smart: 'gemini-3.8-flash',
+  deep: 'gemini-3.8-flash',
+};
+
+/**
+ * Per-tier generation settings. Gemini 3 thinks at high effort by default and thinking tokens count against
+ * maxOutputTokens, so a small cap with default thinking can return nothing. Fast = low thinking (lowest latency
+ * to first token), smart = model default, deep = high. Caps leave room for a <visual> block.
+ */
+export const GENERATION: Record<Tier, { maxOutputTokens: number; temperature: number; thinkingConfig?: { thinkingLevel: 'low' | 'high' } }> = {
+  fast: { maxOutputTokens: 1024, temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } },
+  smart: { maxOutputTokens: 4096, temperature: 0.6 },
+  deep: { maxOutputTokens: 8192, temperature: 0.7, thinkingConfig: { thinkingLevel: 'high' } },
 };
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -34,7 +47,7 @@ export type StreamArgs = {
   mode: Mode;
   tier: Tier;
   history: ChatTurn[];
-  memories: string[];
+  context: PromptContext;
   signal?: AbortSignal;
 };
 
@@ -66,9 +79,9 @@ async function* streamGemini(apiKey: string, args: StreamArgs, history: ChatTurn
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
     signal: args.signal,
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt(args.mode, args.memories) }] },
+      systemInstruction: { parts: [{ text: systemPrompt(args.mode, args.context) }] },
       contents: toGeminiContents(history),
-      generationConfig: { maxOutputTokens: args.tier === 'fast' ? 400 : 2048, temperature: 0.6 },
+      generationConfig: GENERATION[args.tier],
     }),
   });
   if (!res.ok || !res.body) throw new ClassmateError(await explainHttp(res.status, await res.text().catch(() => '')));
@@ -85,7 +98,15 @@ async function* streamProxy(args: StreamArgs, history: ChatTurn[]): AsyncGenerat
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       signal: args.signal,
-      body: JSON.stringify({ mode: args.mode, tier: args.tier, memories: args.memories, history }),
+      body: JSON.stringify({
+        mode: args.mode,
+        tier: args.tier,
+        memories: args.context.memories,
+        name: args.context.name,
+        agenda: args.context.agenda,
+        now: args.context.now,
+        history,
+      }),
     });
   } catch {
     throw new ClassmateError("Can't reach Classmate right now. Check your connection and try again.");

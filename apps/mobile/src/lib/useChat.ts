@@ -1,11 +1,13 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useRef, useState } from 'react';
 import { ClassmateError, streamReply, type ChatTurn, type Transport } from './ai/client.ts';
-import { extractMemories, visibleWhileStreaming } from './ai/memoryTags.ts';
+import { extractRich, plainText, visibleWhileStreaming, type Visual } from './ai/rich.ts';
 import type { Mode } from './ai/prompts.ts';
 import { chooseTier, type Tier } from './ai/route.ts';
 import { runIntent } from './commands.ts';
 import { parseIntent } from './intents.ts';
+import { startTimer } from './plan/actions.ts';
+import { formatWhen } from './plan/when.ts';
 import { secrets } from './secrets.ts';
 import { actions, getState } from './store.ts';
 
@@ -16,8 +18,11 @@ export type Message = {
   imageUri?: string;
   imageBase64?: string;
   status?: 'thinking' | 'streaming' | 'done' | 'error';
-  thinkingKind?: 'fast' | 'smart' | 'image';
+  thinkingKind?: 'fast' | 'smart' | 'deep' | 'image';
   saved?: string[]; // memories filed from this reply
+  visuals?: Visual[];
+  choices?: string[];
+  note?: string; // a small status line under the reply ("Timer set: 10 min")
   confirm?: { label: string; run: () => Promise<string> };
 };
 
@@ -29,6 +34,23 @@ async function currentTransport(): Promise<Transport> {
     if (apiKey) return { kind: 'direct', apiKey };
   }
   return { kind: 'proxy' };
+}
+
+/** What the model should know right now: name, local time, memory, and what's coming up in their plan. */
+function promptContext() {
+  const s = getState();
+  const now = new Date();
+  const agenda = s.tasks
+    .filter((t) => !t.done && t.at && t.at > now.getTime() - 3_600_000)
+    .sort((a, b) => a.at! - b.at!)
+    .slice(0, 8)
+    .map((t) => `${formatWhen(t.at!, now)} · ${t.title}`);
+  return {
+    name: s.name || undefined,
+    now: now.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    memories: s.facts.map((f) => f.text),
+    agenda,
+  };
 }
 
 export function useChat(mode: Mode) {
@@ -59,7 +81,7 @@ export function useChat(mode: Mode) {
       }
 
       // 2) Model call, streamed.
-      const tier: Tier = chooseTier({ text: trimmed, hasImage: !!image });
+      const tier: Tier = chooseTier({ text: trimmed, hasImage: !!image, mode });
       const thinkingKind = image ? 'image' : tier;
       setMessages((ms) => [...ms, user, { id: replyId, role: 'model', text: '', status: 'thinking', thinkingKind }]);
       setBusy(true);
@@ -68,24 +90,29 @@ export function useChat(mode: Mode) {
 
       // Only the last image is sent (photos are big); older turns go as text.
       const history: ChatTurn[] = [...msgsRef.current, user]
-        .filter((m) => m.status !== 'error' && (m.text || m.imageBase64))
+        .filter((m) => m.status !== 'error' && (m.text || m.imageBase64 || m.visuals?.length))
         .slice(-12)
         .map((m, i, arr) => ({
           role: m.role,
-          text: m.text || (m.imageBase64 ? 'Here is a photo of my work.' : ''),
+          // The model's own diagrams were stripped from its text; tell it they were shown so it doesn't redo them.
+          text:
+            (plainText(m.text) || (m.imageBase64 ? 'Here is a photo of my work.' : '')) +
+            (m.visuals?.length ? `\n[Shown as a diagram: ${m.visuals.map((v) => v.title || v.type).join(', ')}]` : ''),
           imageBase64: i === arr.length - 1 ? m.imageBase64 : undefined,
         }));
 
       let raw = '';
       try {
         const transport = await currentTransport();
-        for await (const delta of streamReply({ transport, mode, tier, history, memories: getState().facts.map((f) => f.text), signal: ctrl.signal })) {
+        for await (const delta of streamReply({ transport, mode, tier, history, context: promptContext(), signal: ctrl.signal })) {
           raw += delta;
           patch(replyId, { text: visibleWhileStreaming(raw), status: 'streaming' });
         }
-        const { visible, memories } = extractMemories(raw);
+        const { visible, memories, visuals, choices, timerMinutes } = extractRich(raw);
         const saved = memories.filter((m) => actions.addFact(m, 'classmate'));
-        patch(replyId, { text: visible || 'Hmm, I came up empty. Try rephrasing?', status: 'done', saved });
+        const note = timerMinutes ? await startTimer(timerMinutes).catch(() => undefined) : undefined;
+        const empty = !plainText(visible) && !visuals.length;
+        patch(replyId, { text: empty ? 'Hmm, I came up empty. Try rephrasing?' : visible, status: 'done', saved, visuals, choices, note });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       } catch (e) {
         if (ctrl.signal.aborted) {

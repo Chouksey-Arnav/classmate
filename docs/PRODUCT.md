@@ -10,7 +10,8 @@ Google's Gemini API terms (ai.google.dev/gemini-api/terms, checked Dec 2026) say
 > "You also will not use the Services as part of a website, application, or other service … that is directed towards or is likely to be accessed by individuals under the age of 18."
 
 A study app for high schoolers is exactly that. So:
-- **Bring-your-own Gemini key cannot be the product.** Most students are under 18 and can't agree to those terms, and almost none of them have a key anyway, so the onboarding would lose them. It stays in the app only as a hidden **developer mode**, for an adult tester.
+- **Bring-your-own Gemini key cannot be the product.** Most students are under 18 and can't agree to those terms, and almost none of them have a key anyway, so the onboarding would lose them.
+- **What we ship instead (Dec 2026):** an *optional* "Use your own free Gemini key" flow (`src/app/key.tsx`), gated on "I'm 18 or older", with a step-by-step Google AI Studio walkthrough, paste-from-clipboard, and live verification. The key sits in the iOS Keychain and the phone calls Google directly, so it truly never reaches us. This lowers our bill only for adult users (seniors who turned 18, college students, parents). It does **not** remove this blocker: the under-18 majority still runs on our backend.
 - **Production goes through our backend** (`apps/web/src/app/api/chat`). The provider lives in one file (`apps/web/src/lib/provider.ts`). Before launch, switch to a provider or plan whose terms explicitly allow a teen-facing product, and get that confirmed in writing or by counsel. Nothing else in the app changes.
 
 ### 2. Backend has no auth
@@ -26,13 +27,16 @@ The original idea was: "It looks at the saved passwords, prompts for the passwor
 - Instead: official integrations through OAuth. Canvas supports developer keys and OAuth2, but it's per school, so the WCBS IT admin has to enable it. Until then, deep-link the student into the Canvas app.
 - Enforced in code: `src/lib/guardrails.ts` blocks secret-shaped text from memory and redacts it before any network call. It has tests.
 
+### Re-asked Dec 2026, answer unchanged
+The request came back as "find the school login in saved passwords, sign in, do the assignment, submit it after I approve". Every reason above still holds, and an approval tap doesn't change who did the work. What we built instead targets the same goal (time back for busy juniors): Auto mode does the slow prep now, the plan drops into the Plan tab with reminders, and the 9 pm "stop and submit" nudge makes sure the student hits submit.
+
 ## Auto mode: why "plan and prep", not "do my homework"
 Your own launch animation says "Guided steps, never shortcuts." An agent that logs in and completes assignments while you shower contradicts that. It also:
 - is cheating under every school's integrity policy, so schools will block the app and teachers will warn parents about it;
 - is the easiest App Store review rejection or removal story there is ("facilitates academic dishonesty"), and the PR story that kills a student founder's product;
 - can't run on iPhone anyway. iOS apps can't drive other apps or a browser in the background.
 
-**v1 Auto** builds a plan with checkpoints, study materials (outlines, flashcards, research questions), and a briefing with key ideas. **Next:** background runs with a push notification when the briefing is ready, plus an "email me the summary" option. That option needs accounts first, because an unauthenticated "send email to any address" endpoint is an open spam relay.
+**v1 Auto** asks at most 2 quick questions (task/class, time available; one-tap `<choices>`), thinks at high effort (`deep` tier), then delivers a timed plan (a `steps` diagram), the prep itself (thesis options + outline, likely test topics + flashcards + practice, or a worked *similar* problem), and the first action. "Add to my plan + remind me" turns the plan into timed blocks with notifications; "back in 10" (`<timer>`) sets a real timer. **Next:** background runs with a push notification when the briefing is ready, plus an "email me the summary" option. That option needs accounts first, because an unauthenticated "send email to any address" endpoint is an open spam relay.
 
 ## What iOS can and can't do (scope reality)
 | Idea | iPhone v1 | Notes |
@@ -45,11 +49,21 @@ Your own launch animation says "Guided steps, never shortcuts." An agent that lo
 | "Take picture" by voice | ⚠️ Partly | Typing it works now. Speech needs an on-device speech-recognition module in a dev build. Next step. |
 | Camera snap → help | ✅ Built | Downscaled to 1280px before upload so it's fast. |
 | Memory you can see and edit | ✅ Built | On-device only in v1. |
-| Fast answers for simple questions | ✅ Built | Local intent parsing (0 network) → `fast` model tier → streaming. |
+| Fast answers for simple questions | ✅ Built | Local intent parsing (0 network) → `fast` model tier (low thinking) → streaming. |
+| Schedule, reminders, "stop at 9 and submit" nudges | ✅ Built | Plan tab + natural-language input (`src/lib/plan/when.ts`). Local notifications fire with the app closed. |
+| Pomodoro / timers | ✅ Built | Computed from timestamps, so they survive the app being killed. Every phase change is a scheduled local notification. |
+| Diagrams Classmate decides on itself | ✅ Built | Model emits validated JSON in `<visual>` (flow, cycle, timeline, table, mindmap, bars, steps); drawn natively. Same no-code-runs approach as Roamies' draw tool. |
+| Works on one screen while you're away (desktop agent) | ❌ on iPhone | See "Desktop companion" below. |
+
+## Desktop companion (proposal, not started)
+The "set it to run on my second monitor while I shower" idea needs a desktop app with screen and input access, which an iPhone app can never be. The fastest credible path is the Roamies codebase (the Jarvis fork): it already has the Tauri shell, screen reading, the hands helpers with a `HANDS_OFF` list, a safety gate on every tool, reminders and the draw engine. A Classmate desktop build would be Roamies plus the Classmate prompt, paired with the phone. Its job stays legitimate: open the right Canvas page, collect the assignment's requirements and rubric, gather sources, set up the doc, and ping the phone when it needs the student. It should never type graded work or submit, and it should never hold school passwords (it uses the browser's own signed-in session). Estimate: weeks of work, plus a notarized macOS build. Do it after the App Store launch, not before.
+
+## Prompt design
+One prompt, shared byte-for-byte by the backend and the own-key path (a test fails on drift). It makes the model triage silently (what kind of request, the smallest reply that fully solves it, would a diagram help, is anything missing), lead with the answer, and say each thing once. That rule targets the "explains it twice" failure, with a client-side `dedupeParagraphs` as a backstop. It decides on diagrams itself, and uses `<choices>` so students tap instead of type. The student's name, local time, memory and upcoming plan go in as context, so "what's due" questions are answered with real data.
 
 ## Loading / perceived speed
 1. On-device commands (open, save, remember, camera) never touch the network.
-2. Simple questions route to the fast tier with short output caps (`src/lib/ai/route.ts`).
+2. Simple questions route to the fast tier with **low thinking** (`GENERATION` in `client.ts` / `provider.ts`). Gemini 3 thinks at high effort by default and thinking tokens count against `maxOutputTokens`; the old 400-token cap with default thinking could return an empty answer.
 3. The loader acknowledges instantly with a context-aware shimmer ("Reading your page…"), then streams tokens the moment they arrive (`src/components/Thinking.tsx`).
 
 ## Positioning

@@ -10,11 +10,12 @@ export default function Ask() {
   const links = useStore((s) => s.links);
 
   const suggestions = [
-    'Define photosynthesis',
+    'How does photosynthesis work?',
     ...links.slice(0, 2).map((l) => `Open ${l.name}`),
-    'Take picture',
-    'Open Claude',
-  ].slice(0, 4);
+    'Pomodoro 25/5',
+    'Remind me at 9 to submit',
+    'Open my schedule',
+  ].slice(0, 5);
 
   return (
     <ChatView
@@ -27,7 +28,7 @@ export default function Ask() {
         <View style={{ gap: space(3) }}>
           <Eyebrow>Quick answers</Eyebrow>
           <Title>What do you need?</Title>
-          <Body>Vocab, a quick fact, or a shortcut — simple questions get answered in a couple of seconds.</Body>
+          <Body>Quick facts come back in a second or two. Bigger ideas come with a diagram. Reminders and timers are instant.</Body>
           <View style={styles.chips}>
             {suggestions.map((s) => (
               <Chip key={s} label={s} onPress={() => chat.send(s)} />
