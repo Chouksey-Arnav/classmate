@@ -1,6 +1,6 @@
 # Classmate
 
-Your study companion, ready. An iPhone app for students: quick answers it can read aloud (iPhone voice, or a natural Fish Audio voice with a free key), snap-a-worksheet help (Learn mode), a memory that you can see and edit, quick links, a Plan tab (reminders, due dates, Pomodoro), diagrams and quizzes it draws when they help, and Auto mode (plan and prep).
+Your study companion, ready. An iPhone app (and a Mac/Windows desktop app, built but not yet released) for students: quick answers it can read aloud (iPhone voice, or a natural Fish Audio voice with a free key), snap-a-worksheet help (Learn mode), a memory that you can see and edit, quick links, a Plan tab (reminders, due dates, Pomodoro), diagrams and quizzes it draws when they help, and Auto mode (plan and prep).
 
 **Guided steps, never shortcuts.**
 
@@ -9,6 +9,7 @@ Your study companion, ready. An iPhone app for students: quick answers it can re
 | Path | What it is |
 | --- | --- |
 | `apps/mobile` | iOS app: Expo SDK 58, Expo Router, TypeScript |
+| `apps/desktop` | macOS/Windows app: Electron, React, TypeScript. Hey Classmate, Learn, Auto mode on your screen, Notes, tasks, quick links, Logins vault |
 | `apps/web` | Landing page, privacy and terms pages, and the backend (`/api/chat`): Next.js 16 |
 | `brand/animations` | The original intro animations (.webm). The app ships H.264 `.mp4` copies because iOS can't reliably play VP9 WebM |
 | `docs/PRODUCT.md` | Product decisions, guardrails, and the reasons behind them. **Read this first.** |
@@ -34,6 +35,19 @@ EXPO_PUBLIC_API_URL=http://<your-computer-LAN-IP>:3000 npx expo start
 ```
 
 Camera and video use native modules. Use a development build (`npx eas-cli@latest build --profile development`). Expo Go may not include everything.
+
+Desktop (macOS/Windows):
+
+```bash
+cd apps/desktop
+npm install
+npm run dev                  # paste your own Claude API key in onboarding
+npm test && npm run typecheck
+npm run dist:mac             # notarized DMG: needs a Developer ID cert + APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID
+npm run dist:win             # NSIS installer
+```
+
+The Mac build can't go on the Mac App Store, because cursor control needs Accessibility (see "Desktop app" in `docs/PRODUCT.md`). "Hey Classmate" downloads a ~40 MB on-device speech model the first time it's turned on in Settings → Voice.
 
 ## Environment variables
 

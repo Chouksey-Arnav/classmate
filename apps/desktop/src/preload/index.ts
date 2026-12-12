@@ -1,0 +1,31 @@
+// The only bridge between Classmate's pages and the main process. Pages get invoke/on for a fixed channel list.
+import { contextBridge, ipcRenderer } from 'electron';
+
+const INVOKE = new Set([
+  'state:get', 'settings:set', 'secret:has', 'secret:set', 'secret:storage',
+  'chat:start', 'chat:cancel', 'screen:capture', 'browser:tab', 'open:target', 'open:url', 'open:external',
+  'notes:add', 'notes:update', 'notes:remove', 'tasks:add', 'tasks:toggle', 'tasks:snooze', 'tasks:remove',
+  'links:add', 'links:remove', 'memory:add', 'memory:remove',
+  'vault:add', 'vault:update', 'vault:remove', 'vault:copyUsername',
+  'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:confirm', 'briefing:write',
+  'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear',
+  'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
+  'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command',
+]);
+const EVENTS = new Set([
+  'state', 'chat:delta', 'chat:done', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
+  'app:tab', 'tasks:blur', 'wake:progress', 'ears', 'ears:command',
+]);
+
+contextBridge.exposeInMainWorld('classmate', {
+  invoke: (channel: string, payload?: unknown) => {
+    if (!INVOKE.has(channel)) return Promise.reject(new Error(`Blocked channel ${channel}`));
+    return ipcRenderer.invoke(channel, payload);
+  },
+  on: (channel: string, fn: (payload: unknown) => void) => {
+    if (!EVENTS.has(channel)) throw new Error(`Blocked event ${channel}`);
+    const listener = (_e: unknown, p: unknown) => fn(p);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
+  },
+});

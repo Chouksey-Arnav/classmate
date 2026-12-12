@@ -1,0 +1,483 @@
+// Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from 'electron';
+import { join } from 'node:path';
+import { looksSensitive } from '../../../mobile/src/lib/guardrails.ts';
+import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
+import { briefingInstruction, clampImportance } from '../shared/importance.ts';
+import { normaliseOrigin } from '../shared/vault.ts';
+import type { Cue, Run, State, Task } from '../shared/types.ts';
+import { Agent } from './agent.ts';
+import { ClassmateError, complete, streamAnswer, validateAnthropicKey, type Turn } from './ai.ts';
+import { buildContext } from './context.ts';
+import { getHands } from './hands/index.ts';
+import { openTarget, openUrl } from './launcher.ts';
+import { permissionStatus, requestPermission, type PermissionKind } from './permissions.ts';
+import { captureScreen } from './screen.ts';
+import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
+import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
+import { flush, getState, id, loadStore, onChange, update } from './store.ts';
+import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
+import { appWindow, broadcast, earsWindow, handsBusy, pinWindow, placePresence, presence, sendTo, sketchWindow, tasksWindow } from './windows.ts';
+
+registerModelScheme();
+if (!app.requestSingleInstanceLock()) app.quit();
+
+// ---------- helpers ----------
+const cue = (c: Cue) => sendTo('presence', 'cue', c);
+const say = (text: string) => sendTo('presence', 'speak', text);
+function summon(reason: 'shortcut' | 'reminder' | 'auto' | 'ask' | 'pomodoro' = 'shortcut', card?: unknown) {
+  const win = presence();
+  placePresence();
+  win.showInactive();
+  if (reason === 'shortcut') win.focus();
+  win.webContents.send('presence:show', { reason, card });
+}
+const publicState = (s: State) => s; // secrets never live in State, so the whole thing is safe to send
+
+// ---------- Auto / hands runs ----------
+const agents = new Map<string, Agent>();
+const pendingAsk = new Map<string, (answer: string) => void>();
+const pendingConfirm = new Map<string, (ok: boolean) => void>();
+
+function patchRun(runId: string, fn: (r: Run) => void) {
+  update((s) => {
+    const r = s.runs.find((x) => x.id === runId);
+    if (r) fn(r);
+  });
+}
+
+async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
+  if (getState().settings.provider !== 'claude' || !hasSecret('anthropic')) {
+    throw new ClassmateError('Auto mode and on-screen help need Claude. Add your Anthropic key in Settings → AI.');
+  }
+  for (const a of agents.values()) a.stop(); // one pair of hands at a time
+  const run: Run = { id: id(), mode, task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => {
+    s.runs.unshift(run);
+    s.runs = s.runs.slice(0, 50);
+  });
+  const step = (st: Omit<Run['steps'][number], 'at'>) => patchRun(run.id, (r) => r.steps.push({ ...st, at: Date.now() }));
+  const agent = new Agent(
+    run,
+    buildContext(),
+    {
+      step,
+      setStatus: (status) => {
+        patchRun(run.id, (r) => void (r.status = status));
+        if (status === 'paused') {
+          handsBusy(false);
+          summon('auto', { type: 'paused', runId: run.id });
+        }
+        if (status === 'running') handsBusy(true);
+      },
+      ask: (question) =>
+        new Promise((resolve) => {
+          handsBusy(false);
+          pendingAsk.set(run.id, (a) => (resolve(a), agents.size && handsBusy(true)));
+          patchRun(run.id, (r) => void (r.question = question));
+          update((s) => s.inbox.unshift({ id: id(), kind: 'needs-you', title: 'Classmate needs you', body: question, at: Date.now(), read: false, ref: run.id }));
+          cue('guardrail');
+          summon('auto', { type: 'ask', runId: run.id, question });
+          osNotify('Classmate needs you', question, () => summon('auto', { type: 'ask', runId: run.id, question }));
+        }),
+      confirm: (question) =>
+        new Promise((resolve) => {
+          handsBusy(false);
+          pendingConfirm.set(run.id, (ok) => (resolve(ok), agents.size && handsBusy(true)));
+          cue('guardrail');
+          summon('auto', { type: 'confirm', runId: run.id, question });
+          osNotify('Classmate needs a yes or no', question, () => summon('auto', { type: 'confirm', runId: run.id, question }));
+        }),
+      saveNote: (title, body) => addNote(title, body, 'briefing'),
+      addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
+    },
+    () => getState().credentials,
+  );
+  agents.set(run.id, agent);
+  cue('think-start');
+  handsBusy(true);
+  void agent
+    .start()
+    .then((summary) => {
+      const stopped = agent.stopped;
+      patchRun(run.id, (r) => {
+        r.status = stopped ? 'stopped' : 'done';
+        r.summary = summary;
+        r.endedAt = Date.now();
+        r.question = undefined;
+      });
+      cue('think-stop');
+      if (stopped) return;
+      if (mode === 'act') {
+        cue('answer-handoff');
+        summon('ask', { type: 'done', runId: run.id, text: summary });
+        return;
+      }
+      cue('seal');
+      update((s) => s.inbox.unshift({ id: id(), kind: 'auto-done', title: 'Auto mode finished', body: summary, at: Date.now(), read: false, ref: run.id }));
+      const pref = getState().settings.briefingDefault;
+      if (pref === 'never') {
+        osNotify('Auto mode finished', summary, () => summon('auto', { type: 'done', runId: run.id, text: summary }));
+        return;
+      }
+      if (pref === 'always') {
+        void writeBriefing(run.id, 5)
+          .then((noteId) => osNotify('Auto mode finished ✓', `${summary}\nYour briefing is in Notes.`, () => (appWindow().show(), appWindow().webContents.send('app:tab', 'notes'), noteId)))
+          .catch(() => osNotify('Auto mode finished', summary, () => appWindow().show()));
+        summon('auto', { type: 'done', runId: run.id, text: `${summary} Writing your briefing now.` });
+        return;
+      }
+      const card = { type: 'briefing-offer', runId: run.id, text: summary };
+      osNotify('Auto mode finished ✓', `${summary}\nWant a briefing with the key learning points?`, () => summon('auto', card));
+      summon('auto', card);
+      say(`Auto mode is done. ${summary} Want a briefing with the key learning points?`);
+    })
+    .catch((e: Error) => {
+      patchRun(run.id, (r) => {
+        r.status = 'error';
+        r.endedAt = Date.now();
+        r.steps.push({ at: Date.now(), kind: 'error', text: e.message });
+      });
+      cue('retry');
+      summon('auto', { type: 'error', runId: run.id, text: e.message });
+      osNotify('Classmate hit a problem', e.message, () => appWindow().show());
+    })
+    .finally(() => {
+      agents.delete(run.id);
+      if (!agents.size) handsBusy(false);
+    });
+  return run.id;
+}
+
+async function writeBriefing(runId: string, importanceRaw: number): Promise<string> {
+  const run = getState().runs.find((r) => r.id === runId);
+  if (!run) throw new Error('That run is gone.');
+  const importance = clampImportance(importanceRaw);
+  const log = run.steps
+    .filter((s) => s.kind !== 'action' || !/^(Clicked|Scrolled|Moved|Pressed)/.test(s.text))
+    .map((s) => `- ${s.kind}: ${s.text}`)
+    .slice(-80)
+    .join('\n');
+  const body = await complete('briefing', [{ role: 'user', text: `The task was: ${run.task}\n\nWhat happened:\n${log}\n\nResult: ${run.summary ?? ''}\n\n${briefingInstruction(importance, run.task)}` }], buildContext());
+  const noteId = addNote(`Briefing · ${run.task.slice(0, 60)}`, body, 'briefing', importance);
+  patchRun(runId, (r) => {
+    r.importance = importance;
+    r.briefingNoteId = noteId;
+  });
+  update((s) => s.inbox.unshift({ id: id(), kind: 'briefing', title: 'Briefing saved to Notes', body: run.task, at: Date.now(), read: false, ref: noteId }));
+  cue('seal');
+  return noteId;
+}
+
+// ---------- notes / tasks ----------
+function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sketch' | 'camera', importance?: number, image?: string): string {
+  const nid = id();
+  update((s) => s.notes.unshift({ id: nid, title, body, source, importance, image, createdAt: Date.now(), updatedAt: Date.now() }));
+  return nid;
+}
+
+function addTask(text: string, source: Task['source'] = 'you'): { task: Task; say: string } {
+  const parsed = parseWhen(text, new Date());
+  const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, done: false, createdAt: Date.now(), source };
+  update((s) => s.tasks.unshift(task));
+  reschedule();
+  return { task, say: task.at ? `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` : `Added “${task.title}” to your tasks.` };
+}
+
+// ---------- IPC ----------
+type Handler = (payload: any, sender: Electron.WebContents) => unknown;
+const handle = (ch: string, fn: Handler) => ipcMain.handle(ch, (e, p) => fn(p, e.sender));
+
+const chats = new Map<string, AbortController>();
+
+function registerIpc() {
+  handle('state:get', () => publicState(getState()));
+  handle('settings:set', (p: Partial<State['settings']>) => {
+    update((s) => Object.assign(s.settings, p));
+    if (p.summonShortcut) registerShortcuts();
+    return getState().settings;
+  });
+  handle('secret:has', (name: string) => hasSecret(name));
+  handle('secret:storage', () => ({ encryption: encryptionWorks(), strong: secureAvailable() }));
+  handle('secret:set', async ({ name, value }: { name: 'anthropic' | 'gemini'; value: string | null }) => {
+    if (name !== 'anthropic' && name !== 'gemini') throw new Error('Unknown key');
+    if (value && name === 'anthropic') {
+      const v = await validateAnthropicKey(value);
+      if (!v.ok) return v;
+    }
+    await setSecret(name, value?.trim() || null);
+    return { ok: true, weak: !!value && !secureAvailable() };
+  });
+
+  handle('chat:start', async ({ chatId, mode, history, wantsAnswer }: { chatId: string; mode: 'ask' | 'learn'; history: Turn[]; wantsAnswer?: boolean }, sender) => {
+    const ac = new AbortController();
+    chats.set(chatId, ac);
+    try {
+      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }), signal: ac.signal })) sender.send('chat:delta', { chatId, text: d });
+      sender.send('chat:done', { chatId });
+    } catch (e) {
+      if (!ac.signal.aborted) sender.send('chat:error', { chatId, error: e instanceof ClassmateError ? e.message : 'Something went wrong. Try again.' });
+    } finally {
+      chats.delete(chatId);
+    }
+  });
+  handle('chat:cancel', (chatId: string) => chats.get(chatId)?.abort());
+
+  handle('screen:capture', async () => {
+    const shot = await captureScreen(1568);
+    cue('vision-drop');
+    return { base64: shot.base64, mediaType: shot.mediaType };
+  });
+  handle('browser:tab', async () => (await getHands().browserTab().catch(() => null)) ?? clipboardUrl());
+  handle('open:target', (target: string) => openTarget(target));
+  handle('open:url', (url: string) => openUrl(url));
+  handle('open:external', (url: string) => /^https:\/\//.test(url) && shell.openExternal(url));
+
+  handle('notes:add', ({ title, body, source, image }: { title: string; body: string; source?: 'you' | 'sketch' | 'camera'; image?: string }) => addNote(title, body, source ?? 'you', undefined, image));
+  handle('notes:update', ({ noteId, title, body }: { noteId: string; title?: string; body?: string }) =>
+    update((s) => {
+      const n = s.notes.find((x) => x.id === noteId);
+      if (n) Object.assign(n, title !== undefined ? { title } : {}, body !== undefined ? { body } : {}, { updatedAt: Date.now() });
+    }) && true,
+  );
+  handle('notes:remove', (noteId: string) => update((s) => void (s.notes = s.notes.filter((n) => n.id !== noteId))) && true);
+
+  handle('tasks:add', (text: string) => addTask(text));
+  handle('tasks:toggle', (taskId: string) => {
+    let nowDone = false;
+    update((s) => {
+      const t = s.tasks.find((x) => x.id === taskId);
+      if (t) nowDone = t.done = !t.done;
+    });
+    if (nowDone) cue('seal');
+    reschedule();
+    return nowDone;
+  });
+  handle('tasks:snooze', ({ taskId, minutes }: { taskId: string; minutes: number }) => {
+    update((s) => {
+      const t = s.tasks.find((x) => x.id === taskId);
+      if (t) {
+        t.at = Date.now() + minutes * 60_000;
+        t.remindedAt = undefined;
+      }
+    });
+    reschedule();
+  });
+  handle('tasks:remove', (taskId: string) => {
+    update((s) => void (s.tasks = s.tasks.filter((t) => t.id !== taskId)));
+    reschedule();
+  });
+
+  handle('links:add', ({ name, url }: { name: string; url: string }) => {
+    if (!/^https?:\/\//i.test(url)) throw new Error('That isn’t a web link.');
+    update((s) => {
+      s.links = s.links.filter((l) => l.name.toLowerCase() !== name.toLowerCase());
+      s.links.unshift({ id: id(), name, url, createdAt: Date.now() });
+    });
+    return `Saved. Say “open ${name}” any time.`;
+  });
+  handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
+
+  handle('memory:add', (text: string) => {
+    if (looksSensitive(text)) return 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.';
+    update((s) => void s.memories.unshift({ id: id(), text, createdAt: Date.now() }));
+    return 'Got it, I’ll remember that.';
+  });
+  handle('memory:remove', (memId: string) => update((s) => void (s.memories = s.memories.filter((m) => m.id !== memId))) && true);
+
+  handle('vault:add', async ({ label, origin, username, password, allowInAuto }: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => {
+    const host = normaliseOrigin(origin);
+    if (!host) throw new Error('Enter the site as it appears in the address bar, like canvas.myschool.org (https only).');
+    if (!label.trim() || !password) throw new Error('A login needs a name and a password.');
+    if (!secureAvailable()) throw new Error('This computer has no secure storage, so Classmate won’t save passwords here.');
+    const cid = id();
+    await setSecret(`vault:${cid}:username`, username);
+    await setSecret(`vault:${cid}:password`, password);
+    update((s) => s.credentials.unshift({ id: cid, label: label.trim(), origin: host, username: username ? `${username.slice(0, 2)}•••` : '', allowInAuto }));
+    return cid;
+  });
+  handle('vault:update', ({ credId, allowInAuto }: { credId: string; allowInAuto: boolean }) =>
+    update((s) => {
+      const c = s.credentials.find((x) => x.id === credId);
+      if (c) c.allowInAuto = allowInAuto;
+    }) && true,
+  );
+  handle('vault:remove', async (credId: string) => {
+    await setSecret(`vault:${credId}:username`, null);
+    await setSecret(`vault:${credId}:password`, null);
+    update((s) => void (s.credentials = s.credentials.filter((c) => c.id !== credId)));
+  });
+  handle('vault:copyUsername', (credId: string) => {
+    const u = getSecret(`vault:${credId}:username`);
+    if (u) clipboard.writeText(u);
+  });
+
+  handle('agent:start', ({ mode, task }: { mode: 'auto' | 'act'; task: string }) => startRun(mode, task));
+  handle('agent:stop', (runId?: string) => {
+    for (const [rid, a] of agents) if (!runId || rid === runId) a.stop();
+    cue('dismiss');
+  });
+  handle('agent:pause', (runId: string) => agents.get(runId)?.pause('Paused. Say “keep going” or press Resume.'));
+  handle('agent:resume', (runId?: string) => {
+    for (const [rid, a] of agents) if (!runId || rid === runId) a.resume();
+  });
+  handle('agent:answer', ({ runId, answer }: { runId: string; answer: string }) => {
+    pendingAsk.get(runId)?.(answer);
+    pendingAsk.delete(runId);
+    patchRun(runId, (r) => void (r.question = undefined));
+  });
+  handle('agent:confirm', ({ runId, ok }: { runId: string; ok: boolean }) => {
+    pendingConfirm.get(runId)?.(ok);
+    pendingConfirm.delete(runId);
+  });
+  handle('briefing:write', ({ runId, importance }: { runId: string; importance: number }) => writeBriefing(runId, importance));
+
+  handle('pomodoro:start', ({ work, rest, rounds, label, save }: { work: number; rest: number; rounds: number; label?: string; save?: boolean }) => {
+    const ok = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+    if (!ok(work, 1, 240) || !ok(rest, 0, 60) || !ok(rounds, 1, 12)) throw new Error('That timer doesn’t look right.');
+    startPomodoro(Math.round(work), Math.round(rest), Math.round(rounds), label, !!save);
+    cue('answer-start');
+    if (rounds === 1) return `${label ?? 'Timer'} set for ${work} minutes. I’ll chime when it’s up.`;
+    return `Focus ${work} minutes, then a ${rest}-minute break, ${rounds} rounds.${save ? ' Saved as your normal.' : ''} Go.`;
+  });
+  handle('pomodoro:stop', () => stopPomodoro());
+
+  handle('inbox:read', (itemId?: string) => update((s) => s.inbox.forEach((i) => (!itemId || i.id === itemId) && (i.read = true))) && true);
+  handle('inbox:clear', () => update((s) => void (s.inbox = [])) && true);
+
+  handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto') => {
+    if (name === 'tasks') return void tasksWindow().show();
+    if (name === 'sketch') return void sketchWindow();
+    const w = appWindow();
+    w.show();
+    w.focus();
+    if (name !== 'app') w.webContents.send('app:tab', name);
+  });
+  handle('window:pin', (visualJson: string) => void pinWindow(visualJson));
+  handle('window:hide', (_p, sender) => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win) return;
+    if (win === presence()) win.hide();
+    else win.close();
+  });
+  handle('presence:size', ({ height }: { height: number }) => {
+    const w = presence();
+    const max = screen.getDisplayMatching(w.getBounds()).workArea.height - 40;
+    const h = Math.max(96, Math.min(max, Math.round(height)));
+    const b = w.getBounds();
+    if (b.height === h) return;
+    // Some platforms ignore size changes on non-resizable windows, so allow it just for this call.
+    w.setResizable(true);
+    w.setBounds({ ...b, height: h });
+    w.setResizable(false);
+  });
+  handle('presence:focus', ({ focus }: { focus?: boolean } = {}) => {
+    const w = presence();
+    if (!w.isVisible()) placePresence();
+    if (focus) {
+      w.show();
+      w.focus();
+    } else w.showInactive();
+  });
+
+  handle('permissions:status', () => permissionStatus());
+  handle('permissions:request', (kind: PermissionKind) => requestPermission(kind));
+  handle('wake:status', () => ({ ready: modelReady(), enabled: getState().settings.wakeWord }));
+  handle('wake:download', async (_p, sender) => {
+    await downloadModel((pct) => sender.send('wake:progress', pct));
+    sendTo('ears', 'ears:command', { type: 'recheck' });
+    return true;
+  });
+  handle('platform', () => process.platform);
+  // The ears page and the hub talk through here (they're separate pages; see windows.ts).
+  handle('ears:event', (p: { type: string }) => sendTo('presence', 'ears', p));
+  handle('ears:command', (p: { type: string }) => sendTo('ears', 'ears:command', p));
+}
+
+async function clipboardUrl() {
+  const t = (await clipboard.readText()).trim();
+  return /^https?:\/\/\S+$/i.test(t) ? { url: t, title: '' } : null;
+}
+
+// ---------- shortcuts, tray ----------
+function registerShortcuts() {
+  globalShortcut.unregisterAll();
+  const s = getState().settings;
+  globalShortcut.register(s.summonShortcut || 'Alt+Shift+Space', () => {
+    const w = presence();
+    if (w.isVisible() && w.isFocused()) w.webContents.send('presence:toggle');
+    else summon('shortcut');
+  });
+  // The stop key ends any on-screen run instantly, even if Classmate's windows are hidden.
+  globalShortcut.register(process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape', () => {
+    for (const a of agents.values()) a.stop();
+    sendTo('presence', 'stop');
+    cue('barge-in');
+  });
+  globalShortcut.register('Alt+Shift+T', () => tasksWindow().show());
+}
+
+let tray: Tray | null = null;
+function createTray() {
+  // macOS menu bar wants a black "template" glyph it can recolour; Windows/Linux trays get the colour icon.
+  const icon =
+    process.platform === 'darwin'
+      ? nativeImage.createFromPath(join(import.meta.dirname, '../../resources/trayTemplate.png'))
+      : nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('Classmate');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Hey Classmate', accelerator: getState().settings.summonShortcut, click: () => summon('shortcut') },
+      { label: 'Tasks', click: () => tasksWindow().show() },
+      { label: 'Open Classmate', click: () => appWindow().show() },
+      { label: 'Quick sketch', click: () => sketchWindow() },
+      { type: 'separator' },
+      { label: 'Stop Auto mode', click: () => agents.forEach((a) => a.stop()) },
+      { type: 'separator' },
+      { label: 'Quit Classmate', role: 'quit' },
+    ]),
+  );
+}
+
+// ---------- lifecycle ----------
+app.on('second-instance', () => appWindow().show());
+app.whenReady().then(async () => {
+  loadStore();
+  await initSecrets();
+  serveModel();
+  // Camera/mic for our own pages only.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && wc.getURL().startsWith(process.env.ELECTRON_RENDERER_URL ?? 'file://')));
+  registerIpc();
+  onChange((s) => broadcast('state', publicState(s)));
+  presence(); // loads hidden, so it appears instantly when summoned
+  earsWindow(); // the wake-word listener (only listens when "Hey Classmate" is on)
+  appWindow();
+  registerShortcuts();
+  createTray();
+  if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
+  app.setLoginItemSettings({ openAtLogin: getState().settings.onboarded });
+  startScheduler({
+    reminder: (t) => {
+      cue('wake');
+      summon('reminder', { type: 'reminder', taskId: t.id, title: t.title });
+      say(`Reminder: ${t.title}. Do it now, and tell me when you've checked it off.`);
+    },
+    pomodoro: (title, body) => {
+      cue(title.startsWith('Break') ? 'answer-handoff' : title.startsWith('Session') ? 'seal' : 'wake');
+      summon('pomodoro', { type: 'pomodoro', title, body });
+      say(`${title}. ${body}`);
+    },
+    notify: osNotify,
+  });
+});
+
+app.on('window-all-closed', () => {
+  /* stays in the menu bar / tray */
+});
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  for (const a of agents.values()) a.stop();
+  getHands().dispose();
+  flush();
+});

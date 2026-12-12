@@ -27,6 +27,9 @@ const clean = (s: string) =>
 /** Strip wake words / politeness so "Hey Classmate, can you open Claude please" → "open Claude". */
 export function normalize(raw: string): string {
   return raw
+    // Phones and Macs type curly quotes by default ("I’m"); every pattern below is written with straight ones.
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
     .trim()
     .replace(/^(hey|hi|ok|okay|yo)?[\s,]*classmate[\s,:!.-]*/i, '')
     .replace(/^(can you|could you|would you|please|pls)\s+/i, '')

@@ -12,6 +12,11 @@ test('normalize strips wake word and politeness', () => {
   assert.equal(normalize('classmate: take picture'), 'take picture');
 });
 
+test('curly quotes from phone keyboards parse like straight ones', () => {
+  assert.equal(normalize('I’m stuck'), "I'm stuck");
+  assert.equal(parseIntent('Hey Classmate, what’s on my schedule').kind, parseIntent("Hey Classmate, what's on my schedule").kind);
+});
+
 test('camera intents', () => {
   for (const s of ['Classmate, take picture', 'take a photo', 'snap this', 'open camera', 'scan my worksheet']) {
     assert.deepEqual(parseIntent(s), { kind: 'camera' }, s);

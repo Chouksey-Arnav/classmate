@@ -1,0 +1,43 @@
+// "Open X": saved quick links first, then installed apps, then the website.
+import { shell } from 'electron';
+import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
+import { asUrl, findDesktopApp, planOpen } from '../shared/apps.ts';
+import { getHands } from './hands/index.ts';
+import { getState } from './store.ts';
+
+export async function openTarget(target: string): Promise<string> {
+  const link = findQuickLink(target, getState().links);
+  if (link) {
+    await shell.openExternal(link.url);
+    return `Opening ${link.name}.`;
+  }
+  const hands = getHands();
+  const found = new Map<string, string>();
+  // Installed-ness is async per OS; check the one app this target names, then plan synchronously.
+  const app = findDesktopApp(target);
+  if (app) {
+    const where = await hands.installed({ mac: app.mac, win: app.win }).catch(() => null);
+    if (where) found.set(app.name, where);
+  }
+  const plan = planOpen(target, (a) => found.has(a.name));
+  if (plan.how === 'app') {
+    try {
+      await hands.openApp(found.get(plan.app.name)!);
+      return plan.say;
+    } catch {
+      await shell.openExternal(plan.app.web);
+      return `${plan.app.name} wouldn't open, so I opened the website instead.`;
+    }
+  }
+  if (plan.how === 'web') {
+    await shell.openExternal(plan.url);
+    return plan.say;
+  }
+  return plan.say;
+}
+
+export async function openUrl(url: string): Promise<void> {
+  const u = asUrl(url);
+  if (!u) throw new Error('Not a web address');
+  await shell.openExternal(u);
+}

@@ -1,0 +1,25 @@
+// What the model knows about the student on each request (built fresh, so it's always current).
+import { formatWhen } from '../../../mobile/src/lib/plan/when.ts';
+import type { DesktopContext } from '../shared/prompts.ts';
+import { describeForModel } from '../shared/vault.ts';
+import { getState } from './store.ts';
+
+export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContext {
+  const s = getState();
+  const now = new Date();
+  return {
+    name: s.settings.name || undefined,
+    os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux',
+    now: now.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    memories: s.memories.map((m) => m.text),
+    agenda: s.tasks
+      .filter((t) => !t.done)
+      .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+      .slice(0, 8)
+      .map((t) => (t.at ? `${formatWhen(t.at, now)} · ${t.title}` : t.title)),
+    links: s.links.map((l) => l.name),
+    logins: describeForModel(s.credentials),
+    writingStyle: s.settings.writingStyle || undefined,
+    ...extra,
+  };
+}

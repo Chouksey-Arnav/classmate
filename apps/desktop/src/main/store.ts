@@ -1,0 +1,82 @@
+// Everything Classmate keeps lives here, on this computer, in one JSON file under the app's data folder.
+// Secrets (API keys, vault passwords) are NOT in this file: they're encrypted by the OS in secrets.ts.
+
+import { app } from 'electron';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CredentialMeta } from '../shared/vault.ts';
+import type { State } from '../shared/types.ts';
+
+const DEFAULTS: State = {
+  settings: {
+    name: '',
+    provider: 'claude',
+    model: 'claude-opus-5-5',
+    quickModel: 'claude-opus-5-5',
+    wakeWord: false,
+    speakReplies: true,
+    sounds: true,
+    soundVolume: 0.9,
+    soundPicks: {},
+    writingStyle: '',
+    pomodoro: { work: 25, rest: 5, rounds: 4 },
+    briefingDefault: 'ask',
+    onboarded: false,
+    gemini18: false,
+    backendUrl: 'https://classmate.app',
+    summonShortcut: 'Alt+Shift+Space',
+  },
+  notes: [],
+  tasks: [],
+  links: [],
+  memories: [],
+  credentials: [],
+  inbox: [],
+  runs: [],
+  pomodoro: null,
+};
+
+let state: State = structuredClone(DEFAULTS);
+let file = '';
+let saveTimer: NodeJS.Timeout | null = null;
+const listeners = new Set<(s: State) => void>();
+
+export function loadStore(dir = app.getPath('userData')): State {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  file = join(dir, 'classmate.json');
+  if (existsSync(file)) {
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<State>;
+      state = { ...structuredClone(DEFAULTS), ...raw, settings: { ...DEFAULTS.settings, ...(raw.settings ?? {}) } };
+    } catch {
+      // A corrupt file must never brick the app: keep a copy and start clean.
+      renameSync(file, `${file}.corrupt-${Date.now()}`);
+    }
+  }
+  return state;
+}
+
+export const getState = (): State => state;
+
+export function update(mutator: (s: State) => void): State {
+  mutator(state);
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 150);
+  for (const l of listeners) l(state);
+  return state;
+}
+
+export function flush() {
+  if (!file) return;
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 1));
+  renameSync(tmp, file); // atomic on the same volume: a crash mid-write never leaves half a file
+}
+
+export const onChange = (fn: (s: State) => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+
+export const credentialsMeta = (): CredentialMeta[] => state.credentials;
+export const id = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
