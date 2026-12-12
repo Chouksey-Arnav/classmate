@@ -1,7 +1,21 @@
-# Netlify: the site is the Next.js app in apps/web, not the repo root (deploying the root is what gives a 404).
-# Netlify detects Next.js here and adds its runtime automatically. Set SUPPORT_EMAIL (and GEMINI_API_KEY for the
-# iPhone backend) under Site configuration → Environment variables.
+# Netlify: the site is the Next.js app in apps/web, not the repo root.
+#
+# The Next.js runtime is declared explicitly. Without it, a deploy can come out as the raw .next folder uploaded as
+# static files (pages land at /server/app/index.html, no functions) and every URL is "Page not found". The runtime
+# turns the app into a server function, so /, /privacy and the /api/* routes the iPhone app uses all work.
+# Don't pin its version: Netlify installs the current one on each build.
+#
+# apps/web/netlify.toml repeats this (minus base) for sites whose dashboard Base directory is apps/web: Netlify then
+# reads that file instead of this one. Keep the two in step.
+#
+# Set SUPPORT_EMAIL (and GEMINI_API_KEY for the iPhone backend) under Site configuration → Environment variables.
 [build]
   base = "apps/web"
   command = "npm run build"
   publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
