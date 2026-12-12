@@ -17,11 +17,10 @@ export const FISH_KEYS_URL = 'https://fish.audio/app/api-keys/';
 /** Their voice library: any voice's page link (or its 32-character ID) can be pasted into Voice settings. */
 export const FISH_VOICES_URL = 'https://fish.audio/';
 
-export type FishModel = 's3-pro-free' | 's3-pro';
-export const FISH_MODELS: { id: FishModel; name: string; note: string }[] = [
-  { id: 's3-pro-free', name: 'Free', note: 'No credit needed. Fair-use limits.' },
-  { id: 's3-pro', name: 'S3 Pro', note: 'Uses your Fish credit. Steadier under load.' },
-];
+// Only the free model is offered. The billed `s3-pro` was removed before launch: most users are minors, and a
+// setting that spends money bought outside the app is both a liability and an App Review 3.1 question.
+export type FishModel = 's3-pro-free';
+export const FISH_MODELS: { id: FishModel; name: string; note: string }[] = [{ id: 's3-pro-free', name: 'Free', note: 'No credit needed. Fair-use limits.' }];
 export const DEFAULT_FISH_MODEL: FishModel = 's3-pro-free';
 export const isFishModel = (v: unknown): v is FishModel => FISH_MODELS.some((m) => m.id === v);
 
@@ -59,7 +58,7 @@ type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: num
 
 export function fishErrorFor(status: number): FishError {
   if (status === 401 || status === 403) return new FishError('Fish Audio rejected the key. Check it in Voice settings.', 'key');
-  if (status === 402) return new FishError('No Fish credit for that model. Switch to the Free model in Voice settings.', 'credit');
+  if (status === 402) return new FishError('Fish Audio’s free voice is over its limit for now.', 'credit');
   if (status === 429) return new FishError('Fish Audio is busy. Trying again.', 'busy');
   return new FishError(`Fish Audio error (${status}).`, 'other');
 }

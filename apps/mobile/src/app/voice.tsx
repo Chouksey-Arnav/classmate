@@ -14,7 +14,7 @@ import { Body, Button, Card, Eyebrow, Title } from '@/components/ui';
 import { secrets } from '@/lib/secrets';
 import { actions, useStore } from '@/lib/store';
 import { colors, fonts, radius, shadow, space } from '@/lib/theme';
-import { DEFAULT_FISH_VOICE, FISH_KEYS_URL, FISH_MODELS, FISH_VOICES_URL, findFishKey, fishVoiceId, validateFishKey } from '@/lib/voice/fish';
+import { DEFAULT_FISH_VOICE, FISH_KEYS_URL, FISH_VOICES_URL, findFishKey, fishVoiceId, validateFishKey } from '@/lib/voice/fish';
 import { setCachedFishKey, stopSpeaking, toggleSpeak, useSpeakingId } from '@/lib/voice/session';
 
 const STEPS = [
@@ -133,7 +133,7 @@ export default function VoiceSettings() {
             <Text style={styles.cardTitle}>Get a free Fish Audio key</Text>
             <Pressable style={styles.gate} onPress={() => setAllowed((a) => !a)} accessibilityRole="checkbox" accessibilityState={{ checked: allowed }}>
               <View style={[styles.box, allowed && styles.boxOn]}>{allowed && <Icon name="checkmark" size={12} color={colors.paper} weight="bold" />}</View>
-              <Text style={styles.gateText}>I’m 13 or older, and if I’m under 18, a parent or guardian said it’s OK. (Fish Audio’s terms require this.)</Text>
+              <Text style={styles.gateText}>I’m 13 or older, and if I’m under 18, a parent or guardian said it’s OK (Fish Audio’s terms require this). I agree that the text of Classmate’s replies is sent to Fish Audio to make the voice.</Text>
             </Pressable>
           </Card>
 
@@ -182,14 +182,6 @@ export default function VoiceSettings() {
 
       {hasKey && (
         <Reveal i={6} style={{ gap: space(4) }}>
-          <Card>
-            <Text style={styles.cardTitle}>Fish Audio model</Text>
-            <View style={{ gap: space(2) }}>
-              {FISH_MODELS.map((m) => (
-                <Engine key={m.id} compact selected={voice.fishModel === m.id} title={m.name} body={m.note} onPress={() => actions.setVoice({ fishModel: m.id })} />
-              ))}
-            </View>
-          </Card>
           <Card>
             <Text style={styles.cardTitle}>Pick a different voice (optional)</Text>
             <Body style={{ fontSize: 14 }}>Find a voice you like on fish.audio, copy its link, and paste it here.</Body>

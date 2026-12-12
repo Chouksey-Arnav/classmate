@@ -26,6 +26,23 @@ const GENERATION: Record<Tier, { maxOutputTokens: number; temperature: number; t
   deep: { maxOutputTokens: 8192, temperature: 0.7, thinkingConfig: { thinkingLevel: 'high' } },
 };
 
+/**
+ * Classmate's users are mostly 13–17, so the provider's own filters are set stricter than the defaults. Keep this in
+ * step with SAFETY_SETTINGS in apps/mobile/src/lib/ai/client.ts (the own-key path).
+ */
+export const SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_LOW_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+];
+
+/** Shown when the provider blocks a prompt or a reply. Must match BLOCKED_REPLY in the app. */
+export const BLOCKED_REPLY =
+  'That’s something I can’t help with here. If you’re going through something hard, you don’t have to handle it alone: talk to a trusted adult, or call or text 988 (US).';
+
+const BLOCK_FINISH = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY']);
+
 export async function* streamModel(opts: {
   system: string;
   history: Turn[];
@@ -51,6 +68,7 @@ export async function* streamModel(opts: {
           ],
         })),
         generationConfig: GENERATION[opts.tier],
+        safetySettings: SAFETY_SETTINGS,
       }),
     },
   );
@@ -59,6 +77,8 @@ export async function* streamModel(opts: {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+  let sent = false;
+  let blocked = false;
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -70,14 +90,20 @@ export async function* streamModel(opts: {
       if (!line.startsWith('data:')) continue;
       try {
         const json = JSON.parse(line.slice(5));
+        if (json?.promptFeedback?.blockReason || BLOCK_FINISH.has(json?.candidates?.[0]?.finishReason)) blocked = true;
         // Thought summaries (thought: true) are reasoning: never sent to the app.
         const text = (json?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string; thought?: boolean }) => (p.thought ? '' : (p.text ?? ''))).join('');
-        if (text) yield text;
+        if (text) {
+          sent = true;
+          yield text;
+        }
       } catch {
         /* partial frame */
       }
     }
   }
+  // A reply cut off by the filter mid-way gets a clear ending instead of trailing off.
+  if (blocked) yield sent ? `\n\n${BLOCKED_REPLY}` : BLOCKED_REPLY;
 }
 
 export class ProviderError extends Error {

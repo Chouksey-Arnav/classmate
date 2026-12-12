@@ -49,6 +49,7 @@ export default function KeySetup() {
     await secrets.setGeminiKey(key);
     if (!getState().onboarded) actions.finishOnboarding('direct');
     else actions.setTransport('direct');
+    actions.giveAiConsent(); // the disclosure above the button is the consent for this path
     if (from === 'onboarding') router.replace('/');
     else router.back();
   };
@@ -58,12 +59,12 @@ export default function KeySetup() {
       <Eyebrow>Your own key · optional</Eyebrow>
       <Title>Use your own Gemini key</Title>
       <Body>
-        Faster replies with no daily cap from us. Your key is saved in this iPhone’s Keychain and goes straight to Google. It is never sent to Classmate.
+        For adults who already use Google AI Studio: connect your own key instead of Classmate cloud. It’s saved in this iPhone’s Keychain, goes straight to Google, and is never sent to Classmate.
       </Body>
 
       <Pressable style={styles.gate} onPress={() => setAdult((a) => !a)} accessibilityRole="checkbox" accessibilityState={{ checked: adult }}>
         <View style={[styles.box, adult && styles.boxOn]}>{adult && <Text style={styles.tick}>✓</Text>}</View>
-        <Text style={styles.gateText}>I’m 18 or older. (Google requires it for API keys. Under 18? Keep using Classmate cloud. It’s free.)</Text>
+        <Text style={styles.gateText}>I’m 18 or older. (Google requires it for API keys. Under 18? Keep using Classmate cloud. Everything works the same.)</Text>
       </Pressable>
 
       {adult && (
@@ -103,7 +104,11 @@ export default function KeySetup() {
               </Pressable>
             </View>
             {error && <Body style={{ color: colors.danger }}>{error}</Body>}
-            <Button label={checking ? 'Checking with Google…' : 'Verify & use this key'} disabled={checking || !key} onPress={save} />
+            <Body style={styles.fine}>
+              With your key, what you ask, photos you snap, your first name, Memory and upcoming Plan items go from this phone straight to Google’s Gemini API
+              to write each reply.
+            </Body>
+            <Button label={checking ? 'Checking with Google…' : 'Agree, verify & use this key'} disabled={checking || !key} onPress={save} />
           </Card>
 
           <Body style={styles.fine}>

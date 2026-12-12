@@ -2,17 +2,21 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ConsentCard } from '@/components/Consent';
 import { Body, Button, Card, Eyebrow, Title } from '@/components/ui';
-import { actions } from '@/lib/store';
+import { actions, getState } from '@/lib/store';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
-// One screen, one optional field, one button. Every extra onboarding step loses students.
+// One screen, one optional field, one decision. Every extra onboarding step loses students.
+// The AI disclosure sits right above the button that agrees to it (guideline 5.1.2(i)); "Not now" still gets them in,
+// with the on-device features, and the AI asks again the first time it's needed.
 export default function Onboarding() {
-  const [name, setName] = useState('');
+  const [name, setName] = useState(getState().name);
 
-  const start = () => {
+  const start = (agree: boolean) => {
     actions.setName(name);
     actions.finishOnboarding('proxy');
+    if (!agree) actions.declineAiConsent();
     router.replace('/');
   };
 
@@ -33,19 +37,21 @@ export default function Onboarding() {
           autoCapitalize="words"
           autoCorrect={false}
           textContentType="givenName"
-          returnKeyType="go"
-          onSubmitEditing={start}
+          returnKeyType="done"
           style={styles.input}
         />
-
-        <Button label="Get started" onPress={start} />
 
         <Card>
           <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Guided steps, never shortcuts.</Body>
           <Body>Classmate preps, plans and coaches. You do the graded work, so you actually know it on the test.</Body>
         </Card>
 
+        <ConsentCard />
+
+        <Button label="Agree & get started" onPress={() => start(true)} />
+
         <View style={{ gap: space(2) }}>
+          <Button label="Not now, just the planner" variant="ghost" onPress={() => start(false)} />
           <Button
             label="18+? Use your own free Gemini key"
             variant="ghost"

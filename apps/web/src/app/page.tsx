@@ -97,6 +97,7 @@ export default function Home() {
           <nav>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
+            <Link href="/support">Support</Link>
           </nav>
         </footer>
       </div>

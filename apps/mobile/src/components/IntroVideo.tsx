@@ -1,5 +1,10 @@
-// Plays the launch intro (first run, ~12s, skippable) or the signature intro (every cold start, ~3s).
+// Plays the launch intro (first run, ~8.6s) or the signature intro (every cold start, ~3s). A tap anywhere skips either.
 // Background is the exact intro paper color so the hand-off into the app has no flash.
+//
+// The app's launch-intro.mp4 starts at 3.85s of brand/animations/launch-intro.webm: the original opens on a
+// "01 · Voice Wake — Hey, Classmate." slide, and the app has no wake word or voice input. Showing a feature the app
+// doesn't have is an App Review 2.3.1 problem. When voice input ships, re-export the full intro and restore it:
+//   ffmpeg -i brand/animations/launch-intro.webm -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart -an launch-intro.mp4
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef } from 'react';
@@ -34,18 +39,20 @@ export function IntroVideo({ variant, onDone }: { variant: 'launch' | 'signature
   });
   // Hard ceiling in case the end event is missed.
   useEffect(() => {
-    const t = setTimeout(finish, variant === 'launch' ? 14000 : 4500);
+    const t = setTimeout(finish, variant === 'launch' ? 10500 : 4500);
     return () => clearTimeout(t);
   }, [variant]);
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.root, { opacity: fade }]}>
+      <Pressable onPress={finish} style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Classmate intro. Tap to skip." />
       <VideoView
         player={player}
         nativeControls={false}
         contentFit="contain"
         allowsPictureInPicture={false}
         style={{ width, height: (width * 9) / 16 }}
+        pointerEvents="none"
       />
       {variant === 'launch' && (
         <Pressable onPress={finish} hitSlop={16} style={styles.skip} accessibilityRole="button">

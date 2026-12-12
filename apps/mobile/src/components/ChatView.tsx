@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import {
+  ActionSheetIOS,
+  Alert,
   Animated,
   Easing,
   FlatList,
@@ -20,6 +22,7 @@ import { sentencesOf } from '@/lib/voice/speakable';
 import { toggleSpeak, useSpeakingId, useVoiceNote } from '@/lib/voice/session';
 import { addBlocks } from '@/lib/plan/actions';
 import type { Message } from '@/lib/useChat';
+import { REPORT_REASONS, type ReportReason } from '@/lib/report';
 import { colors, fonts, radius, shadow, space } from '@/lib/theme';
 import { Icon } from './Icon';
 import { PressableScale, Reveal, useReduceMotion } from './motion';
@@ -35,9 +38,12 @@ type Props = {
   placeholder: string;
   empty: React.ReactNode;
   accessory?: React.ReactNode; // e.g. camera button in Learn mode
+  report?: (id: string, reason: ReportReason) => void;
 };
 
-export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholder, empty, accessory }: Props) {
+type ReportFn = NonNullable<Props['report']>;
+
+export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholder, empty, accessory, report }: Props) {
   const [text, setText] = useState('');
   const list = useRef<FlatList<Message>>(null);
   const insets = useSafeAreaInsets();
@@ -64,7 +70,7 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
           contentContainerStyle={{ padding: space(4), gap: space(3) }}
           keyboardDismissMode="interactive"
           renderItem={({ item, index }) => {
-            const bubble = <Bubble m={item} onConfirm={onConfirm} onChoose={busy ? undefined : onSend} isLast={index === messages.length - 1} />;
+            const bubble = <Bubble m={item} onConfirm={onConfirm} onChoose={busy ? undefined : onSend} onReport={report} isLast={index === messages.length - 1} />;
             // Only new messages animate in; scrolling back through history stays still.
             return index >= messages.length - 2 ? <Reveal distance={item.role === 'user' ? 6 : 10}>{bubble}</Reveal> : bubble;
           }}
@@ -98,7 +104,7 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
   );
 }
 
-function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id: string) => void; onChoose?: (text: string) => void; isLast: boolean }) {
+function Bubble({ m, onConfirm, onChoose, onReport, isLast }: { m: Message; onConfirm: (id: string) => void; onChoose?: (text: string) => void; onReport?: ReportFn; isLast: boolean }) {
   if (m.role === 'user') {
     return (
       <View style={styles.userWrap}>
@@ -112,6 +118,16 @@ function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id
     );
   }
   if (m.status === 'thinking') return <Thinking kind={m.thinkingKind} />;
+  if (m.reported) {
+    return (
+      <View style={styles.reported} accessibilityLiveRegion="polite">
+        <Icon name="flag.fill" size={13} color={colors.inkMuted} />
+        <Text style={styles.reportedText}>
+          {m.reported === 'sent' ? 'Reported. Thanks for flagging it. This reply is hidden.' : 'This reply is hidden. The report couldn’t be sent right now; you can also reach us from Settings → Contact support.'}
+        </Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.model}>
       <View style={styles.modelHead} accessibilityElementsHidden>
@@ -165,13 +181,27 @@ function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id
           <Text style={styles.savedText}>✦ Remembered: {m.saved.join(' · ')}</Text>
         </View>
       )}
-      {m.status === 'done' && !!plainText(m.text) && <Actions m={m} />}
+      {m.status === 'done' && !!plainText(m.text) && <Actions m={m} onReport={onReport} />}
     </View>
   );
 }
 
-/** Under every finished reply: hear it (or stop), copy it. */
-function Actions({ m }: { m: Message }) {
+/** Ask why, then report. Uses the native iOS action sheet. */
+function askReport(id: string, onReport: ReportFn) {
+  const title = 'Report this reply';
+  const message = 'It will be hidden, and the reply text is sent to the Classmate team for review. Nothing else from your chat is sent.';
+  if (Platform.OS === 'ios') {
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title, message, options: [...REPORT_REASONS, 'Cancel'], cancelButtonIndex: REPORT_REASONS.length, destructiveButtonIndex: 0 },
+      (i) => i < REPORT_REASONS.length && onReport(id, REPORT_REASONS[i]),
+    );
+  } else {
+    Alert.alert(title, message, [...REPORT_REASONS.slice(0, 2).map((r) => ({ text: r, onPress: () => onReport(id, r) })), { text: 'Cancel', style: 'cancel' }]);
+  }
+}
+
+/** Under every finished reply: hear it (or stop), copy it, report it. */
+function Actions({ m, onReport }: { m: Message; onReport?: ReportFn }) {
   const speakingId = useSpeakingId();
   const note = useVoiceNote();
   const speaking = speakingId === m.id;
@@ -204,6 +234,18 @@ function Actions({ m }: { m: Message }) {
           <Icon name={copied ? 'checkmark' : 'doc.on.doc'} size={13} color={copied ? colors.success : colors.inkMuted} />
           <Text style={[styles.actionText, copied && { color: colors.success }]}>{copied ? 'Copied' : 'Copy'}</Text>
         </Pressable>
+        {onReport && m.ai && (
+          <Pressable
+            hitSlop={8}
+            onPress={() => askReport(m.id, onReport)}
+            style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Report reply"
+          >
+            <Icon name="flag" size={13} color={colors.inkMuted} />
+            <Text style={styles.actionText}>Report</Text>
+          </Pressable>
+        )}
       </View>
       {note?.id === m.id && <Text style={styles.voiceNote}>{note.text}</Text>}
     </View>
@@ -260,6 +302,8 @@ function AddToPlan({ v }: { v: V }) {
 }
 
 const styles = StyleSheet.create({
+  reported: { flexDirection: 'row', alignItems: 'center', gap: space(2), alignSelf: 'flex-start', maxWidth: '95%', paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line },
+  reportedText: { flex: 1, fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.inkMuted },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   choice: { borderWidth: 1, borderColor: colors.ember, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 10, minHeight: 40, justifyContent: 'center' },
   choiceText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ember },
