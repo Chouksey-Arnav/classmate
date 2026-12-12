@@ -13,7 +13,8 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { IntroVideo } from '@/components/IntroVideo';
 import { actions, hydrate, useStore } from '@/lib/store';
-import { colors } from '@/lib/theme';
+import { colors, fonts } from '@/lib/theme';
+import { loadFishKey } from '@/lib/voice/session';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -30,6 +31,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     hydrate();
+    loadFishKey(); // warm the Keychain read so the first spoken reply doesn't wait on it
   }, []);
 
   const ready = fontsLoaded && hydrated;
@@ -43,11 +45,21 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.paper },
+          headerStyle: { backgroundColor: colors.paper },
+          headerShadowVisible: false,
+          headerTitleStyle: { fontFamily: fonts.semibold, color: colors.ink },
+          headerTintColor: colors.ember,
+        }}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings' }} />
         <Stack.Screen name="key" options={{ presentation: 'modal', headerShown: true, title: 'Your own key' }} />
+        <Stack.Screen name="voice" options={{ presentation: 'modal', headerShown: true, title: 'Voice' }} />
       </Stack>
       {!introDone && (
         <IntroVideo

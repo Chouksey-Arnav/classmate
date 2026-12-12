@@ -1,18 +1,32 @@
 // Draws a validated Visual (lib/ai/rich.ts) with plain native views: no WebView, no SVG dependency,
 // no model-written code. Every type stays readable at phone width and with large Dynamic Type.
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+// Diagrams build up piece by piece (Reveal), the way Roamies draws its cards in beats, so the eye follows the
+// explanation in order. Quiz and math cards are ported from Roamies' draw tool (CARDS: quiz, math).
+import * as Haptics from 'expo-haptics';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Reveal } from './motion';
 import type { Visual as V } from '@/lib/ai/rich';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, shadow, space } from '@/lib/theme';
 
 const TINTS = ['#FBE9E3', '#E6F0EC', '#E8EEF8', '#F6EFD9', '#EFE8F6', '#E5F2F5'];
 const INKS = [colors.ember, '#2F7D5B', '#3D63A8', '#9A6B00', '#6E4BA3', '#1F7A8C'];
 
 export function Visual({ v }: { v: V }) {
+  // A quiz is interactive, so VoiceOver must reach its buttons; everything else reads as one image.
+  const interactive = v.type === 'quiz';
   return (
-    <View style={s.card} accessibilityRole="image" accessibilityLabel={describe(v)}>
-      {!!v.title && <Text style={s.title}>{v.title}</Text>}
-      {body(v)}
-    </View>
+    <Reveal style={s.card} distance={14}>
+      <View style={{ gap: space(3) }} accessible={!interactive} accessibilityRole={interactive ? undefined : 'image'} accessibilityLabel={interactive ? undefined : describe(v)}>
+        {!!v.title && (
+          <View style={s.titleRow}>
+            <View style={s.titleDot} />
+            <Text style={s.title}>{v.title}</Text>
+          </View>
+        )}
+        {body(v)}
+      </View>
+    </Reveal>
   );
 }
 
@@ -22,15 +36,19 @@ function body(v: V) {
       return (
         <View>
           {v.steps.map((step, i) => (
-            <View key={i}>
+            <Reveal key={i} i={i + 1}>
               <View style={[s.node, { backgroundColor: TINTS[i % TINTS.length] }]}>
                 <Text style={[s.nodeNum, { color: INKS[i % INKS.length] }]}>{i + 1}</Text>
                 <Text style={s.nodeText}>{step}</Text>
               </View>
               {i < v.steps.length - 1 && <Text style={s.arrow}>↓</Text>}
-            </View>
+            </Reveal>
           ))}
-          {v.cycle && <Text style={s.cycle}>↻ back to step 1</Text>}
+          {v.cycle && (
+            <Reveal i={v.steps.length + 1}>
+              <Text style={s.cycle}>↻ back to step 1</Text>
+            </Reveal>
+          )}
         </View>
       );
     case 'steps': {
@@ -38,13 +56,13 @@ function body(v: V) {
       return (
         <View style={{ gap: space(2) }}>
           {v.items.map((it, i) => (
-            <View key={i} style={s.stepRow}>
+            <Reveal key={i} i={i + 1} style={s.stepRow}>
               <View style={s.stepDot}>
                 <Text style={s.stepDotText}>{i + 1}</Text>
               </View>
               <Text style={s.stepText}>{it.text}</Text>
               {!!it.minutes && <Text style={s.pill}>{it.minutes}m</Text>}
-            </View>
+            </Reveal>
           ))}
           {total > 0 && <Text style={s.meta}>About {total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} min`} total</Text>}
         </View>
@@ -54,14 +72,14 @@ function body(v: V) {
       return (
         <View style={s.timeline}>
           {v.events.map((e, i) => (
-            <View key={i} style={s.tlRow}>
+            <Reveal key={i} i={i + 1} style={s.tlRow}>
               <Text style={s.tlWhen}>{e.when}</Text>
               <View style={s.tlRail}>
                 <View style={[s.tlDot, { backgroundColor: INKS[i % INKS.length] }]} />
                 {i < v.events.length - 1 && <View style={s.tlLine} />}
               </View>
               <Text style={s.tlText}>{e.text}</Text>
-            </View>
+            </Reveal>
           ))}
         </View>
       );
@@ -77,13 +95,13 @@ function body(v: V) {
               ))}
             </View>
             {v.rows.map((r, ri) => (
-              <View key={ri} style={[s.tr, ri % 2 === 1 && { backgroundColor: colors.paper }]}>
+              <Reveal key={ri} i={ri + 1} style={[s.tr, ri % 2 === 1 && { backgroundColor: colors.paper }]}>
                 {r.map((cell, ci) => (
                   <Text key={ci} style={[s.td, s.tdText, ci === 0 && [s.firstCol, { fontFamily: fonts.semibold }]]}>
                     {cell}
                   </Text>
                 ))}
-              </View>
+              </Reveal>
             ))}
           </View>
         </ScrollView>
@@ -96,14 +114,14 @@ function body(v: V) {
           </View>
           <View style={s.branches}>
             {v.branches.map((b, i) => (
-              <View key={i} style={[s.branch, { backgroundColor: TINTS[i % TINTS.length] }]}>
+              <Reveal key={i} i={i + 1} style={[s.branch, { backgroundColor: TINTS[i % TINTS.length] }]}>
                 <Text style={[s.branchTitle, { color: INKS[i % INKS.length] }]}>{b.text}</Text>
                 {b.items?.map((it, j) => (
                   <Text key={j} style={s.branchItem}>
                     · {it}
                   </Text>
                 ))}
-              </View>
+              </Reveal>
             ))}
           </View>
         </View>
@@ -113,7 +131,7 @@ function body(v: V) {
       return (
         <View style={{ gap: space(2) }}>
           {v.bars.map((b, i) => (
-            <View key={i} style={{ gap: 4 }}>
+            <Reveal key={i} i={i + 1} style={{ gap: 4 }}>
               <View style={s.barHead}>
                 <Text style={s.barLabel}>{b.label}</Text>
                 <Text style={s.barValue}>
@@ -124,12 +142,88 @@ function body(v: V) {
               <View style={s.barTrack}>
                 <View style={[s.barFill, { width: `${Math.max(2, (b.value / max) * 100)}%`, backgroundColor: INKS[i % INKS.length] }]} />
               </View>
-            </View>
+            </Reveal>
           ))}
         </View>
       );
     }
+    case 'math':
+      return (
+        <View style={{ gap: space(2) }}>
+          {v.steps.map((st, i) => {
+            const last = i === v.steps.length - 1;
+            return (
+              <Reveal key={i} i={i + 1} style={[s.mathRow, last && s.mathLast]}>
+                <Text style={[s.mathEq, last && { color: colors.ember }]}>{st.eq}</Text>
+                {!!st.note && <Text style={s.mathNote}>{st.note}</Text>}
+              </Reveal>
+            );
+          })}
+        </View>
+      );
+    case 'quiz':
+      return <Quiz v={v} />;
   }
+}
+
+/** Tap an answer: right or wrong shows at once, with the why. Ported from Roamies' quiz card. */
+function Quiz({ v }: { v: Extract<V, { type: 'quiz' }> }) {
+  const [picks, setPicks] = useState<(number | null)[]>(() => v.questions.map(() => null));
+  const answered = picks.filter((p) => p !== null).length;
+  const right = picks.filter((p, i) => p === v.questions[i].answer).length;
+  const pick = (qi: number, oi: number) => {
+    if (picks[qi] !== null) return;
+    const ok = oi === v.questions[qi].answer;
+    Haptics.notificationAsync(ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    setPicks((p) => p.map((x, i) => (i === qi ? oi : x)));
+  };
+  return (
+    <View style={{ gap: space(4) }}>
+      {v.questions.map((q, qi) => {
+        const chosen = picks[qi];
+        return (
+          <Reveal key={qi} i={qi + 1} style={{ gap: space(2) }}>
+            <Text style={s.quizQ}>
+              {v.questions.length > 1 ? `${qi + 1}. ` : ''}
+              {q.q}
+            </Text>
+            {q.options.map((op, oi) => {
+              const isAnswer = oi === q.answer;
+              const state = chosen === null ? 'idle' : isAnswer ? 'right' : chosen === oi ? 'wrong' : 'dim';
+              return (
+                <Pressable
+                  key={oi}
+                  onPress={() => pick(qi, oi)}
+                  disabled={chosen !== null}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: chosen !== null, selected: chosen === oi }}
+                  accessibilityLabel={`${op}${state === 'right' ? ', correct answer' : state === 'wrong' ? ', wrong' : ''}`}
+                  style={({ pressed }) => [s.opt, s[`opt_${state}`], pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[s.optLetter, state === 'right' && { color: colors.success }, state === 'wrong' && { color: colors.danger }]}>
+                    {state === 'right' ? '✓' : state === 'wrong' ? '✕' : String.fromCharCode(65 + oi)}
+                  </Text>
+                  <Text style={[s.optText, state === 'dim' && { color: colors.inkFaint }]}>{op}</Text>
+                </Pressable>
+              );
+            })}
+            {chosen !== null && !!q.explain && (
+              <Reveal>
+                <Text style={s.quizWhy}>{q.explain}</Text>
+              </Reveal>
+            )}
+          </Reveal>
+        );
+      })}
+      {answered === v.questions.length && v.questions.length > 1 && (
+        <Reveal>
+          <Text style={s.quizScore}>
+            {right}/{v.questions.length} right{right === v.questions.length ? '. Nailed it.' : '. Ask me to explain the ones you missed.'}
+          </Text>
+        </Reveal>
+      )}
+    </View>
+  );
 }
 
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? n.toLocaleString() : String(Math.round(n * 100) / 100));
@@ -148,14 +242,34 @@ function describe(v: V): string {
       return `${head}Table comparing ${v.columns.join(', ')}. ${v.rows.map((r) => r.join(', ')).join('. ')}.`;
     case 'mindmap':
       return `${head}Mind map of ${v.center}: ${v.branches.map((b) => b.text).join(', ')}.`;
+    case 'math':
+      return `${head}Worked steps: ${v.steps.map((st) => `${st.eq}${st.note ? `, ${st.note}` : ''}`).join('. ')}.`;
+    case 'quiz':
+      return `${head}Quiz with ${v.questions.length} questions.`;
     case 'bars':
       return `${head}Bar chart: ${v.bars.map((b) => `${b.label} ${b.value}${v.unit ? ` ${v.unit}` : ''}`).join(', ')}.`;
   }
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: space(4), gap: space(3) },
-  title: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
+  card: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: space(4), ...shadow.card },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  titleDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.ember },
+  title: { flex: 1, fontFamily: fonts.semibold, fontSize: 15, color: colors.ink, letterSpacing: -0.2 },
+  mathRow: { borderLeftWidth: 2, borderLeftColor: colors.line, paddingLeft: space(3), paddingVertical: 2, gap: 2 },
+  mathLast: { borderLeftColor: colors.ember },
+  mathEq: { fontFamily: 'Menlo', fontSize: 16, color: colors.ink, lineHeight: 22 },
+  mathNote: { fontFamily: fonts.regular, fontSize: 13, color: colors.inkMuted, lineHeight: 18 },
+  quizQ: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink, lineHeight: 21 },
+  opt: { flexDirection: 'row', alignItems: 'center', gap: space(3), borderWidth: 1, borderRadius: radius.sm, paddingVertical: 11, paddingHorizontal: 12, minHeight: 44 },
+  opt_idle: { borderColor: colors.line, backgroundColor: colors.paper },
+  opt_right: { borderColor: colors.success, backgroundColor: '#E6F0EC' },
+  opt_wrong: { borderColor: colors.danger, backgroundColor: '#F8E5E3' },
+  opt_dim: { borderColor: colors.line, backgroundColor: colors.surface },
+  optLetter: { width: 18, fontFamily: fonts.bold, fontSize: 13, color: colors.inkMuted, textAlign: 'center' },
+  optText: { flex: 1, fontFamily: fonts.regular, fontSize: 15, color: colors.ink, lineHeight: 20 },
+  quizWhy: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkMuted, lineHeight: 20, backgroundColor: colors.paper, borderRadius: radius.sm, padding: space(3) },
+  quizScore: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ember },
   node: { flexDirection: 'row', alignItems: 'center', gap: space(3), borderRadius: radius.sm, paddingVertical: 10, paddingHorizontal: 12 },
   nodeNum: { fontFamily: fonts.bold, fontSize: 14, width: 16 },
   nodeText: { flex: 1, fontFamily: fonts.medium, fontSize: 15, color: colors.ink, lineHeight: 20 },

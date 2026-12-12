@@ -20,6 +20,11 @@ export default function Privacy() {
         <li>Your message, recent conversation, saved memory items, and any photo you choose to take are sent to our server and to our AI model provider to generate a reply.</li>
         <li>We remove anything that looks like a password, login code or card number before it leaves your device.</li>
         <li>We do not sell your data or use it for advertising.</li>
+        <li>
+          Voice (optional): with the built-in iPhone voice, replies are spoken on your phone and nothing is sent anywhere. If you add your own Fish Audio
+          key, the text of each reply is sent from your phone directly to Fish Audio to turn it into speech, under Fish Audio’s own terms and privacy
+          policy. Your key stays in your iPhone’s Keychain and is never sent to us.
+        </li>
       </ul>
 
       <h2>What we never collect</h2>

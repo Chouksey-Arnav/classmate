@@ -22,3 +22,9 @@ export const fonts = {
 
 export const radius = { sm: 10, md: 16, lg: 24, pill: 999 } as const;
 export const space = (n: number) => n * 4;
+
+/** Soft, warm elevation (iOS). Cards float a little above the paper, like the cards in the intro animation. */
+export const shadow = {
+  card: { shadowColor: '#1D2125', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  lift: { shadowColor: '#1D2125', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+} as const;
