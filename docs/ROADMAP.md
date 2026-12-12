@@ -18,10 +18,9 @@ Submit by day 17. Apple review usually takes 1–3 days, and first submissions o
 Plan tab (natural-language reminders, due dates, Pomodoro, timers, local notifications), automatic diagrams, one-tap choices, Auto intake with time budget → schedule blocks, an optional 18+ own-key flow, and the prompt rewrite. Later in Dec 2026: Classmate reads answers aloud (iPhone voice by default, Fish Audio with a free key), quiz and math cards, build-up diagram animations, and no narrated reasoning (see PRODUCT.md). Days 8–10 now only need voice *input*. Test all of it on a real iPhone during days 3–4: notifications only fire in a development build, not on web.
 
 ## Explicitly NOT in v1
-- Desktop/cursor control (needs a separate macOS app)
 - Logging into Canvas or school accounts with stored passwords (never; use OAuth when the school enables it)
 - Email summaries (needs accounts and an authenticated sender)
 - Background Auto runs (needs a job queue and push notifications)
-- Desktop companion that works on a second screen (see PRODUCT.md, "Desktop companion"; post-launch, built from the Roamies codebase)
+- Desktop app release. It's built (`apps/desktop`, see PRODUCT.md "Desktop app") but ships after the iPhone launch, once its launch blockers are cleared
 
 Cutting these is what makes day 17 possible.

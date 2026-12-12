@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Only this hidden page may eval: the offline speech engine (Emscripten/WebAssembly) needs it. It shows no AI
+         output and loads nothing remote; the model comes from disk over classmate-model://. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self' classmate-model:; media-src mediastream: blob:" />
+    <title>Classmate ears</title>
+  </head>
+  <body>
+    <script type="module" src="./ears.ts"></script>
+  </body>
+</html>

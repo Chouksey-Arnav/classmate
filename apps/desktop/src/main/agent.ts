@@ -1,0 +1,392 @@
+// Classmate's hands: an agent loop over Claude's computer toolset (computer_toolset_20260801) plus a few
+// Classmate tools. Used by "act" (quick on-screen chores, low effort) and "auto" (long jobs while the student is away).
+//
+// Safety, enforced here and not just asked of the model:
+//  - every pointer/keyboard action is checked against the frontmost app (shared/safety.ts HANDS_OFF);
+//  - typed text can never contain a saved password or a key;
+//  - logins are filled by the app, only on the exact site they were saved for (shared/vault.ts), and the model
+//    never sees usernames or passwords;
+//  - if the student touches the mouse, the run pauses; the stop shortcut or saying "stop" ends it at once.
+
+import type Anthropic from '@anthropic-ai/sdk';
+import { POLICY } from '../shared/agentPolicy.ts';
+import { parseCombo } from '../shared/keys.ts';
+import { desktopSystemPrompt, type DesktopContext } from '../shared/prompts.ts';
+import { checkAction } from '../shared/safety.ts';
+import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
+import type { Run, RunStep } from '../shared/types.ts';
+import { claude, explainClaude } from './ai.ts';
+import { getHands, type Point } from './hands/index.ts';
+import { openTarget } from './launcher.ts';
+import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
+import { allVaultPasswords, getSecret } from './secrets.ts';
+import { getState } from './store.ts';
+
+type Block = Anthropic.Beta.BetaContentBlock;
+type ToolUse = Extract<Block, { type: 'tool_use' }>;
+type Result = Anthropic.Beta.BetaToolResultBlockParam;
+
+export type AgentHooks = {
+  step(s: Omit<RunStep, 'at'>): void;
+  /** Ask the student something and wait for their answer (presence card, notification, or voice). */
+  ask(question: string): Promise<string>;
+  /** Ask the student to approve filling a login when the page can't be verified. */
+  confirm(question: string): Promise<boolean>;
+  saveNote(title: string, body: string): string;
+  addTask(title: string, when?: string): string;
+  setStatus(status: Run['status']): void;
+};
+
+const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  {
+    name: 'fill_login',
+    description:
+      'Fill a saved login into the page that is open now. Click the username or email field first, then call this with the login’s label. The app types the username, Tab, and the password itself; you never see them. It only works on the site the login was saved for. After it returns, press Return or click the sign-in button.',
+    input_schema: { type: 'object', properties: { label: { type: 'string', description: 'The saved login’s label, e.g. "School Google".' } }, required: ['label'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'ask_student',
+    description:
+      'Stop and ask the student. Use before submitting, sending, posting, buying, deleting, or when you truly need a decision or information only they have (a 2-factor code, which option they want). Keep it to one short question.',
+    input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'open',
+    description: 'Open a saved quick link by name, an app ("Perplexity", "Google Docs"), or a URL. Faster than clicking through menus.',
+    input_schema: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'save_note',
+    description: 'Save a note to the student’s Classmate Notes (study materials, an outline, sources, what you found). Markdown.',
+    input_schema: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' } }, required: ['title', 'body'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'add_task',
+    description: 'Add a task to the student’s task list, with an optional time in plain words ("fri 8am", "tonight").',
+    input_schema: { type: 'object', properties: { title: { type: 'string' }, when: { type: 'string' } }, required: ['title'], additionalProperties: false },
+  },
+  {
+    name: 'finish',
+    description: 'End the run. Give 1-2 sentences: what is done and what is left for the student.',
+    input_schema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'], additionalProperties: false },
+    strict: true,
+  },
+];
+
+const SKIPPED = 'Not executed: an earlier computer action in this turn failed.';
+const text = (t: string): Result['content'] => [{ type: 'text', text: t }];
+
+export class Agent {
+  private abort = new AbortController();
+  private paused: Promise<void> | null = null;
+  private resumeFn: (() => void) | null = null;
+  private lastPointer: Point | null = null;
+  private shot: Shot | null = null;
+
+  constructor(
+    private run: Run,
+    private ctx: DesktopContext,
+    private hooks: AgentHooks,
+    private credentials: () => { id: string; label: string; origin: string; allowInAuto: boolean }[],
+  ) {}
+
+  stop() {
+    this.abort.abort();
+    this.resumeFn?.();
+  }
+  get stopped() {
+    return this.abort.signal.aborted;
+  }
+  pause(reason: string) {
+    if (this.paused) return;
+    this.paused = new Promise((r) => (this.resumeFn = r));
+    this.hooks.setStatus('paused');
+    this.hooks.step({ kind: 'blocked', text: reason });
+  }
+  resume() {
+    this.resumeFn?.();
+    this.paused = null;
+    this.resumeFn = null;
+    this.lastPointer = null;
+    this.hooks.setStatus('running');
+  }
+
+  async start(): Promise<string> {
+    const mode = this.run.mode;
+    const policy = POLICY[mode];
+    const s = this.ctx;
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: [{ type: 'text', text: this.run.task }] }];
+    let summary = '';
+
+    for (let turn = 0; turn < policy.maxSteps && !this.stopped; turn++) {
+      if (this.paused) await this.paused;
+      if (this.stopped) break;
+      let msg: Anthropic.Beta.BetaMessage;
+      try {
+        const stream = claude().beta.messages.stream(
+          {
+            model: getState().settings.model,
+            max_tokens: policy.maxTokens,
+            system: [{ type: 'text', text: desktopSystemPrompt(mode, s), cache_control: { type: 'ephemeral' } }],
+            tools: [{ type: 'computer_toolset_20260801' }, ...CUSTOM_TOOLS],
+            messages,
+            output_config: { effort: policy.effort },
+            betas: ['server-side-fallback-2026-07-01', 'context-management-2025-06-27'],
+            fallbacks: 'default',
+            // Old screenshots are cleared server-side so long Auto runs stay under the image and context limits
+            // without us editing history (which would invalidate the model's preserved thinking).
+            context_management: {
+              edits: [{ type: 'clear_tool_uses_20250919', trigger: { type: 'tool_uses', value: 24 }, keep: { type: 'tool_uses', value: 10 }, exclude_tools: ['ask_student', 'save_note', 'finish'] }],
+            },
+          },
+          { signal: this.abort.signal },
+        );
+        msg = await stream.finalMessage();
+      } catch (e) {
+        if (this.stopped) break;
+        throw explainClaude(e);
+      }
+
+      // Pass every block back unchanged (thinking, fallback, tool_use) so the conversation stays append-only.
+      messages.push({ role: 'assistant', content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
+      for (const b of msg.content) if (b.type === 'text' && b.text.trim()) this.hooks.step({ kind: 'say', text: b.text.trim() });
+
+      if (msg.stop_reason === 'refusal') {
+        this.hooks.step({ kind: 'error', text: 'Claude declined this task.' });
+        return 'Claude declined this one. Try describing the task differently.';
+      }
+      const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use');
+      if (!uses.length) {
+        summary = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ').trim();
+        break;
+      }
+
+      const results: Result[] = [];
+      let computerFailed = false;
+      let finished = false;
+      for (const u of uses) {
+        if (this.stopped) break;
+        if (u.toolset_name === 'computer') {
+          if (computerFailed) {
+            results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', is_error: true, content: SKIPPED });
+            continue;
+          }
+          const r = await this.computer(u).catch((e: Error) => ({ error: e.message }));
+          if ('error' in r) {
+            computerFailed = true;
+            this.hooks.step({ kind: 'blocked', text: r.error });
+            results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', is_error: true, content: `Error: ${r.error}` });
+          } else results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', content: r.content });
+          continue;
+        }
+        const input = (u.input ?? {}) as Record<string, string>;
+        let out: string;
+        let isError = false;
+        try {
+          switch (u.name) {
+            case 'fill_login':
+              out = await this.fillLogin(String(input.label ?? ''));
+              break;
+            case 'ask_student': {
+              this.hooks.setStatus('waiting');
+              this.hooks.step({ kind: 'ask', text: input.question });
+              out = await this.hooks.ask(String(input.question ?? ''));
+              this.hooks.setStatus('running');
+              this.lastPointer = null;
+              break;
+            }
+            case 'open':
+              out = await openTarget(String(input.target ?? ''));
+              this.hooks.step({ kind: 'action', text: out });
+              break;
+            case 'save_note':
+              this.hooks.saveNote(String(input.title ?? 'Note'), String(input.body ?? ''));
+              out = 'Saved to Notes.';
+              this.hooks.step({ kind: 'action', text: `Saved a note: ${input.title}` });
+              break;
+            case 'add_task':
+              out = this.hooks.addTask(String(input.title ?? ''), input.when);
+              this.hooks.step({ kind: 'action', text: out });
+              break;
+            case 'finish':
+              summary = String(input.summary ?? '');
+              finished = true;
+              out = 'OK';
+              break;
+            default:
+              out = `Unknown tool ${u.name}`;
+              isError = true;
+          }
+        } catch (e) {
+          out = (e as Error).message;
+          isError = true;
+        }
+        results.push({ type: 'tool_result', tool_use_id: u.id, content: text(out), ...(isError ? { is_error: true } : {}) });
+      }
+      if (this.stopped) break;
+      messages.push({ role: 'user', content: results });
+      if (finished) break;
+    }
+    return this.stopped ? 'Stopped.' : summary || 'Done.';
+  }
+
+  /** One computer-toolset action. Returns the tool_result content. */
+  private async computer(u: ToolUse): Promise<{ content: Result['content'] }> {
+    if (this.paused) await this.paused;
+    const hands = getHands();
+    const input = (u.input ?? {}) as Record<string, unknown>;
+    const name = u.name;
+
+    if (name === 'screenshot' || name === 'zoom') {
+      const shot = await captureScreen(POLICY[this.run.mode].screenshotLongEdge);
+      if (name === 'screenshot') {
+        this.shot = shot;
+        return { content: [{ type: 'image', source: { type: 'base64', media_type: shot.mediaType, data: shot.base64 } }] };
+      }
+      return { content: [{ type: 'image', source: { type: 'base64', media_type: shot.mediaType, data: await this.crop(input.region as number[]) } }] };
+    }
+    if (!this.shot) this.shot = await captureScreen(POLICY[this.run.mode].screenshotLongEdge);
+    const at = (c: unknown) => (Array.isArray(c) ? shotToPointer([Number(c[0]), Number(c[1])], this.shot!) : undefined);
+
+    // Did the student grab the mouse? Then they're back: pause instead of fighting them.
+    if (this.lastPointer) {
+      const now = await hands.cursor().catch(() => null);
+      if (now && Math.hypot(now.x - this.lastPointer.x, now.y - this.lastPointer.y) > 24) {
+        this.pause('You moved the mouse, so I paused. Say “keep going” or press Resume.');
+        await this.paused;
+        if (this.stopped) throw new Error('Stopped by the student.');
+      }
+    }
+
+    const front = await hands.frontApp().catch(() => null);
+    const typed = name === 'type' || name === 'key' || name === 'hold_key' ? String(input.text ?? '') : undefined;
+    const check = checkAction({ kind: name, text: typed, frontApp: front, knownSecrets: allVaultPasswords(this.credentials().map((c) => c.id)) });
+    if (!check.ok) throw new Error(check.reason);
+
+    const mods = typeof input.text === 'string' && name.endsWith('click') ? parseCombo(`${input.text}+x`).mods : [];
+    const label = describe(name, input);
+    switch (name) {
+      case 'left_click':
+      case 'right_click':
+      case 'middle_click':
+      case 'double_click':
+      case 'triple_click': {
+        const button = name === 'right_click' ? 'right' : name === 'middle_click' ? 'middle' : 'left';
+        const count = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
+        await hands.click(button, count, at(input.coordinate), mods);
+        break;
+      }
+      case 'left_click_drag':
+        await hands.drag(at(input.start_coordinate)!, at(input.coordinate)!);
+        break;
+      case 'mouse_move':
+        await hands.move(at(input.coordinate)!);
+        break;
+      case 'left_mouse_down':
+        await hands.mouseDown();
+        break;
+      case 'left_mouse_up':
+        await hands.mouseUp();
+        break;
+      case 'cursor_position': {
+        const p = pointerToShot(await hands.cursor(), this.shot);
+        return { content: text(`X=${p[0]}, Y=${p[1]}`) };
+      }
+      case 'scroll':
+        await hands.scroll(input.scroll_direction as 'up', Number(input.scroll_amount ?? 3), at(input.coordinate));
+        break;
+      case 'type':
+        await hands.type(String(input.text ?? ''));
+        break;
+      case 'key':
+        await hands.key(parseCombo(String(input.text ?? '')), Number(input.repeat ?? 1));
+        break;
+      case 'hold_key':
+        await hands.holdKey(parseCombo(String(input.text ?? '')), Number(input.duration ?? 1));
+        break;
+      case 'wait':
+        await new Promise((r) => setTimeout(r, Math.min(300, Number(input.duration ?? 1)) * 1000));
+        break;
+      default:
+        throw new Error(`Classmate can’t do “${name}” yet.`);
+    }
+    this.hooks.step({ kind: 'action', text: label });
+    this.lastPointer = await hands.cursor().catch(() => null);
+    return { content: text('OK') };
+  }
+
+  private async crop(region: number[]): Promise<string> {
+    const { nativeImage } = await import('electron');
+    const shot = await captureScreen(2576);
+    const img = nativeImage.createFromBuffer(Buffer.from(shot.base64, 'base64'));
+    // Region is in the coordinate space of the last full screenshot the model saw.
+    const k = shot.scale / (this.shot?.scale ?? shot.scale);
+    const [x0, y0, x1, y1] = region.map((v) => Math.max(0, Math.round(v * k)));
+    const crop = img.crop({ x: x0, y: y0, width: Math.max(8, x1 - x0), height: Math.max(8, y1 - y0) });
+    return crop.toJPEG(88).toString('base64');
+  }
+
+  private async fillLogin(label: string): Promise<string> {
+    const cred = findCredential(label, this.credentials());
+    if (!cred) return `No saved login called “${label}”. Ask the student to add it in Classmate → Logins, or ask them to sign in.`;
+    const tab = await getHands().browserTab().catch(() => null);
+    // Like a password manager: no override on a mismatch. A "fill anyway?" button is what phishing pages
+    // (or a prompt injection steering the agent) need, and a rushed student will press it.
+    if (!tab?.url) {
+      return `Classmate can’t read this browser’s address, so it won’t type the “${cred.label}” password. Ask the student to sign in themselves.`;
+    }
+    if (!credentialMatchesUrl(cred.origin, tab.url)) {
+      let host = tab.url;
+      try {
+        host = new URL(tab.url).hostname;
+      } catch {}
+      this.hooks.step({ kind: 'blocked', text: `Refused to fill “${cred.label}”: this page is ${host}, not ${cred.origin}` });
+      return `Refused: the open page is ${host}, but “${cred.label}” is saved for ${cred.origin} (https only). Do not retry or sign in another way. If the school signs in through a different site, the student can save a login for that site in Classmate → Logins. Ask the student to sign in themselves.`;
+    }
+    if (this.run.mode === 'auto' && !cred.allowInAuto) {
+      const ok = await this.hooks.confirm(`Sign in to ${cred.origin} with “${cred.label}”?`);
+      if (!ok) return 'The student said no.';
+    }
+    const user = getSecret(`vault:${cred.id}:username`) ?? '';
+    const pass = getSecret(`vault:${cred.id}:password`) ?? '';
+    const hands = getHands();
+    if (user) {
+      await hands.key(parseCombo(process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a')); // Ctrl+A on a Mac only moves to line start
+      await hands.type(user);
+      await hands.key(parseCombo('Tab'));
+    }
+    await hands.type(pass);
+    this.hooks.step({ kind: 'action', text: `Filled your “${cred.label}” login on ${cred.origin}` });
+    this.lastPointer = await hands.cursor().catch(() => null);
+    return 'Filled. Now press Return or click the sign-in button.';
+  }
+}
+
+function describe(name: string, input: Record<string, unknown>): string {
+  switch (name) {
+    case 'type': {
+      const t = String(input.text ?? '');
+      return `Typed “${t.length > 60 ? `${t.slice(0, 57)}…` : t}”`;
+    }
+    case 'key':
+      return `Pressed ${input.text}`;
+    case 'scroll':
+      return `Scrolled ${input.scroll_direction}`;
+    case 'left_click':
+      return 'Clicked';
+    case 'double_click':
+      return 'Double-clicked';
+    case 'right_click':
+      return 'Right-clicked';
+    case 'left_click_drag':
+      return 'Dragged';
+    case 'mouse_move':
+      return 'Moved the pointer';
+    default:
+      return name.replace(/_/g, ' ');
+  }
+}

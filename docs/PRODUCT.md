@@ -54,6 +54,14 @@ The original idea was: "It looks at the saved passwords, prompts for the passwor
 ### Re-asked Dec 2026, answer unchanged
 The request came back as "find the school login in saved passwords, sign in, do the assignment, submit it after I approve". Every reason above still holds, and an approval tap doesn't change who did the work. What we built instead targets the same goal (time back for busy juniors): Auto mode does the slow prep now, the plan drops into the Plan tab with reminders, and the 9 pm "stop and submit" nudge makes sure the student hits submit.
 
+### Desktop exception: the Logins vault (Dec 12, 2026)
+Asked a third time, for the desktop app ("save passwords in a fully safe environment, like a school account, for Auto mode"). On desktop, the iPhone's technical blocker doesn't apply, and the alternative (the browser's own signed-in session) fails when a session expires mid-run. So the desktop app has an **opt-in** vault, with the reasons above handled rather than ignored:
+- Encrypted with the OS keychain (`safeStorage`, async API). On Linux without a real keyring (`basic_text`), the vault refuses to save.
+- **The model never sees a credential.** It can only call `fill_login("Canvas")`, and the app types the username and password itself. Passwords never enter prompts, memory or logs, and the safety gate blocks the agent from typing any vault password through the normal `type` tool.
+- Fills only when the browser's address is `https://` and the host is exactly the saved host or a subdomain of it. On a mismatch, or when the address can't be read, it **refuses with no override**. An earlier draft asked "fill anyway?", and that button is what phishing pages and prompt injection count on. Lookalike hosts, `user@host` tricks and `http` are covered by tests (`src/shared/__tests__/shared.test.ts`).
+- Per-login "allow in Auto". Without it, Auto asks before signing in.
+- The school-AUP and liability points still stand. The Logins tab explains them, and the landing/privacy copy must change before desktop launches (see "Desktop app").
+
 ## Auto mode: why "plan and prep", not "do my homework"
 Your own launch animation says "Guided steps, never shortcuts." An agent that logs in and completes assignments while you shower contradicts that. It also:
 - is cheating under every school's integrity policy, so schools will block the app and teachers will warn parents about it;
@@ -67,7 +75,7 @@ Your own launch animation says "Guided steps, never shortcuts." An agent that lo
 | --- | --- | --- |
 | "Open Claude" → app if installed, else browser | ✅ Built | `canOpenURL` only works for schemes listed in `app.json`. Several schemes are unverified (see `src/lib/apps.ts`), so test on a device. A wrong scheme falls back to the web, so nothing breaks. |
 | Navigate *inside* another app ("open my recent chat") | ❌ | iOS sandbox. Only possible where that app has a deep link. |
-| Control cursor, desktop, browser tabs | ❌ on iPhone | Needs a separate macOS app with Accessibility permission. It can't ship on the Mac App Store sandbox, so it would be a notarized direct download. Post-launch project. |
+| Control cursor, desktop, browser tabs | ❌ on iPhone, ✅ on desktop | Built in `apps/desktop` (Dec 2026). Needs Accessibility permission, so the Mac build can't ship on the Mac App Store sandbox: it's a notarized Developer ID download. |
 | "Save this link as my TED Talk" | ✅ Built | Reads the copied link from the clipboard (iOS shows a paste prompt). A Share Extension is the better v1.1. |
 | "Hey Classmate" always-listening wake word | ❌ | iOS doesn't allow background always-on mic for third-party apps. Use a Siri Shortcut / App Intent ("Hey Siri, ask Classmate…") and tap-to-talk in the app. The "Hey, Classmate." slide was cut from the in-app launch intro (Dec 12, 2026) so it doesn't advertise a missing feature. Put it back when the Siri path ships. |
 | "Take picture" by voice | ⚠️ Partly | Typing it works now. Speech needs an on-device speech-recognition module in a dev build. Next step. |
@@ -77,10 +85,25 @@ Your own launch animation says "Guided steps, never shortcuts." An agent that lo
 | Schedule, reminders, "stop at 9 and submit" nudges | ✅ Built | Plan tab + natural-language input (`src/lib/plan/when.ts`). Local notifications fire with the app closed. |
 | Pomodoro / timers | ✅ Built | Computed from timestamps, so they survive the app being killed. Every phase change is a scheduled local notification. |
 | Diagrams Classmate decides on itself | ✅ Built | Model emits validated JSON in `<visual>` (flow, cycle, timeline, table, mindmap, bars, steps); drawn natively. Same no-code-runs approach as Roamies' draw tool. |
-| Works on one screen while you're away (desktop agent) | ❌ on iPhone | See "Desktop companion" below. |
+| Works on one screen while you're away (desktop agent) | ❌ on iPhone, ✅ on desktop | See "Desktop app" below. |
 
-## Desktop companion (proposal, not started)
-The "set it to run on my second monitor while I shower" idea needs a desktop app with screen and input access, which an iPhone app can never be. The fastest credible path is the Roamies codebase (the Jarvis fork): it already has the Tauri shell, screen reading, the hands helpers with a `HANDS_OFF` list, a safety gate on every tool, reminders and the draw engine. A Classmate desktop build would be Roamies plus the Classmate prompt, paired with the phone. Its job stays legitimate: open the right Canvas page, collect the assignment's requirements and rubric, gather sources, set up the doc, and ping the phone when it needs the student. It should never type graded work or submit, and it should never hold school passwords (it uses the browser's own signed-in session). Estimate: weeks of work, plus a notarized macOS build. Do it after the App Store launch, not before.
+## Desktop app (built Dec 12, 2026; not released)
+`apps/desktop` is an Electron app for macOS and Windows. Run and package instructions are in the README.
+
+**What it does:** "Hey Classmate" wake word, recognized on-device with Vosk. Nothing leaves the computer until a question is asked, and it's off by default. It also has a floating presence bar with Learn/Quick modes, plus camera ("I'm working on paper" opens it, "click the picture" snaps it) and screen look. It can open saved quick links, then an installed app, then the website. It types, clicks and navigates on command. Auto mode runs on the screen while the student is away and pauses the moment the mouse moves. When it finishes, a notification-bar card offers a briefing, and a 1–10 importance slider sets how deep the notes go. Briefings land in **Notes**, not email. Other parts: a minimal tasks panel (top right, "open my tasks"), reminders with a chime and "Do it now", Pomodoro that asks for work and rest lengths once and can save them as the default, diagrams anywhere (pinnable to the screen), a quick-sketch overlay, tone-aware answers, and the bring-your-own Claude key (stored with the OS keychain).
+
+**Built from scratch, not from Roamies.** The earlier proposal in this doc said "fork Roamies". Roamies/Jarvis is **AGPL-3.0**: forking it would force Classmate's desktop source to be AGPL, including over the network. Jarvis was used only as a visual reference, and no code was copied. **Action for you:** the Voice section below says the mobile speech pipeline was "ported from Roamies' `speech.mjs`/`fish.mjs`". If that means code was copied rather than re-implemented from the idea, the iPhone app has the same licence problem. Check it and rewrite those files before launch if needed.
+
+**Sounds and animations** come from the Classmate-Animations repo verbatim (`src/renderer/brand/`): the 21 Web Audio presets, the wake ribbon, the launch sequence and the logo geometry. The tray icon is rendered from the logo paths.
+
+**Auto mode integrity line (unchanged from iPhone):** the agent stops and asks the student before anything that submits, sends, buys or deletes. It doesn't ghostwrite graded work "in the student's voice". The request was to make it "sound like how the user writes… believable". That is the definition of the cheating case in the Auto mode section above, and it's the feature that gets a student expelled and the app banned by districts. Auto mode does the setup, research, notes and drafts the student edits. The student writes and submits.
+
+**Mac App Store: no.** Cursor control and typing need Accessibility and Apple Events, which the MAS sandbox forbids. The Mac build is a notarized DMG (hardened runtime, `build/entitlements.mac.plist`). Windows can go through NSIS now and MSIX/Microsoft Store later.
+
+**Desktop launch blockers:**
+1. The privacy policy, terms and landing page are iPhone-only. They promise "never asks for or stores your passwords" (landing "Never" rail, FAQ, terms). That stops being true on desktop the day the Logins vault ships. Before any public desktop build, rewrite all three: screenshots go to Anthropic under the student's own key, the vault is on-device and encrypted, and the microphone is on-device only.
+2. The model provider for under-18s (blocker #1 above) also applies here. Desktop defaults to the student's own Claude key, and Anthropic's consumer terms are 18+, so an under-18 user needs a parent/guardian-owned key or an org account.
+3. Hands (typing and clicking), real OS permission prompts, notarization and the Windows installer have only been tested in Linux CI, not on a real Mac or PC. Test every flow on both before anyone else gets a build.
 
 ## Voice (Dec 2026)
 Classmate talks. Tap the speaker in the header (or **Listen** under any reply) and answers are read aloud as they stream in, so the student can keep their eyes on their paper.

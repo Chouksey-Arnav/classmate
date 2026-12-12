@@ -1,0 +1,37 @@
+// How deep a briefing goes, from the student's 1-10 importance. PURE MODULE (unit-tested).
+// 1-3: a quick receipt. 4-7: the key points to actually know. 8-10: a study sheet (flashcards, practice, pitfalls).
+
+export type Depth = {
+  level: 'receipt' | 'key-points' | 'study-sheet';
+  maxWords: number;
+  learningPoints: number;
+  flashcards: number;
+  practice: number;
+  explain: 'one line' | 'two or three sentences' | 'a short paragraph with an example';
+};
+
+export const clampImportance = (n: unknown): number => {
+  const v = typeof n === 'number' ? n : Number(n);
+  return Number.isFinite(v) ? Math.min(10, Math.max(1, Math.round(v))) : 5;
+};
+
+export function depthFor(importance: number): Depth {
+  const i = clampImportance(importance);
+  if (i <= 3) return { level: 'receipt', maxWords: 90, learningPoints: 2, flashcards: 0, practice: 0, explain: 'one line' };
+  if (i <= 7) return { level: 'key-points', maxWords: 220 + (i - 4) * 40, learningPoints: 3 + (i - 4), flashcards: i >= 6 ? 3 : 0, practice: 0, explain: 'two or three sentences' };
+  return { level: 'study-sheet', maxWords: 450 + (i - 8) * 100, learningPoints: 6 + (i - 8), flashcards: 5 + (i - 8) * 2, practice: 2 + (i - 8), explain: 'a short paragraph with an example' };
+}
+
+/** The instruction appended to the briefing request. Kept short so the model follows it exactly. */
+export function briefingInstruction(importance: number, title: string): string {
+  const d = depthFor(importance);
+  const parts = [
+    `Write the briefing for "${title}" as a note the student will read later. Importance ${clampImportance(importance)}/10, so stay under ${d.maxWords} words.`,
+    `Start with "## What's done" (2-4 bullets, plain facts about what was finished and what still needs the student, especially anything they must submit or check themselves).`,
+    `Then "## Key learning points": exactly ${d.learningPoints}, each a bold term or idea followed by ${d.explain} in simple words a 15-year-old understands.`,
+  ];
+  if (d.flashcards) parts.push(`Then "## Flashcards": ${d.flashcards} lines formatted "Q → A".`);
+  if (d.practice) parts.push(`Then "## Try it yourself": ${d.practice} short practice questions with answers at the very end under "Answers".`);
+  parts.push('No intro sentence, no sign-off, no repeating yourself.');
+  return parts.join('\n');
+}
