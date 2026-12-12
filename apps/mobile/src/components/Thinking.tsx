@@ -10,6 +10,7 @@ const PHASES: Record<string, string[]> = {
   fast: ['Thinking'],
   smart: ['Thinking', 'Working it out', 'Checking my steps'],
   image: ['Reading your page', 'Finding the problem', 'Working it out'],
+  deep: ['Reading the task', 'Planning your time', 'Prepping your materials', 'Double-checking'],
 };
 
 export function Thinking({ kind = 'smart' }: { kind?: keyof typeof PHASES }) {
@@ -31,7 +32,7 @@ export function Thinking({ kind = 'smart' }: { kind?: keyof typeof PHASES }) {
     ];
     loops.forEach((l) => l.start());
     const phases = PHASES[kind];
-    const t = phases.length > 1 ? setInterval(() => setPhase((p) => Math.min(p + 1, phases.length - 1)), 2200) : undefined;
+    const t = phases.length > 1 ? setInterval(() => setPhase((p) => Math.min(p + 1, phases.length - 1)), kind === 'deep' ? 3500 : 2200) : undefined;
     return () => {
       loops.forEach((l) => l.stop());
       if (t) clearInterval(t);

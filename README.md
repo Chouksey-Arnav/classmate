@@ -1,6 +1,6 @@
 # Classmate
 
-Your study companion, ready. An iPhone app for students: quick answers, snap-a-worksheet help (Learn mode), a memory that you can see and edit, quick links, and Auto mode (plan and prep).
+Your study companion, ready. An iPhone app for students: quick answers, snap-a-worksheet help (Learn mode), a memory that you can see and edit, quick links, a Plan tab (reminders, due dates, Pomodoro), diagrams it draws when they help, and Auto mode (plan and prep).
 
 **Guided steps, never shortcuts.**
 

@@ -87,3 +87,19 @@ test('app + quick link matching', () => {
   assert.equal(findQuickLink('bio lab', links)?.url, 'https://docs.google.com/2');
   assert.equal(findQuickLink('math', links), undefined);
 });
+
+test('plan intents resolve on-device, before app launches', () => {
+  assert.equal(parseIntent('start a pomodoro').kind, 'pomodoro'); // not "open/start <app>"
+  assert.deepEqual(parseIntent('Hey Classmate, pomodoro 50/10'), { kind: 'pomodoro', config: { work: 50, rest: 10, rounds: 4 } });
+  assert.deepEqual(parseIntent('set a 10 minute timer'), { kind: 'timer', minutes: 10 });
+  for (const s of ['open my schedule', 'show my plan', "what's due", 'open my reminders']) assert.equal(parseIntent(s).kind, 'schedule', s);
+  assert.deepEqual(parseIntent('remind me at 9 to submit English'), { kind: 'reminder', text: 'remind me at 9 to submit English' });
+  assert.deepEqual(parseIntent('add bio test friday to my schedule'), { kind: 'reminder', text: 'bio test friday' });
+  assert.equal(parseIntent('open Claude').kind, 'open');
+  assert.equal(parseIntent('how do I focus better when tired').kind, 'ask');
+});
+
+test('tier: auto mode always thinks deep', () => {
+  assert.equal(chooseTier({ text: 'define osmosis', mode: 'auto' }), 'deep');
+  assert.equal(chooseTier({ text: 'define osmosis', mode: 'ask' }), 'fast');
+});

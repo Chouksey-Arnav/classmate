@@ -11,9 +11,12 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { segments, stepsToBlocks, type Visual as V } from '@/lib/ai/rich';
+import { addBlocks } from '@/lib/plan/actions';
 import type { Message } from '@/lib/useChat';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import { Thinking } from './Thinking';
+import { Visual } from './Visual';
 
 type Props = {
   messages: Message[];
@@ -52,7 +55,9 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: space(4), gap: space(3) }}
           keyboardDismissMode="interactive"
-          renderItem={({ item }) => <Bubble m={item} onConfirm={onConfirm} />}
+          renderItem={({ item, index }) => (
+            <Bubble m={item} onConfirm={onConfirm} onChoose={busy ? undefined : onSend} isLast={index === messages.length - 1} />
+          )}
         />
       )}
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, space(2)) }]}>
@@ -83,7 +88,7 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
   );
 }
 
-function Bubble({ m, onConfirm }: { m: Message; onConfirm: (id: string) => void }) {
+function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id: string) => void; onChoose?: (text: string) => void; isLast: boolean }) {
   if (m.role === 'user') {
     return (
       <View style={styles.userWrap}>
@@ -99,10 +104,39 @@ function Bubble({ m, onConfirm }: { m: Message; onConfirm: (id: string) => void 
   if (m.status === 'thinking') return <Thinking kind={m.thinkingKind} />;
   return (
     <View style={styles.model}>
-      <Text selectable style={[styles.modelText, m.status === 'error' && { color: colors.danger }]}>
-        {m.text}
-        {m.status === 'streaming' && <Text style={{ color: colors.ember }}> ▍</Text>}
-      </Text>
+      {m.status === 'streaming' || m.status === 'error' || !m.visuals?.length ? (
+        <Text selectable style={[styles.modelText, m.status === 'error' && { color: colors.danger }]}>
+          {m.text}
+          {m.status === 'streaming' && <Text style={{ color: colors.ember }}> ▍</Text>}
+        </Text>
+      ) : (
+        segments(m.text).map((seg, i) => {
+          if ('text' in seg) {
+            return (
+              <Text key={i} selectable style={styles.modelText}>
+                {seg.text}
+              </Text>
+            );
+          }
+          const v = m.visuals![seg.visual];
+          return v ? (
+            <View key={i} style={{ gap: space(2) }}>
+              <Visual v={v} />
+              {v.type === 'steps' && <AddToPlan v={v} />}
+            </View>
+          ) : null;
+        })
+      )}
+      {isLast && !!onChoose && !!m.choices?.length && m.status === 'done' && (
+        <View style={styles.choices}>
+          {m.choices.map((c) => (
+            <Pressable key={c} style={({ pressed }) => [styles.choice, pressed && { backgroundColor: colors.line }]} onPress={() => onChoose(c)} accessibilityRole="button">
+              <Text style={styles.choiceText}>{c}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {!!m.note && <Text style={styles.note}>⏱ {m.note}</Text>}
       {m.confirm && (
         <View style={styles.confirmRow}>
           <Pressable style={styles.chipPrimary} onPress={() => onConfirm(m.id)}>
@@ -119,7 +153,33 @@ function Bubble({ m, onConfirm }: { m: Message; onConfirm: (id: string) => void 
   );
 }
 
+/** One tap turns an Auto plan into timed blocks in the Plan tab, each with a reminder. */
+function AddToPlan({ v }: { v: V }) {
+  const [state, setState] = useState<'idle' | 'busy' | string>('idle');
+  const start = Math.ceil(Date.now() / 300_000) * 300_000; // next 5-minute mark
+  const blocks = stepsToBlocks(v, start);
+  if (!blocks.length) return null;
+  if (state !== 'idle' && state !== 'busy') return <Text style={styles.note}>✓ {state}</Text>;
+  return (
+    <Pressable
+      disabled={state === 'busy'}
+      style={({ pressed }) => [styles.chipPrimary, { alignSelf: 'flex-start' }, (pressed || state === 'busy') && { opacity: 0.7 }]}
+      onPress={async () => {
+        setState('busy');
+        setState(await addBlocks(blocks).catch(() => 'Couldn’t add that. Try again.'));
+      }}
+      accessibilityRole="button"
+    >
+      <Text style={styles.chipPrimaryText}>Add to my plan + remind me</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
+  choice: { borderWidth: 1, borderColor: colors.ember, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8 },
+  choiceText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ember },
+  note: { fontFamily: fonts.medium, fontSize: 13, color: colors.success },
   empty: { flex: 1, padding: space(6), justifyContent: 'center' },
   composer: {
     flexDirection: 'row',

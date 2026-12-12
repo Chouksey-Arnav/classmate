@@ -3,30 +3,16 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Body, Button, Card, Eyebrow, Title } from '@/components/ui';
-import { validateGeminiKey } from '@/lib/ai/client';
-import { secrets } from '@/lib/secrets';
 import { actions } from '@/lib/store';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
+// One screen, one optional field, one button. Every extra onboarding step loses students.
 export default function Onboarding() {
-  const [devOpen, setDevOpen] = useState(false);
-  const [key, setKey] = useState('');
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState('');
 
   const start = () => {
+    actions.setName(name);
     actions.finishOnboarding('proxy');
-    router.replace('/');
-  };
-
-  const useOwnKey = async () => {
-    setChecking(true);
-    setError(null);
-    const r = await validateGeminiKey(key);
-    setChecking(false);
-    if (!r.ok) return setError(r.reason);
-    await secrets.setGeminiKey(key);
-    actions.finishOnboarding('direct');
     router.replace('/');
   };
 
@@ -34,40 +20,41 @@ export default function Onboarding() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
       <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
         <Eyebrow>Welcome</Eyebrow>
-        <Title>Your study companion, ready.</Title>
+        <Title>Your study partner, ready.</Title>
         <Body>
-          Ask quick questions, snap a worksheet when you’re stuck, and let Classmate remember your classes, teachers, and the docs you open every day.
+          Quick answers, snap-a-worksheet help, a plan that pings you before things are due, and focus timers. It remembers your classes so you never explain twice.
         </Body>
 
-        <Card>
-          <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Guided steps, never shortcuts.</Body>
-          <Body>Classmate coaches you through work — it won’t submit assignments for you or store your passwords.</Body>
-        </Card>
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder="Your first name (optional)"
+          placeholderTextColor={colors.inkFaint}
+          autoCapitalize="words"
+          autoCorrect={false}
+          textContentType="givenName"
+          returnKeyType="go"
+          onSubmitEditing={start}
+          style={styles.input}
+        />
 
         <Button label="Get started" onPress={start} />
 
-        {!devOpen ? (
-          <Button label="Developer: use my own Gemini key" variant="ghost" onPress={() => setDevOpen(true)} />
-        ) : (
-          <Card>
-            <Eyebrow>Developer mode</Eyebrow>
-            <Body>
-              For adult developers testing only. Google’s Gemini API terms require users to be 18+. Your key is stored in the iOS Keychain on this device only.
-            </Body>
-            <TextInput
-              value={key}
-              onChangeText={setKey}
-              placeholder="AIza…"
-              placeholderTextColor={colors.inkFaint}
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-              style={styles.input}
-            />
-            {error && <Body style={{ color: colors.danger }}>{error}</Body>}
-            <Button label={checking ? 'Checking…' : 'Verify & continue'} disabled={checking || !key} onPress={useOwnKey} />
-          </Card>
-        )}
+        <Card>
+          <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Guided steps, never shortcuts.</Body>
+          <Body>Classmate preps, plans and coaches. You do the graded work, so you actually know it on the test.</Body>
+        </Card>
+
+        <View style={{ gap: space(2) }}>
+          <Button
+            label="18+? Use your own free Gemini key"
+            variant="ghost"
+            onPress={() => {
+              actions.setName(name);
+              router.push({ pathname: '/key', params: { from: 'onboarding' } });
+            }}
+          />
+        </View>
         <View style={{ height: space(8) }} />
       </ScrollView>
     </SafeAreaView>
@@ -79,11 +66,12 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: radius.sm,
-    padding: 12,
+    borderRadius: radius.lg,
+    paddingHorizontal: space(4),
+    minHeight: 50,
     fontFamily: fonts.regular,
     fontSize: 16,
     color: colors.ink,
-    backgroundColor: colors.paper,
+    backgroundColor: colors.surface,
   },
 });

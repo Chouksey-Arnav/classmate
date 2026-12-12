@@ -47,6 +47,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings' }} />
+        <Stack.Screen name="key" options={{ presentation: 'modal', headerShown: true, title: 'Your own key' }} />
       </Stack>
       {!introDone && (
         <IntroVideo

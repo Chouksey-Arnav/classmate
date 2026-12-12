@@ -5,12 +5,24 @@
 // Before App Store launch, swap this for a provider/plan whose terms allow a teen-facing product
 // (and document the decision in docs/PRODUCT.md). The rest of the stack doesn't care — only this file changes.
 
-export type Tier = 'fast' | 'smart';
+export type Tier = 'fast' | 'smart' | 'deep';
 export type Turn = { role: 'user' | 'model'; text: string; imageBase64?: string };
 
 const MODELS: Record<Tier, string> = {
   fast: process.env.MODEL_FAST ?? 'gemini-3.5-flash-lite',
   smart: process.env.MODEL_SMART ?? 'gemini-3.8-flash',
+  deep: process.env.MODEL_DEEP ?? process.env.MODEL_SMART ?? 'gemini-3.8-flash',
+};
+
+/**
+ * Per-tier generation settings. Gemini 3 thinks at high effort by default and thinking tokens count against
+ * maxOutputTokens, so a small cap with default thinking can return nothing. Fast = low thinking (lowest latency
+ * to first token), smart = model default, deep = high. Caps leave room for a <visual> block.
+ */
+const GENERATION: Record<Tier, { maxOutputTokens: number; temperature: number; thinkingConfig?: { thinkingLevel: 'low' | 'high' } }> = {
+  fast: { maxOutputTokens: 1024, temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } },
+  smart: { maxOutputTokens: 4096, temperature: 0.6 },
+  deep: { maxOutputTokens: 8192, temperature: 0.7, thinkingConfig: { thinkingLevel: 'high' } },
 };
 
 export async function* streamModel(opts: {
@@ -37,7 +49,7 @@ export async function* streamModel(opts: {
             { text: t.text || ' ' },
           ],
         })),
-        generationConfig: { maxOutputTokens: opts.tier === 'fast' ? 400 : 2048, temperature: 0.6 },
+        generationConfig: GENERATION[opts.tier],
       }),
     },
   );

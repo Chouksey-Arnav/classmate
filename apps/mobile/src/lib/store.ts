@@ -3,17 +3,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { looksSensitive } from './guardrails.ts';
+import type { Pomodoro } from './plan/pomodoro.ts';
 
 export type Fact = { id: string; text: string; createdAt: number; source: 'you' | 'classmate' };
 export type QuickLink = { id: string; name: string; url: string; createdAt: number; opens: number };
+/** A schedule item: a reminder, a due date, or a plan block from Auto mode. */
+export type Task = {
+  id: string;
+  title: string;
+  at: number | null;
+  minutes?: number;
+  dayOnly?: boolean;
+  done: boolean;
+  source: 'you' | 'auto';
+  notifId?: string | null;
+  createdAt: number;
+};
+export type Timer = { endsAt: number; minutes: number; notifId?: string | null };
 
 type State = {
   hydrated: boolean;
   onboarded: boolean;
   seenLaunchIntro: boolean;
   transport: 'proxy' | 'direct';
+  name: string;
   facts: Fact[];
   links: QuickLink[];
+  tasks: Task[];
+  pomodoro: (Pomodoro & { notifIds: string[] }) | null;
+  timer: Timer | null;
 };
 
 const KEY = 'classmate.state.v1';
@@ -22,8 +40,12 @@ let state: State = {
   onboarded: false,
   seenLaunchIntro: false,
   transport: 'proxy',
+  name: '',
   facts: [],
   links: [],
+  tasks: [],
+  pomodoro: null,
+  timer: null,
 };
 const listeners = new Set<() => void>();
 
@@ -51,7 +73,7 @@ export function useStore<T>(select: (s: State) => T): T {
 }
 export const getState = () => state;
 
-const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+export const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export const actions = {
   finishOnboarding: (transport: State['transport']) => set({ onboarded: true, transport }),
@@ -85,5 +107,20 @@ export const actions = {
   removeLink: (linkId: string) => set((s) => ({ links: s.links.filter((l) => l.id !== linkId) })),
   bumpLink: (linkId: string) => set((s) => ({ links: s.links.map((l) => (l.id === linkId ? { ...l, opens: l.opens + 1 } : l)) })),
 
-  resetEverything: () => set({ onboarded: false, facts: [], links: [], transport: 'proxy' }),
+  setName: (name: string) => set({ name: name.trim().slice(0, 40) }),
+
+  addTask: (t: Omit<Task, 'id' | 'createdAt' | 'done'>): Task => {
+    const task: Task = { ...t, id: id(), createdAt: Date.now(), done: false };
+    set((s) => ({ tasks: [...s.tasks, task] }));
+    return task;
+  },
+  patchTask: (taskId: string, p: Partial<Task>) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, ...p } : t)) })),
+  removeTask: (taskId: string) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== taskId) })),
+  /** Finished items older than a day go away by themselves, so the list never becomes a graveyard. */
+  pruneTasks: (now: number) => set((s) => ({ tasks: s.tasks.filter((t) => !(t.done && (t.at ?? t.createdAt) < now - 86_400_000)) })),
+
+  setPomodoro: (p: State['pomodoro']) => set({ pomodoro: p }),
+  setTimer: (t: Timer | null) => set({ timer: t }),
+
+  resetEverything: () => set({ onboarded: false, facts: [], links: [], tasks: [], pomodoro: null, timer: null, name: '', transport: 'proxy' }),
 };
