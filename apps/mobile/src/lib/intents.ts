@@ -1,0 +1,63 @@
+// Local, instant intent parsing. Anything we can resolve on-device without a model
+// round-trip should be resolved here: it's the difference between "instant" and "2 seconds".
+// PURE MODULE: no React Native imports (unit-tested with node --test).
+
+export type Intent =
+  | { kind: 'open'; target: string }
+  | { kind: 'saveLink'; name: string; url: string | null }
+  | { kind: 'remember'; fact: string }
+  | { kind: 'forget'; query: string }
+  | { kind: 'camera' }
+  | { kind: 'ask'; text: string };
+
+const URL_RE = /\bhttps?:\/\/[^\s<>"']+/i;
+
+const clean = (s: string) =>
+  s
+    .trim()
+    .replace(/^["'“”]+|["'“”.!?]+$/g, '')
+    .trim();
+
+/** Strip wake words / politeness so "Hey Classmate, can you open Claude please" → "open Claude". */
+export function normalize(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(hey|hi|ok|okay|yo)?[\s,]*classmate[\s,:!.-]*/i, '')
+    .replace(/^(can you|could you|would you|please|pls)\s+/i, '')
+    .replace(/\s+(please|pls|thanks|thank you)[.!?]*$/i, '')
+    .trim();
+}
+
+export function parseIntent(raw: string): Intent {
+  const text = normalize(raw);
+  const lower = text.toLowerCase();
+
+  // "take picture", "take a photo", "snap this", "scan my worksheet"
+  if (/^(take|snap|grab)\s+(a\s+)?(picture|pic|photo|shot)\b|^(scan|snap)\b|^open (the )?camera$/.test(lower)) {
+    return { kind: 'camera' };
+  }
+
+  // "save this link as my TED Talk", "save https://... as ted talk", "save link to my essay as essay"
+  const save = text.match(/^save\s+(?:this\s+)?(?:(?:exact\s+)?(?:doc(?:ument)?|link|page|url)\s+)?(?:link\s+)?(.*?)\s*\bas\s+(?:my\s+)?(.+)$/i);
+  if (save) {
+    const url = (save[1].match(URL_RE) ?? text.match(URL_RE))?.[0] ?? null;
+    const name = clean(save[2].replace(URL_RE, ''));
+    if (name) return { kind: 'saveLink', name, url };
+  }
+
+  // "remember that my social studies teacher is Mr. Garver"
+  const rem = text.match(/^(?:remember|note|keep in mind)(?:\s+that)?\s+(.+)$/i);
+  if (rem) return { kind: 'remember', fact: clean(rem[1]) };
+
+  const forget = text.match(/^forget\s+(?:about\s+|that\s+)?(.+)$/i);
+  if (forget) return { kind: 'forget', query: clean(forget[1]) };
+
+  // "open Claude", "open my TED talk", "launch spotify", "go to canvas"
+  const open = text.match(/^(?:open|launch|start|go to|pull up)\s+(?:up\s+)?(?:my\s+|the\s+)?(.+)$/i);
+  if (open) {
+    const target = clean(open[1]).replace(/\s+(app|application|website|site)$/i, '');
+    if (target && target.toLowerCase() !== 'camera') return { kind: 'open', target };
+  }
+
+  return { kind: 'ask', text: raw.trim() };
+}
