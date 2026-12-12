@@ -35,6 +35,28 @@ export const GENERATION: Record<Tier, { maxOutputTokens: number; temperature: nu
   deep: { maxOutputTokens: 8192, temperature: 0.7, thinkingConfig: { thinkingLevel: 'high' } },
 };
 
+/** Stricter than Gemini's defaults: most users are 13–17. Keep in step with apps/web/src/lib/provider.ts. */
+export const SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_LOW_AND_ABOVE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
+];
+
+/** Shown when the provider blocks a prompt or a reply. Must match BLOCKED_REPLY on the server. */
+export const BLOCKED_REPLY =
+  'That’s something I can’t help with here. If you’re going through something hard, you don’t have to handle it alone: talk to a trusted adult, or call or text 988 (US).';
+
+const BLOCK_FINISH = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY']);
+
+/** Text deltas from one Gemini SSE frame. Sets state.blocked when the provider's safety filter stopped it. PURE. */
+export function geminiDelta(json: any, state: { blocked: boolean }): string {
+  if (json?.promptFeedback?.blockReason || BLOCK_FINISH.has(json?.candidates?.[0]?.finishReason)) state.blocked = true;
+  // Thought summaries (thought: true) are the model's reasoning: never shown, never spoken.
+  const parts = json?.candidates?.[0]?.content?.parts as { text?: string; thought?: boolean }[] | undefined;
+  return parts?.map((p) => (p.thought ? '' : (p.text ?? ''))).join('') ?? '';
+}
+
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export function backendUrl(): string {
@@ -83,14 +105,17 @@ async function* streamGemini(apiKey: string, args: StreamArgs, history: ChatTurn
       systemInstruction: { parts: [{ text: systemPrompt(args.mode, args.context) }] },
       contents: toGeminiContents(history),
       generationConfig: GENERATION[args.tier],
+      safetySettings: SAFETY_SETTINGS,
     }),
   });
   if (!res.ok || !res.body) throw new ClassmateError(await explainHttp(res.status, await res.text().catch(() => '')));
-  yield* parseSse(res.body, (json) => {
-    // Thought summaries (thought: true) are the model's reasoning: never shown, never spoken.
-    const parts = json?.candidates?.[0]?.content?.parts as { text?: string; thought?: boolean }[] | undefined;
-    return parts?.map((p) => (p.thought ? '' : (p.text ?? ''))).join('') ?? '';
-  });
+  const state = { blocked: false };
+  let sent = false;
+  for await (const d of parseSse(res.body, (json) => geminiDelta(json, state))) {
+    sent = true;
+    yield d;
+  }
+  if (state.blocked) yield sent ? `\n\n${BLOCKED_REPLY}` : BLOCKED_REPLY;
 }
 
 async function* streamProxy(args: StreamArgs, history: ChatTurn[]): AsyncGenerator<string> {

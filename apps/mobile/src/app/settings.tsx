@@ -3,16 +3,19 @@ import { router } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { Body, Button, Card, Eyebrow } from '@/components/ui';
 import { backendUrl } from '@/lib/ai/client';
+import { requestAiConsent } from '@/lib/consentGate';
+import { open, privacyUrl, supportUrl, termsUrl } from '@/lib/links';
 import { secrets } from '@/lib/secrets';
 import { setCachedFishKey, stopSpeaking } from '@/lib/voice/session';
 import { removeTask, stopPomodoro, stopTimer } from '@/lib/plan/actions';
-import { actions, getState, useStore } from '@/lib/store';
+import { actions, AI_CONSENT_VERSION, getState, useStore } from '@/lib/store';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
 export default function Settings() {
   const transport = useStore((s) => s.transport);
   const name = useStore((s) => s.name);
   const voice = useStore((s) => s.voice);
+  const consented = useStore((s) => s.aiConsent >= AI_CONSENT_VERSION);
 
   return (
     <ScrollView contentContainerStyle={styles.wrap}>
@@ -31,6 +34,27 @@ export default function Settings() {
           />
         ) : (
           <Button label="18+? Use your own free Gemini key" variant="ghost" onPress={() => router.push('/key')} />
+        )}
+      </Card>
+
+      <Card>
+        <Eyebrow>AI answers</Eyebrow>
+        <Body style={{ color: colors.ink }}>
+          {consented ? 'On. Your questions go to Google’s Gemini AI to write replies.' : 'Off. Nothing is sent to an AI service. Plans, timers, memory and links still work.'}
+        </Body>
+        {consented ? (
+          <Button
+            label="Turn off AI answers"
+            variant="ghost"
+            onPress={() =>
+              Alert.alert('Turn off AI answers?', 'Classmate will stop sending anything to its AI service. You can turn it back on any time.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Turn off', style: 'destructive', onPress: () => actions.declineAiConsent() },
+              ])
+            }
+          />
+        ) : (
+          <Button label="Review & turn on" variant="ghost" onPress={() => requestAiConsent()} />
         )}
       </Card>
 
@@ -56,7 +80,7 @@ export default function Settings() {
 
       <Card>
         <Eyebrow>Privacy</Eyebrow>
-        <Body>Memory, quick links and your plan are stored only on this phone. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
+        <Body>Memory, quick links and your plan are stored only on this phone. Chats aren’t saved: they clear when you close Classmate. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
         <Button
           label="Erase everything"
           variant="ghost"
@@ -79,6 +103,12 @@ export default function Settings() {
             ])
           }
         />
+      </Card>
+      <Card>
+        <Eyebrow>Help & legal</Eyebrow>
+        <Button label="Contact support" variant="ghost" onPress={() => open(supportUrl())} />
+        <Button label="Privacy Policy" variant="ghost" onPress={() => open(privacyUrl())} />
+        <Button label="Terms of Use" variant="ghost" onPress={() => open(termsUrl())} />
       </Card>
       <Text style={styles.version}>Classmate {Constants.expoConfig?.version}</Text>
     </ScrollView>

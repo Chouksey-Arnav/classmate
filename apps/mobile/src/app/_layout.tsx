@@ -60,6 +60,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings' }} />
         <Stack.Screen name="key" options={{ presentation: 'modal', headerShown: true, title: 'Your own key' }} />
         <Stack.Screen name="voice" options={{ presentation: 'modal', headerShown: true, title: 'Voice' }} />
+        <Stack.Screen name="consent" options={{ presentation: 'modal', headerShown: true, title: 'Your OK' }} />
       </Stack>
       {!introDone && (
         <IntroVideo

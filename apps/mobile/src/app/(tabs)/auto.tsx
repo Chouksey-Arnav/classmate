@@ -38,7 +38,7 @@ export default function Auto() {
           <Reveal i={3}>
             <Card>
               <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Stepping away?</Body>
-              <Body>Say “back in 10”. You get a timer, and your plan is waiting when it pings. One tap puts the plan in your schedule with reminders.</Body>
+              <Body>Say “back in 10” and you get a timer that pings you. Leave Classmate open while it works; if your phone locks first, it picks up the moment you’re back. One tap puts the plan in your schedule with reminders.</Body>
             </Card>
           </Reveal>
           <Reveal i={4}>

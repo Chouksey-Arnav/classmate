@@ -24,9 +24,17 @@ export type Task = {
 export type VoiceSettings = { auto: boolean; engine: 'device' | 'fish'; fishVoice: string; fishModel: FishModel };
 export type Timer = { endsAt: number; minutes: number; notifId?: string | null };
 
+/**
+ * App Store guideline 5.1.2(i): explicit permission before personal data goes to a third-party AI. Bump this when
+ * what we send, or who we send it to, changes; everyone is asked again on next launch.
+ */
+export const AI_CONSENT_VERSION = 1;
+
 type State = {
   hydrated: boolean;
   onboarded: boolean;
+  /** The AI_CONSENT_VERSION the student agreed to (0 = never). Nothing is sent to an AI provider without it. */
+  aiConsent: number;
   seenLaunchIntro: boolean;
   transport: 'proxy' | 'direct';
   name: string;
@@ -42,6 +50,7 @@ const KEY = 'classmate.state.v1';
 let state: State = {
   hydrated: false,
   onboarded: false,
+  aiConsent: 0,
   seenLaunchIntro: false,
   transport: 'proxy',
   name: '',
@@ -67,7 +76,8 @@ export async function hydrate() {
     const raw = await AsyncStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw);
-      state = { ...state, ...saved, voice: { ...DEFAULT_VOICE, ...saved?.voice } };
+      // Paid Fish models were removed (a teen shouldn't be one tap from spending credit); old saves fall back to free.
+      state = { ...state, ...saved, voice: { ...DEFAULT_VOICE, ...saved?.voice, fishModel: DEFAULT_FISH_MODEL } };
     }
   } catch {}
   state = { ...state, hydrated: true };
@@ -85,7 +95,9 @@ export const getState = () => state;
 export const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export const actions = {
-  finishOnboarding: (transport: State['transport']) => set({ onboarded: true, transport }),
+  finishOnboarding: (transport: State['transport']) => set({ onboarded: true, transport, aiConsent: AI_CONSENT_VERSION }),
+  giveAiConsent: () => set({ aiConsent: AI_CONSENT_VERSION }),
+  declineAiConsent: () => set({ aiConsent: 0 }),
   markLaunchIntroSeen: () => set({ seenLaunchIntro: true }),
   setTransport: (transport: State['transport']) => set({ transport }),
 
@@ -132,5 +144,5 @@ export const actions = {
   setTimer: (t: Timer | null) => set({ timer: t }),
   setVoice: (p: Partial<VoiceSettings>) => set((s) => ({ voice: { ...s.voice, ...p } })),
 
-  resetEverything: () => set({ onboarded: false, facts: [], links: [], tasks: [], pomodoro: null, timer: null, name: '', transport: 'proxy', voice: DEFAULT_VOICE }),
+  resetEverything: () => set({ onboarded: false, aiConsent: 0, facts: [], links: [], tasks: [], pomodoro: null, timer: null, name: '', transport: 'proxy', voice: DEFAULT_VOICE }),
 };
