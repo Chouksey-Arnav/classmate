@@ -1,0 +1,13 @@
+# Same settings as the repo-root netlify.toml, for a Netlify site whose dashboard "Base directory" is apps/web
+# (Netlify then reads this file, not the root one). Keep the two in step.
+# The Next.js runtime is declared so the deploy is a server function, not the raw .next folder served as static
+# files (which gives "Page not found" on every URL).
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
