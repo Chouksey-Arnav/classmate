@@ -8,9 +8,15 @@ const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', weigh
 const serif = Newsreader({ subsets: ['latin'], variable: '--font-serif', style: ['normal', 'italic'], axes: ['opsz'] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.SITE_URL ?? 'http://localhost:3000'),
-  title: 'Classmate: homework help that gets you unstuck',
-  description: 'An iPhone study companion. Snap the page and get the next step, not the answer sheet. Quick answers, a plan for what’s due, and a memory for your classes. Guided steps, never shortcuts.',
+  // SITE_URL if set; otherwise the free subdomain Vercel or Netlify assigns, so share previews work before a custom domain.
+  metadataBase: new URL(
+    process.env.SITE_URL ||
+      (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+      process.env.URL ||
+      'http://localhost:3000',
+  ),
+  title: 'Classmate for Mac: a study partner that sits on your screen',
+  description: 'Say “Hey Classmate” and it’s over whatever you’re working on: the next step on the problem you’re stuck on, your tasks and reminders, and the slow setup done while you’re away. Free test build for Mac. Guided steps, never shortcuts.',
   openGraph: { title: 'Classmate', description: 'Your study companion, ready.', images: ['/mark.png'] },
 };
 

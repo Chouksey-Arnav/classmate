@@ -116,3 +116,76 @@ export function MemorySnip() {
     </div>
   );
 }
+
+// ---------- desktop-only (apps/desktop) ----------
+
+export function HandsSnip() {
+  return (
+    <div className="snip">
+      <div className="m-user">open my TED Talk doc and Perplexity</div>
+      <div className="m-card">
+        <div className="m-step">
+          <span className="n">✓</span>
+          <span className="t">TED Talk · from your saved links</span>
+          <span className="p">Chrome</span>
+        </div>
+        <div className="m-step">
+          <span className="n">✓</span>
+          <span className="t">Perplexity · installed app</span>
+          <span className="p">App</span>
+        </div>
+      </div>
+      <span className="m-meta">Opened 2 things. Say “stop” anytime.</span>
+    </div>
+  );
+}
+
+export function AwaySnip() {
+  return (
+    <div className="snip">
+      <div className="m-user">Organise my bio notes while I shower</div>
+      <div className="m-card">
+        <span className="m-card-title">Auto · 14 min</span>
+        <div className="m-step">
+          <span className="n">✓</span>
+          <span className="t">Sorted 23 files into 4 unit folders</span>
+        </div>
+        <div className="m-step">
+          <span className="n">!</span>
+          <span className="t">Paused: you moved the mouse</span>
+        </div>
+      </div>
+      <div className="m-card">
+        <span className="m-card-title">Briefing depth</span>
+        <span className="depth" aria-hidden>
+          <i style={{ width: '60%' }} />
+        </span>
+        <span className="m-meta">6 of 10 · saved to Notes</span>
+      </div>
+    </div>
+  );
+}
+
+export function VaultSnip() {
+  return (
+    <div className="snip">
+      <span className="m-body">Encrypted by your Mac’s keychain. The AI never sees a password.</span>
+      <div className="m-row">
+        <span className="m-check on">✓</span>
+        <span>
+          <span className="t">School Canvas</span>
+          <br />
+          <span className="s">Fills only on https://yourschool.instructure.com</span>
+        </span>
+      </div>
+      <div className="m-row">
+        <span className="m-check" />
+        <span>
+          <span className="t">canvas-login.help</span>
+          <br />
+          <span className="s" style={{ color: 'var(--danger)' }}>Not your saved site. Refused.</span>
+        </span>
+      </div>
+    </div>
+  );
+}

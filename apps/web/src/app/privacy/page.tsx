@@ -1,5 +1,6 @@
-// Keep in step with what the app actually does: apps/mobile/src/components/Consent.tsx (the in-app disclosure),
-// lib/ai/client.ts (what is sent), lib/report.ts (reports). Have it reviewed by a lawyer before submission; the
+// Keep in step with what the apps actually do. iPhone: apps/mobile/src/components/Consent.tsx (the in-app disclosure),
+// lib/ai/client.ts (what is sent), lib/report.ts (reports). Mac: apps/desktop/src/main/context.ts and ai.ts (what is
+// sent), secrets.ts (keys and logins), wakeModel.ts (the speech model download). Have it reviewed by a lawyer before submission; the
 // founder is a minor, so a parent or guardian signs off too.
 import Link from 'next/link';
 import { POLICY_UPDATED, SUPPORT_EMAIL } from '@/lib/site';
@@ -48,6 +49,34 @@ export default function Privacy() {
           <strong>Natural voice (optional, off by default):</strong> if you add a Fish Audio key, the text of each reply is sent from your phone to Fish
           Audio to make the audio, under Fish Audio’s terms and privacy policy. The built-in iPhone voice never leaves your phone.
         </li>
+      </ul>
+
+      <h2>Classmate for Mac</h2>
+      <p>The Mac app works differently from the iPhone app: it talks to the AI company behind your own key, not to us.</p>
+      <ul>
+        <li>
+          <strong>Stays on your Mac:</strong> your notes, tasks, links, memory, settings and Auto mode history, in one file in the app’s data folder. Your AI
+          keys and any saved logins are encrypted with your Mac’s keychain.
+        </li>
+        <li>
+          <strong>Sent, only when you ask or while Auto mode runs:</strong> your message and recent chat, a screenshot of your screen or a camera photo if you
+          asked Classmate to look, your first name, memory, up to 8 upcoming tasks, the names of your saved links and logins (never a password), and your local
+          time.
+        </li>
+        <li>
+          <strong>To:</strong> Anthropic (Claude) or Google (Gemini), whichever key you add, under your own agreement with them. Both require key holders to be
+          18 or older. We don’t receive any of it. If you choose “Classmate account” in Settings, it goes to our server and Google’s Gemini API as described
+          above.
+        </li>
+        <li>
+          <strong>“Hey Classmate”</strong> is off until you turn it on. The listening runs on your Mac with an on-device speech model and nothing is sent until
+          you ask a question. Turning it on downloads that model (about 40 MB) once from a public GitHub Pages site; no audio or personal data goes with that
+          download.
+        </li>
+        <li>
+          <strong>Saved logins (optional):</strong> the AI never sees a password. Classmate fills a login itself, only on the exact https site you saved it for.
+        </li>
+        <li>Microphone, camera, screen recording and accessibility are each asked for by macOS, and you can turn any of them off in System Settings.</li>
       </ul>
 
       <h2>Reports</h2>

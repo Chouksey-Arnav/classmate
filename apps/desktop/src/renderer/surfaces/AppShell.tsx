@@ -616,7 +616,7 @@ function AiSettings({ state }: { state: State }) {
         {(
           [
             ['claude', 'Claude (your key)', 'Needed for Auto mode and on-screen help'],
-            ['classmate', 'Classmate account', 'Questions only, through Classmate’s server'],
+            ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this test build'],
             ['gemini', 'Gemini (your key)', 'Questions only · 18+ (Google’s terms)'],
           ] as const
         ).map(([id, label, sub]) => (

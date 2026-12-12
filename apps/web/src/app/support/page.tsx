@@ -10,6 +10,9 @@ const FAQ = [
   ['How do I stop sending questions to the AI?', 'Settings → AI answers → Turn off. Plans, timers, memory and links keep working.'],
   ['Reminders don’t show up.', 'Open iPhone Settings → Notifications → Classmate and allow notifications.'],
   ['The camera won’t open.', 'Open iPhone Settings → Classmate and turn on Camera.'],
+  ['Mac: “Classmate can’t be opened” or “Apple could not verify” on first launch.', 'This test build isn’t notarized yet. Click Done, then open System Settings → Privacy & Security, scroll down and click Open Anyway. If you don’t see the button, open Terminal and run: xattr -dr com.apple.quarantine /Applications/Classmate.app'],
+  ['Mac: it can’t click, type or see my screen.', 'Open System Settings → Privacy & Security, then turn Classmate on under Accessibility and Screen Recording. After installing a new test build, macOS may ask again: turn it off and on, or remove it with − and add it back.'],
+  ['Mac: Auto mode or on-screen help says it needs a Claude key.', 'Those features run on Claude. Add a Claude key in Settings → AI. A Gemini key covers questions only.'],
 ];
 
 export default function Support() {

@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --experimental-strip-types src/shared/__tests__/*.test.ts",
     "dist:mac": "electron-vite build && electron-builder --mac",
-    "dist:win": "electron-vite build && electron-builder --win"
+    "dist:win": "electron-vite build && electron-builder --win",
+    "dist:mac:unsigned": "electron-vite build && electron-builder --mac --publish never --config build/unsigned.cjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -73,7 +74,8 @@
         "NSCameraUsageDescription": "Classmate uses the camera only when you ask it to look at your paper work in Learn mode.",
         "NSAppleEventsUsageDescription": "Classmate opens apps and types for you only when you ask it to.",
         "LSUIElement": false
-      }
+      },
+      "artifactName": "Classmate-mac-${arch}.${ext}"
     },
     "win": {
       "target": [
@@ -98,7 +100,11 @@
       ],
       "category": "Education"
     },
-    "publish": null
+    "publish": null,
+    "dmg": {
+      "title": "Classmate",
+      "artifactName": "Classmate-mac-${arch}.${ext}"
+    }
   },
   "repository": {
     "type": "git",

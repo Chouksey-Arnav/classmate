@@ -1,0 +1,115 @@
+# Builds the Classmate Mac app (.dmg) on GitHub's macOS runner. A DMG can't be built on Linux.
+#
+#  Any branch / pull request touching apps/desktop  -> build + test, DMGs attached to the run as artifacts (14 days).
+#  Push to main touching apps/desktop, or "Run workflow" -> also publishes a GitHub Release "desktop-v<version>"
+#  marked Latest, with stable file names. The landing page links to:
+#    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-arm64.dmg
+#    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-x64.dmg
+#  Re-running for the same version replaces the files. Bump "version" in apps/desktop/package.json for a new release.
+#
+# The build is UNSIGNED (ad-hoc), so it needs no Apple account. macOS blocks the first launch: see the install steps
+# on the landing page (#install). Once there's a Developer ID, switch the build step to `npm run dist:mac` with the
+# CSC_LINK / CSC_KEY_PASSWORD / APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID secrets.
+name: Desktop (macOS DMG)
+
+on:
+  push:
+    paths: ['apps/desktop/**', '.github/workflows/desktop-mac.yml']
+  pull_request:
+    paths: ['apps/desktop/**', '.github/workflows/desktop-mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build DMGs (Apple Silicon + Intel, ad-hoc signed)
+        run: npm run dist:mac:unsigned
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # Repo Settings → Secrets and variables → Actions → Variables. e.g. https://classmate-xyz.vercel.app
+          CLASSMATE_BACKEND_URL: ${{ vars.CLASSMATE_BACKEND_URL }}
+
+      - name: Check the DMGs
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            dmg="dist/Classmate-mac-$arch.dmg"
+            test -s "$dmg" || { echo "missing $dmg"; ls -la dist; exit 1; }
+            hdiutil verify "$dmg"
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+            app="$mnt/Classmate.app"
+            test -d "$app" || { echo "no Classmate.app in $dmg"; ls -la "$mnt"; exit 1; }
+            codesign --verify --deep --strict "$app"
+            lipo -archs "$app/Contents/MacOS/Classmate"
+            hdiutil detach "$mnt" >/dev/null
+          done
+          # The arm64 build must actually start on this (Apple Silicon) runner: launch it, give it 15s, make sure it
+          # didn't crash on startup (missing signature, library validation, a bad main bundle).
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/Classmate-mac-arm64.dmg >/dev/null
+          cp -R "$mnt/Classmate.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mnt" >/dev/null
+          "$RUNNER_TEMP/Classmate.app/Contents/MacOS/Classmate" > "$RUNNER_TEMP/launch.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Classmate is running after 15s"; kill "$pid" || true
+          else
+            echo "Classmate exited during startup:"; cat "$RUNNER_TEMP/launch.log"; exit 1
+          fi
+          ls -la dist/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Classmate-mac-dmg
+          path: apps/desktop/dist/*.dmg
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          tag="desktop-v$version"
+          notes="Classmate for Mac $version (test build, not notarized).
+
+          - Apple Silicon (M1 and newer): Classmate-mac-arm64.dmg
+          - Intel: Classmate-mac-x64.dmg
+
+          First launch: open the DMG, drag Classmate to Applications, open it once, then System Settings → Privacy & Security → Open Anyway.
+          Built from ${GITHUB_SHA::7}."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg --clobber
+            gh release edit "$tag" --notes "$notes" --latest
+          else
+            gh release create "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg \
+              --target "$GITHUB_SHA" --title "Classmate for Mac $version" --notes "$notes" --latest
+          fi

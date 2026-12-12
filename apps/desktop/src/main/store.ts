@@ -7,6 +7,11 @@ import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
 
+// The Classmate server (apps/web) for the "Classmate account" option. Set at build time with CLASSMATE_BACKEND_URL
+// (electron.vite.config.ts). Empty means no server is deployed yet: that option then says so instead of sending a
+// student's questions to a domain we don't control.
+declare const __CLASSMATE_BACKEND__: string;
+
 const DEFAULTS: State = {
   settings: {
     name: '',
@@ -23,7 +28,7 @@ const DEFAULTS: State = {
     briefingDefault: 'ask',
     onboarded: false,
     gemini18: false,
-    backendUrl: 'https://classmate.app',
+    backendUrl: __CLASSMATE_BACKEND__,
     summonShortcut: 'Alt+Shift+Space',
   },
   notes: [],
