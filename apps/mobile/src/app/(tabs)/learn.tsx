@@ -7,6 +7,8 @@ import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatView } from '@/components/ChatView';
+import { Reveal } from '@/components/motion';
+import { Icon } from '@/components/Icon';
 import { Body, Button, Eyebrow, Title } from '@/components/ui';
 import { useChat } from '@/lib/useChat';
 import { colors, fonts, space } from '@/lib/theme';
@@ -73,17 +75,25 @@ export default function Learn() {
       placeholder="Type, or say “take picture”"
       accessory={
         <Pressable onPress={openCamera} style={styles.camBtn} accessibilityLabel="Open camera">
-          <Text style={{ fontSize: 18, color: colors.ink }}>◎</Text>
+          <Icon name="camera.fill" size={18} color={colors.ink} />
         </Pressable>
       }
       empty={
         <View style={{ gap: space(3) }}>
-          <Eyebrow>Learn mode</Eyebrow>
-          <Title>Stuck on paper?</Title>
-          <Body>Snap the page. Classmate reads it, finds where you are, and gives you the next step — so you actually learn it.</Body>
-          <View style={{ marginTop: space(3) }}>
-            <Button label="Take picture" onPress={openCamera} />
-          </View>
+          <Reveal i={0}>
+            <Eyebrow>Learn mode</Eyebrow>
+          </Reveal>
+          <Reveal i={1}>
+            <Title>Stuck on paper?</Title>
+          </Reveal>
+          <Reveal i={2}>
+            <Body>Snap the page. Classmate reads it, finds where you are, and gives you the next step — so you actually learn it.</Body>
+          </Reveal>
+          <Reveal i={3}>
+            <View style={{ marginTop: space(3) }}>
+              <Button label="Take picture" onPress={openCamera} />
+            </View>
+          </Reveal>
         </View>
       }
     />

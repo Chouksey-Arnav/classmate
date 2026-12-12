@@ -10,6 +10,8 @@ import { startTimer } from './plan/actions.ts';
 import { formatWhen } from './plan/when.ts';
 import { secrets } from './secrets.ts';
 import { actions, getState } from './store.ts';
+import { SentenceFeed } from './voice/speakable.ts';
+import { startSpeaking, stopSpeaking } from './voice/session.ts';
 
 export type Message = {
   id: string;
@@ -67,6 +69,8 @@ export function useChat(mode: Mode) {
       const trimmed = text.trim();
       if ((!trimmed && !image) || busy) return;
       Haptics.selectionAsync().catch(() => {});
+      stopSpeaking(); // a new question silences the last answer
+      const speak = getState().voice.auto;
 
       const user: Message = { id: mid(), role: 'user', text: trimmed, imageUri: image?.uri, imageBase64: image?.base64 };
       const replyId = mid();
@@ -76,6 +80,7 @@ export function useChat(mode: Mode) {
         const result = await runIntent(parseIntent(trimmed)).catch(() => null);
         if (result) {
           setMessages((ms) => [...ms, user, { id: replyId, role: 'model', text: result.reply, status: 'done', confirm: result.confirm }]);
+          if (speak) startSpeaking(replyId).then((v) => (v.say(new SentenceFeed().finish(result.reply)), v.end()));
           return;
         }
       }
@@ -102,12 +107,23 @@ export function useChat(mode: Mode) {
         }));
 
       let raw = '';
+      // Voice: sentences are spoken as soon as each one is complete, while the rest is still streaming.
+      const voice = speak ? startSpeaking(replyId) : null;
+      const feed = new SentenceFeed();
+      const sayNew = (final: boolean) => {
+        if (!voice) return;
+        const shown = visibleWhileStreaming(raw);
+        const sentences = final ? feed.finish(shown) : feed.push(shown);
+        if (sentences.length || final) voice.then((v) => (v.say(sentences), final && v.end()));
+      };
       try {
         const transport = await currentTransport();
         for await (const delta of streamReply({ transport, mode, tier, history, context: promptContext(), signal: ctrl.signal })) {
           raw += delta;
           patch(replyId, { text: visibleWhileStreaming(raw), status: 'streaming' });
+          sayNew(false);
         }
+        sayNew(true);
         const { visible, memories, visuals, choices, timerMinutes } = extractRich(raw);
         const saved = memories.filter((m) => actions.addFact(m, 'classmate'));
         const note = timerMinutes ? await startTimer(timerMinutes).catch(() => undefined) : undefined;
@@ -115,6 +131,7 @@ export function useChat(mode: Mode) {
         patch(replyId, { text: empty ? 'Hmm, I came up empty. Try rephrasing?' : visible, status: 'done', saved, visuals, choices, note });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       } catch (e) {
+        stopSpeaking();
         if (ctrl.signal.aborted) {
           patch(replyId, { text: visibleWhileStreaming(raw) || 'Stopped.', status: 'done' });
         } else {
@@ -128,7 +145,10 @@ export function useChat(mode: Mode) {
     [busy, mode],
   );
 
-  const stop = useCallback(() => abortRef.current?.abort(), []);
+  const stop = useCallback(() => {
+    abortRef.current?.abort();
+    stopSpeaking();
+  }, []);
 
   const confirm = useCallback(async (id: string) => {
     const m = msgsRef.current.find((x) => x.id === id);

@@ -25,12 +25,13 @@ export const GEMINI_MODELS: Record<Tier, string> = {
 
 /**
  * Per-tier generation settings. Gemini 3 thinks at high effort by default and thinking tokens count against
- * maxOutputTokens, so a small cap with default thinking can return nothing. Fast = low thinking (lowest latency
- * to first token), smart = model default, deep = high. Caps leave room for a <visual> block.
+ * maxOutputTokens, so a small cap with default thinking can return nothing. Students want the answer, not a long
+ * think first (the Roamies lesson: default-high thinking is what made it slow), so fast and smart think LOW and only
+ * Auto (deep), where the student has walked away, thinks high. Caps leave room for a <visual> block.
  */
 export const GENERATION: Record<Tier, { maxOutputTokens: number; temperature: number; thinkingConfig?: { thinkingLevel: 'low' | 'high' } }> = {
   fast: { maxOutputTokens: 1024, temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } },
-  smart: { maxOutputTokens: 4096, temperature: 0.6 },
+  smart: { maxOutputTokens: 4096, temperature: 0.6, thinkingConfig: { thinkingLevel: 'low' } },
   deep: { maxOutputTokens: 8192, temperature: 0.7, thinkingConfig: { thinkingLevel: 'high' } },
 };
 
@@ -86,8 +87,9 @@ async function* streamGemini(apiKey: string, args: StreamArgs, history: ChatTurn
   });
   if (!res.ok || !res.body) throw new ClassmateError(await explainHttp(res.status, await res.text().catch(() => '')));
   yield* parseSse(res.body, (json) => {
-    const parts = json?.candidates?.[0]?.content?.parts as { text?: string }[] | undefined;
-    return parts?.map((p) => p.text ?? '').join('') ?? '';
+    // Thought summaries (thought: true) are the model's reasoning: never shown, never spoken.
+    const parts = json?.candidates?.[0]?.content?.parts as { text?: string; thought?: boolean }[] | undefined;
+    return parts?.map((p) => (p.thought ? '' : (p.text ?? ''))).join('') ?? '';
   });
 }
 

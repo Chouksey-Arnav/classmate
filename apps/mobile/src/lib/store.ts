@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { looksSensitive } from './guardrails.ts';
 import type { Pomodoro } from './plan/pomodoro.ts';
+import { DEFAULT_FISH_MODEL, DEFAULT_FISH_VOICE, type FishModel } from './voice/fish.ts';
 
 export type Fact = { id: string; text: string; createdAt: number; source: 'you' | 'classmate' };
 export type QuickLink = { id: string; name: string; url: string; createdAt: number; opens: number };
@@ -19,6 +20,8 @@ export type Task = {
   notifId?: string | null;
   createdAt: number;
 };
+/** Voice: auto = read every reply aloud. engine: fish needs a key in the Keychain (secrets.getFishKey). */
+export type VoiceSettings = { auto: boolean; engine: 'device' | 'fish'; fishVoice: string; fishModel: FishModel };
 export type Timer = { endsAt: number; minutes: number; notifId?: string | null };
 
 type State = {
@@ -32,6 +35,7 @@ type State = {
   tasks: Task[];
   pomodoro: (Pomodoro & { notifIds: string[] }) | null;
   timer: Timer | null;
+  voice: VoiceSettings;
 };
 
 const KEY = 'classmate.state.v1';
@@ -46,7 +50,9 @@ let state: State = {
   tasks: [],
   pomodoro: null,
   timer: null,
+  voice: { auto: false, engine: 'device', fishVoice: DEFAULT_FISH_VOICE, fishModel: DEFAULT_FISH_MODEL },
 };
+const DEFAULT_VOICE = state.voice;
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
@@ -59,7 +65,10 @@ function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
 export async function hydrate() {
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    if (raw) state = { ...state, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = JSON.parse(raw);
+      state = { ...state, ...saved, voice: { ...DEFAULT_VOICE, ...saved?.voice } };
+    }
   } catch {}
   state = { ...state, hydrated: true };
   listeners.forEach((l) => l());
@@ -121,6 +130,7 @@ export const actions = {
 
   setPomodoro: (p: State['pomodoro']) => set({ pomodoro: p }),
   setTimer: (t: Timer | null) => set({ timer: t }),
+  setVoice: (p: Partial<VoiceSettings>) => set((s) => ({ voice: { ...s.voice, ...p } })),
 
-  resetEverything: () => set({ onboarded: false, facts: [], links: [], tasks: [], pomodoro: null, timer: null, name: '', transport: 'proxy' }),
+  resetEverything: () => set({ onboarded: false, facts: [], links: [], tasks: [], pomodoro: null, timer: null, name: '', transport: 'proxy', voice: DEFAULT_VOICE }),
 };

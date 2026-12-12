@@ -22,7 +22,7 @@ export default function Onboarding() {
         <Eyebrow>Welcome</Eyebrow>
         <Title>Your study partner, ready.</Title>
         <Body>
-          Quick answers, snap-a-worksheet help, a plan that pings you before things are due, and focus timers. It remembers your classes so you never explain twice.
+          Quick answers it can say out loud, snap-a-worksheet help, diagrams and quizzes, a plan that pings you before things are due, and focus timers. It remembers your classes so you never explain twice.
         </Body>
 
         <TextInput

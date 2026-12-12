@@ -4,6 +4,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { Body, Button, Card, Eyebrow } from '@/components/ui';
 import { backendUrl } from '@/lib/ai/client';
 import { secrets } from '@/lib/secrets';
+import { setCachedFishKey, stopSpeaking } from '@/lib/voice/session';
 import { removeTask, stopPomodoro, stopTimer } from '@/lib/plan/actions';
 import { actions, getState, useStore } from '@/lib/store';
 import { colors, fonts, radius, space } from '@/lib/theme';
@@ -11,6 +12,7 @@ import { colors, fonts, radius, space } from '@/lib/theme';
 export default function Settings() {
   const transport = useStore((s) => s.transport);
   const name = useStore((s) => s.name);
+  const voice = useStore((s) => s.voice);
 
   return (
     <ScrollView contentContainerStyle={styles.wrap}>
@@ -33,6 +35,14 @@ export default function Settings() {
       </Card>
 
       <Card>
+        <Eyebrow>Voice</Eyebrow>
+        <Body style={{ color: colors.ink }}>
+          {voice.auto ? 'Reads every reply aloud' : 'Reads replies when you tap Listen'} · {voice.engine === 'fish' ? 'Fish Audio' : 'iPhone voice'}
+        </Body>
+        <Button label="Voice settings · free Fish Audio voice" variant="ghost" onPress={() => router.push('/voice')} />
+      </Card>
+
+      <Card>
         <Eyebrow>You</Eyebrow>
         <TextInput
           defaultValue={name}
@@ -46,7 +56,7 @@ export default function Settings() {
 
       <Card>
         <Eyebrow>Privacy</Eyebrow>
-        <Body>Memory, quick links and your plan are stored only on this phone. Classmate never stores passwords or one-time codes.</Body>
+        <Body>Memory, quick links and your plan are stored only on this phone. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
         <Button
           label="Erase everything"
           variant="ghost"
@@ -57,7 +67,9 @@ export default function Settings() {
                 text: 'Erase',
                 style: 'destructive',
                 onPress: async () => {
-                  await secrets.clearGeminiKey();
+                  stopSpeaking();
+                  await Promise.all([secrets.clearGeminiKey(), secrets.clearFishKey()]);
+                  setCachedFishKey(null);
                   await Promise.all([stopPomodoro(), stopTimer(), ...getState().tasks.map((t) => removeTask(t))]);
                   actions.resetEverything();
                   router.dismissAll();

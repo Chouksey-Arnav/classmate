@@ -9,7 +9,9 @@ export type Visual =
   | { type: 'timeline'; title?: string; events: { when: string; text: string }[] }
   | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
   | { type: 'mindmap'; title?: string; center: string; branches: { text: string; items?: string[] }[] }
-  | { type: 'bars'; title?: string; unit?: string; bars: { label: string; value: number }[] };
+  | { type: 'bars'; title?: string; unit?: string; bars: { label: string; value: number }[] }
+  | { type: 'math'; title?: string; steps: { eq: string; note?: string }[] }
+  | { type: 'quiz'; title?: string; questions: { q: string; options: string[]; answer: number; explain?: string }[] };
 
 const TAGS = ['remember', 'visual', 'choices', 'timer'] as const;
 /** Invisible marker left in `visible` where a diagram goes; see segments(). */
@@ -81,9 +83,123 @@ export function toVisual(raw: unknown): Visual | null {
         .slice(0, 8);
       return bars.length >= 2 ? { type: 'bars', title, unit: str(o.unit, 10) ?? undefined, bars } : null;
     }
+    case 'math': {
+      // Roamies' math card: one equation per line, each with a short note on what changed.
+      const steps = (Array.isArray(o.steps) ? o.steps : [])
+        .map((x) => (typeof x === 'string' ? { eq: str(x, 120) } : { eq: str((x as any)?.eq ?? (x as any)?.tex, 120), note: str((x as any)?.note, 80) ?? undefined }))
+        .filter((x): x is { eq: string; note?: string } => !!x.eq)
+        .map((x) => (x.note ? x : { eq: x.eq }))
+        .slice(0, 10);
+      return steps.length >= 2 ? { type: 'math', title, steps } : null;
+    }
+    case 'quiz': {
+      // Roamies' quiz card: tap an option, see right/wrong and why. The answer may be given as the option's text
+      // (as Roamies' schema has it) or its index; either way it must be one of the options.
+      const questions = (Array.isArray(o.questions) ? o.questions : [])
+        .map((x) => {
+          const r = (x ?? {}) as Record<string, unknown>;
+          const q = str(r.q ?? r.text ?? r.question, 160);
+          const options = strs(r.options, 4, 80);
+          const a = r.answer;
+          const answer = typeof a === 'number' && Number.isInteger(a) ? a : options.findIndex((op) => typeof a === 'string' && op.toLowerCase() === a.trim().toLowerCase());
+          if (!q || options.length < 2 || answer < 0 || answer >= options.length) return null;
+          const explain = str(r.explain, 200);
+          return explain ? { q, options, answer, explain } : { q, options, answer };
+        })
+        .filter((x): x is { q: string; options: string[]; answer: number; explain?: string } => !!x)
+        .slice(0, 10);
+      return questions.length >= 1 ? { type: 'quiz', title, questions } : null;
+    }
     default:
       return null;
   }
+}
+
+// ---- Process narration ("Okay, so the student wants… I'll start by…") ----
+// The student wants the answer, not a running commentary on how it's being made. The prompt forbids narration and
+// the model's real thinking never reaches the app (client.ts drops thought parts), but fast models still leak a
+// preamble now and then. Leading SENTENCES that are about the process, not the subject, are dropped; the first one
+// that isn't stops the filter, so nothing in the body of an answer is ever touched. "Okay, I'll ping you in 10."
+// is an answer, not narration, and stays (only thinking verbs count).
+const PROCESS = '(?:start|begin|first|now|go through|break (?:this|it) down|walk through|think|figure|analy[sz]e|look at|check|consider|work (?:this|it) out|recall|answer|respond|explain|outline|address|tackle|approach|need to|should|want to|have to|must)';
+const NARRATION = [
+  new RegExp(`^(?:(?:okay|ok|alright|all right|sure|right|so|hmm+|well)[,.!:]?\\s+)?(?:so,?\\s+)?(?:i(?:'ll|’ll| will|'m going to|’m going to| am going to|'m gonna)\\s+(?:now\\s+|first\\s+)?${PROCESS}|i (?:need|should|have|want) to\\b|let me\\s+${PROCESS}|let['’]s (?:see|think|figure|break|work|start|begin)\\b|now,? i\\b|first,? i\\b)`, 'i'),
+  /^(?:(?:okay|ok|alright|so|right)[,.!:]?\s+)?(?:so,?\s+)?the (?:user|student)(?:['’]s|\s+(?:is|wants|asked|has|needs|would|seems|just))\b/i,
+  /^(?:step \d+|first)[:,]?\s+(?:understand|figure out|identify|determine|analy[sz]e) (?:the|what)\b/i,
+];
+const HEADER = /^[\s#>]*\*{0,2}(?:thinking|thought process|reasoning|my plan|internal notes?|analysis)\*{0,2}\s*:/i;
+// Every way narration can open. Mid-stream, text that is still a prefix of one of these is held back for a moment.
+const FILLERS = ['', 'okay, ', 'okay ', 'ok, ', 'ok ', 'okay, so ', 'okay so ', 'ok so ', 'alright, ', 'alright ', 'sure, ', 'so, ', 'so ', 'right, ', 'hmm, ', 'well, '];
+const HEADS = ["i'll ", 'i will ', "i'm going to ", 'i am going to ', 'i need to ', 'i should ', 'let me ', "let's ", 'the user', 'the student', 'now i ', 'first i ', 'first, i '];
+const OPENERS = [...FILLERS.flatMap((f) => HEADS.map((h) => f + h)), 'thinking:', 'reasoning:', 'my plan:', 'analysis:', 'thought process:'];
+const SENTENCE = /^[\s\S]*?(?:[.!?:](?=\s|$)|\n\s*\n)/;
+const isNarration = (sentence: string) => NARRATION.some((re) => re.test(sentence.trim().replace(/^[\s*_#>]+/, '')));
+
+/** Drop leading process-narration sentences. `streaming`: the text may stop mid-sentence. Never returns '' for a
+ *  finished reply that had words (a reply that was ALL narration is shown as is: better than nothing). */
+export function stripNarration(text: string, streaming = false): string {
+  let rest = text.replace(/^\s+/, '');
+  for (let i = 0; i < 6 && rest; i++) {
+    // A "Thinking:" / "My plan:" block goes as a whole paragraph.
+    if (HEADER.test(rest)) {
+      const brk = rest.search(/\n\s*\n/);
+      if (brk < 0) return streaming ? '' : text.trim();
+      rest = rest.slice(brk).replace(/^\s+/, '');
+      continue;
+    }
+    const m = SENTENCE.exec(rest);
+    const sentence = m ? m[0] : rest; // no sentence end yet: the whole (unfinished) text
+    const finished = !!m && (!streaming || m[0].length < rest.length);
+    if (isNarration(sentence)) {
+      if (!finished && streaming) return ''; // still narrating: show nothing yet
+      rest = rest.slice(sentence.length).replace(/^\s+/, '');
+      continue;
+    }
+    // Mid-stream, an opening too short to judge ("Ok", "The stu", "I'll") could still turn into narration: hold it.
+    if (streaming && i === 0 && !finished && sentence.length < 32) {
+      const low = sentence.toLowerCase().replace(/’/g, "'");
+      if (OPENERS.some((op) => op.startsWith(low))) return '';
+    }
+    break;
+  }
+  if (!streaming && !rest.trim()) return text.trim();
+  return rest;
+}
+
+// ---- JSON as models really write it ----
+// Ported from Roamies' draw.mjs loosen(): single quotes, True/False/None, unquoted keys and trailing commas are
+// turned into JSON (as jsonrepair does). null when the text isn't that. Never eval.
+export function loosen(s: string): string | null {
+  let out = '';
+  for (let i = 0; i < s.length; ) {
+    const c = s[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      let str = '';
+      for (; j < s.length && s[j] !== c; j++) {
+        if (s[j] === '\\' && j + 1 < s.length) {
+          j++;
+          str += s[j] === "'" ? "'" : `\\${s[j]}`;
+        } else str += s[j] === '"' ? '\\"' : s[j] < ' ' ? JSON.stringify(s[j]).slice(1, -1) : s[j];
+      }
+      if (j >= s.length) return null;
+      out += `"${str}"`;
+      i = j + 1;
+    } else if (/[A-Za-z_$]/.test(c)) {
+      const word = /^[\w$]+/.exec(s.slice(i))![0];
+      const after = s.slice(i + word.length).trimStart()[0];
+      const lit = ({ True: 'true', False: 'false', None: 'null', true: 'true', false: 'false', null: 'null' } as Record<string, string>)[word];
+      if (after === ':') out += JSON.stringify(word);
+      else if (lit) out += lit;
+      else return null;
+      i += word.length;
+    } else if (c === ',' && /^\s*[\]}]/.test(s.slice(i + 1))) i++;
+    else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 /** Models sometimes wrap JSON in ``` fences or add trailing commas. Be forgiving, never eval. */
@@ -92,7 +208,13 @@ function parseLooseJson(s: string): unknown {
   try {
     return JSON.parse(body);
   } catch {
-    return null;
+    const fixed = loosen(body);
+    if (!fixed) return null;
+    try {
+      return JSON.parse(fixed);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -144,7 +266,7 @@ export function extractRich(text: string): Rich {
       if (Number.isFinite(n) && n >= 1 && n <= 240) timerMinutes = Math.round(n);
       return '';
     });
-  visible = dedupeParagraphs(visible.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
+  visible = dedupeParagraphs(stripNarration(visible).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
   return { visible, memories, visuals, choices, timerMinutes };
 }
 
@@ -176,7 +298,7 @@ export function visibleWhileStreaming(partial: string): string {
   // A half-typed "<rem", "<vis", "<cho" at the very end.
   const tail = out.match(/<([a-z]{0,8})$/i);
   if (tail && TAGS.some((t) => t.startsWith(tail[1].toLowerCase()))) out = out.slice(0, tail.index);
-  return out.trimEnd();
+  return stripNarration(out, true).trimEnd();
 }
 
 /** Plan steps with minutes become schedule blocks, back to back from `start`. */

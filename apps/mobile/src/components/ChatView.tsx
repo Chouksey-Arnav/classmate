@@ -1,5 +1,9 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -11,10 +15,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { segments, stepsToBlocks, type Visual as V } from '@/lib/ai/rich';
+import { plainText, segments, stepsToBlocks, type Visual as V } from '@/lib/ai/rich';
+import { sentencesOf } from '@/lib/voice/speakable';
+import { toggleSpeak, useSpeakingId, useVoiceNote } from '@/lib/voice/session';
 import { addBlocks } from '@/lib/plan/actions';
 import type { Message } from '@/lib/useChat';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { colors, fonts, radius, shadow, space } from '@/lib/theme';
+import { Icon } from './Icon';
+import { PressableScale, Reveal, useReduceMotion } from './motion';
 import { Thinking } from './Thinking';
 import { Visual } from './Visual';
 
@@ -55,9 +63,11 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: space(4), gap: space(3) }}
           keyboardDismissMode="interactive"
-          renderItem={({ item, index }) => (
-            <Bubble m={item} onConfirm={onConfirm} onChoose={busy ? undefined : onSend} isLast={index === messages.length - 1} />
-          )}
+          renderItem={({ item, index }) => {
+            const bubble = <Bubble m={item} onConfirm={onConfirm} onChoose={busy ? undefined : onSend} isLast={index === messages.length - 1} />;
+            // Only new messages animate in; scrolling back through history stays still.
+            return index >= messages.length - 2 ? <Reveal distance={item.role === 'user' ? 6 : 10}>{bubble}</Reveal> : bubble;
+          }}
         />
       )}
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, space(2)) }]}>
@@ -75,13 +85,13 @@ export function ChatView({ messages, busy, onSend, onStop, onConfirm, placeholde
           accessibilityLabel="Message Classmate"
         />
         {busy ? (
-          <Pressable onPress={onStop} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel="Stop">
-            <View style={styles.stopSquare} />
-          </Pressable>
+          <PressableScale onPress={onStop} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel="Stop" accessibilityRole="button">
+            <Icon name="stop.fill" size={14} color="#fff" />
+          </PressableScale>
         ) : (
-          <Pressable onPress={submit} disabled={!text.trim()} style={[styles.send, !text.trim() && { opacity: 0.35 }]} accessibilityLabel="Send">
-            <Text style={styles.sendArrow}>↑</Text>
-          </Pressable>
+          <PressableScale onPress={submit} disabled={!text.trim()} style={styles.send} accessibilityLabel="Send" accessibilityRole="button">
+            <Icon name="arrow.up" size={18} color="#fff" weight="bold" />
+          </PressableScale>
         )}
       </View>
     </KeyboardAvoidingView>
@@ -104,6 +114,12 @@ function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id
   if (m.status === 'thinking') return <Thinking kind={m.thinkingKind} />;
   return (
     <View style={styles.model}>
+      <View style={styles.modelHead} accessibilityElementsHidden>
+        <View style={styles.avatar}>
+          <View style={styles.avatarDot} />
+        </View>
+        <Text style={styles.modelName}>Classmate</Text>
+      </View>
       {m.status === 'streaming' || m.status === 'error' || !m.visuals?.length ? (
         <Text selectable style={[styles.modelText, m.status === 'error' && { color: colors.danger }]}>
           {m.text}
@@ -149,6 +165,74 @@ function Bubble({ m, onConfirm, onChoose, isLast }: { m: Message; onConfirm: (id
           <Text style={styles.savedText}>✦ Remembered: {m.saved.join(' · ')}</Text>
         </View>
       )}
+      {m.status === 'done' && !!plainText(m.text) && <Actions m={m} />}
+    </View>
+  );
+}
+
+/** Under every finished reply: hear it (or stop), copy it. */
+function Actions({ m }: { m: Message }) {
+  const speakingId = useSpeakingId();
+  const note = useVoiceNote();
+  const speaking = speakingId === m.id;
+  const [copied, setCopied] = useState(false);
+  return (
+    <View style={{ gap: space(1) }}>
+      <View style={styles.actions}>
+        <Pressable
+          hitSlop={8}
+          onPress={() => toggleSpeak(m.id, sentencesOf(plainText(m.text)))}
+          style={({ pressed }) => [styles.action, speaking && styles.actionOn, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel={speaking ? 'Stop reading aloud' : 'Read aloud'}
+        >
+          {speaking ? <SpeakingBars /> : <Icon name="speaker.wave.2" size={14} color={colors.inkMuted} />}
+          <Text style={[styles.actionText, speaking && { color: colors.ember }]}>{speaking ? 'Stop' : 'Listen'}</Text>
+        </Pressable>
+        <Pressable
+          hitSlop={8}
+          onPress={async () => {
+            await Clipboard.setStringAsync(plainText(m.text)).catch(() => {});
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+          style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Copy reply"
+        >
+          <Icon name={copied ? 'checkmark' : 'doc.on.doc'} size={13} color={copied ? colors.success : colors.inkMuted} />
+          <Text style={[styles.actionText, copied && { color: colors.success }]}>{copied ? 'Copied' : 'Copy'}</Text>
+        </Pressable>
+      </View>
+      {note?.id === m.id && <Text style={styles.voiceNote}>{note.text}</Text>}
+    </View>
+  );
+}
+
+/** Three bars that bounce while Classmate is talking. */
+function SpeakingBars() {
+  const reduce = useReduceMotion();
+  const bars = useRef([0, 1, 2].map(() => new Animated.Value(0.4))).current;
+  useEffect(() => {
+    if (reduce) return;
+    const loops = bars.map((b, i) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(i * 120),
+          Animated.timing(b, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(b, { toValue: 0.4, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+        ]),
+      ),
+    );
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [reduce]);
+  return (
+    <View style={styles.bars} accessibilityElementsHidden>
+      {bars.map((b, i) => (
+        <Animated.View key={i} style={[styles.bar, { transform: [{ scaleY: b }] }]} />
+      ))}
     </View>
   );
 }
@@ -177,7 +261,7 @@ function AddToPlan({ v }: { v: V }) {
 
 const styles = StyleSheet.create({
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  choice: { borderWidth: 1, borderColor: colors.ember, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8 },
+  choice: { borderWidth: 1, borderColor: colors.ember, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 10, minHeight: 40, justifyContent: 'center' },
   choiceText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ember },
   note: { fontFamily: fonts.medium, fontSize: 13, color: colors.success },
   empty: { flex: 1, padding: space(6), justifyContent: 'center' },
@@ -206,13 +290,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.ink,
   },
-  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ember, alignItems: 'center', justifyContent: 'center' },
-  sendArrow: { color: '#fff', fontSize: 20, fontFamily: fonts.bold, marginTop: -2 },
-  stopSquare: { width: 14, height: 14, borderRadius: 3, backgroundColor: '#fff' },
+  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ember, alignItems: 'center', justifyContent: 'center', ...shadow.card },
+  actions: { flexDirection: 'row', gap: space(2), marginTop: 2 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, minHeight: 32 },
+  actionOn: { borderColor: colors.ember, backgroundColor: colors.emberSoft },
+  actionText: { fontFamily: fonts.medium, fontSize: 12, color: colors.inkMuted },
+  voiceNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.inkMuted },
+  bars: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 14 },
+  bar: { width: 3, height: 14, borderRadius: 1.5, backgroundColor: colors.ember },
+  modelHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  avatar: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.ember, borderLeftColor: 'transparent', alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-30deg' }] },
+  avatarDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.ember },
+  modelName: { fontFamily: fonts.semibold, fontSize: 12, color: colors.inkMuted, letterSpacing: 0.2 },
   userWrap: { alignItems: 'flex-end', gap: space(2) },
-  user: { maxWidth: '85%', backgroundColor: colors.ink, borderRadius: radius.md, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 10 },
+  user: { maxWidth: '85%', backgroundColor: colors.ink, borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 15, paddingVertical: 10, ...shadow.card },
   userText: { color: colors.paper, fontFamily: fonts.regular, fontSize: 16, lineHeight: 22 },
-  photo: { width: 180, height: 240, borderRadius: radius.md, backgroundColor: colors.line },
+  photo: { width: 180, height: 240, borderRadius: radius.md, backgroundColor: colors.line, borderWidth: 1, borderColor: colors.line },
   model: { maxWidth: '95%', gap: space(2) },
   modelText: { color: colors.ink, fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
   confirmRow: { flexDirection: 'row', gap: space(2) },
