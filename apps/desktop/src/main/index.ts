@@ -2,7 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
-import { looksSensitive } from '../../../mobile/src/lib/guardrails.ts';
+import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { briefingInstruction, clampImportance } from '../shared/importance.ts';
@@ -261,7 +261,8 @@ async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string
   const count = Math.min(20, Math.max(3, Math.round(Number(p.count) || 8)));
   const draft: QuizDraft = { topic: String(p.topic ?? '').slice(0, 160), level: String(p.level ?? '').slice(0, 80), count, focus: p.focus ? String(p.focus).slice(0, 400) : undefined };
   if (draft.topic.trim().length < 2) throw new Error('What should the quiz be on?');
-  const material = String(p.material ?? '').slice(-12_000);
+  // Redacted before it's kept: it's stored (for "Try again") in the plain state file, unlike the chat itself.
+  const material = redact(String(p.material ?? '').slice(-12_000));
   const quizId = reuseId ?? id();
   update((s) => {
     const fresh: Quiz = { id: quizId, title: draft.topic, topic: draft.topic, level: draft.level, createdAt: Date.now(), status: 'generating', questions: [], picks: [], request: { count, focus: draft.focus, material } };
@@ -271,12 +272,14 @@ async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string
   cue('think-start');
   try {
     const ctx = buildContext();
-    const first: Turn = { role: 'user', text: quizRequest(draft, material, getState().settings.provider === 'classmate') };
+    // The Classmate server takes at most 8,000 characters per turn: fit the request (and the repair turn) under it.
+    const backend = getState().settings.provider === 'classmate';
+    const first: Turn = { role: 'user', text: quizRequest(draft, material, backend, backend ? 7_800 : Infinity) };
     let text = await complete('quiz', [first], ctx);
     let r = parseQuizReply(text);
     if (!r) {
       // One repair attempt: models occasionally wrap the JSON in prose or drop a field.
-      text = await complete('quiz', [first, { role: 'assistant', text: text.slice(0, 20_000) }, { role: 'user', text: 'That wasn’t in the required shape. Reply again with ONLY the JSON object, exactly as specified.' }], ctx);
+      text = await complete('quiz', [first, { role: 'assistant', text: text.slice(0, backend ? 7_800 : 20_000) }, { role: 'user', text: 'That wasn’t in the required shape. Reply again with ONLY the JSON object, exactly as specified.' }], ctx);
       r = parseQuizReply(text);
     }
     if (!r) throw new Error('I couldn’t build a quiz I’d trust that time. Try again.');

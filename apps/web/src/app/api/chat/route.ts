@@ -6,6 +6,7 @@
 //    Apple + per-user quotas in a database.
 import { ProviderError, streamModel, type Tier, type Turn } from '@/lib/provider';
 import { systemPrompt, type Mode } from '@/lib/prompts';
+import { quizSystemPrompt } from '@/lib/quizPrompt';
 
 export const maxDuration = 120; // Auto mode thinks longer
 
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
     return bad(400, 'Invalid JSON');
   }
 
+  // "quiz" is the desktop app's quiz writer: its own system prompt (a JSON-only reply), kept apart from the chat Modes.
+  const quiz = body.mode === 'quiz';
   const mode = MODES.includes(body.mode as Mode) ? (body.mode as Mode) : 'ask';
   const tier: Tier = body.tier === 'fast' || body.tier === 'deep' ? body.tier : 'smart';
   const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : undefined);
@@ -67,7 +70,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
       try {
-        for await (const text of streamModel({ system: systemPrompt(mode, { name, now, memories, agenda }), history, tier, signal: req.signal })) {
+        for await (const text of streamModel({ system: quiz ? quizSystemPrompt({ name, now, memories }) : systemPrompt(mode, { name, now, memories, agenda }), history, tier, signal: req.signal })) {
           send({ text });
         }
         controller.enqueue(encoder.encode('data: [DONE]\n\n'));

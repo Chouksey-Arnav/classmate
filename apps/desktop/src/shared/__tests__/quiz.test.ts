@@ -180,3 +180,25 @@ test('todaysTasks: due today or undated, open, not already on the calendar', () 
   assert.deepEqual(todaysTasks(list, now).map((t) => t.id), ['a', 'b']);
   assert.equal(localDate(now), '2026-12-14');
 });
+
+// ---------- the Classmate server's copy of the quiz writer ----------
+import { readFileSync } from 'node:fs';
+import { QUIZ_WRITER, SAFETY, quizRequest } from '../prompts.ts';
+
+test('server quiz prompt: byte-identical to the desktop QUIZ_WRITER and SAFETY (no drift)', () => {
+  const web = readFileSync(new URL('../../../../web/src/lib/quizPrompt.ts', import.meta.url), 'utf8');
+  const literal = (name: string) => web.match(new RegExp(`export const ${name} = \`([\\s\\S]*?)\`;`))?.[1];
+  assert.equal(literal('QUIZ_WRITER'), QUIZ_WRITER);
+  assert.equal(literal('SAFETY'), SAFETY);
+});
+
+test('quizRequest: fits the Classmate server’s 8,000-character turn, newest study material kept', () => {
+  const material = 'old stuff. '.repeat(2000) + 'NEWEST LINE';
+  const t = quizRequest({ topic: 'Cell respiration', level: 'AP Bio', count: 8 }, material, true, 7_800);
+  assert.ok(t.length <= 7_800, `turn is ${t.length}`);
+  assert.ok(t.startsWith(QUIZ_WRITER));
+  assert.match(t, /NEWEST LINE$/);
+  // Own key (Claude/Gemini): no rules in the turn, material up to 12,000.
+  const own = quizRequest({ topic: 'x y', level: 'AP Bio', count: 8 }, material);
+  assert.ok(!own.includes('MODE: quiz writer') && own.length > 12_000 && own.length < 12_400);
+});

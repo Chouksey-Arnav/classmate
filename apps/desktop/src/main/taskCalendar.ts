@@ -1,7 +1,8 @@
 // Tasks ⇄ Google Calendar, the network half. Rules (what wins, what ✓ means) are in shared/taskSync.ts.
 // Push: every task change Classmate makes goes out right away, one request at a time per task (so "add" then a quick
 // "check off" can't create two events). Pull: every 2 minutes, on wake and when a Classmate window gets focus.
-// Never throws to the caller: Calendar being offline must not break checking off a task.
+// Never throws to the caller: Calendar being offline must not break checking off a task. A push that fails (offline,
+// Google hiccup) is remembered and retried on every pull until it goes through.
 
 import { eventForTask, mergeRemote, syncable, todaysTasks } from '../shared/taskSync.ts';
 import { calendarConnected, deleteTaskEvent, listTaskEvents, putTaskEvent } from './calendar.ts';
@@ -10,43 +11,56 @@ import { getState, update } from './store.ts';
 
 const on = () => calendarConnected() && getState().settings.calendarTasks !== false;
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const queues = new Map<string, Promise<unknown>>();
+const queues = new Map<string, Promise<boolean>>();
+/** Tasks whose last push failed: retried on every pull. */
+const failed = new Set<string>();
 let lastError = '';
 export const taskSyncError = () => lastError;
 
-function queued(taskId: string, job: () => Promise<void>): Promise<void> {
-  const run = (queues.get(taskId) ?? Promise.resolve())
+/** Runs one Calendar operation for a task after any earlier one for the same task. Resolves true if it worked. */
+function queued(taskId: string, job: () => Promise<void>): Promise<boolean> {
+  const run = (queues.get(taskId) ?? Promise.resolve(true))
     .then(job)
-    .then(() => void (lastError = ''))
-    .catch((e: Error) => void (lastError = e.message));
+    .then(() => (failed.delete(taskId), true))
+    .catch((e: Error) => ((lastError = e.message), failed.add(taskId), false));
   queues.set(taskId, run);
   void run.finally(() => queues.get(taskId) === run && queues.delete(taskId));
   return run;
 }
 
-/** Mirror one task's current state to its event (create, update, or nothing if it has no day/time yet). */
-export function pushTask(taskId: string): Promise<void> {
-  if (!on()) return Promise.resolve();
-  return queued(taskId, async () => {
-    const t = getState().tasks.find((x) => x.id === taskId);
-    if (!t || !syncable(t)) return;
-    const r = await putTaskEvent(eventForTask(t, tz()), t.calendarEventId);
-    // Deleted in Calendar since we last looked: they took it off on purpose, so don't put it back.
-    if (r === 'gone') return void update((s) => {
-      const x = s.tasks.find((y) => y.id === taskId);
-      if (x) (x.calendarEventId = undefined), (x.calendarSynced = undefined);
-    });
-    update((s) => {
-      const x = s.tasks.find((y) => y.id === taskId);
-      if (x) (x.calendarEventId = r.id), (x.calendarSynced = r.updated);
-    });
+/** Create or update the task's event, then store its id. If the task was deleted while the request was in flight,
+ *  delete the event it just made, so nothing is left orphaned on the calendar. */
+async function putAndLink(taskId: string) {
+  const t = getState().tasks.find((x) => x.id === taskId);
+  if (!t || !syncable(t)) return;
+  const r = await putTaskEvent(eventForTask(t, tz()), t.calendarEventId);
+  if (!getState().tasks.some((x) => x.id === taskId)) {
+    if (r !== 'gone') await deleteTaskEvent(r.id);
+    return;
+  }
+  update((s) => {
+    const x = s.tasks.find((y) => y.id === taskId);
+    if (!x) return;
+    // 'gone' = deleted in Calendar since we last looked: they took it off on purpose, so don't put it back.
+    if (r === 'gone') (x.calendarEventId = undefined), (x.calendarSynced = undefined);
+    else (x.calendarEventId = r.id), (x.calendarSynced = r.updated);
   });
 }
 
-/** The task was deleted in Classmate: take its event off the calendar too. */
-export function removeTaskEvent(taskId: string, eventId: string | undefined): Promise<void> {
-  if (!eventId || !calendarConnected()) return Promise.resolve();
-  return queued(taskId, () => deleteTaskEvent(eventId));
+/** Mirror one task's current state to its event (create, update, or nothing if it has no day/time yet). */
+export function pushTask(taskId: string): Promise<boolean> {
+  if (!on()) return Promise.resolve(true);
+  return queued(taskId, () => putAndLink(taskId));
+}
+
+/** The task was deleted in Classmate: take its event off the calendar too. Queued behind any create still in flight
+ *  (that one deletes its own new event when it sees the task is gone). */
+export function removeTaskEvent(taskId: string, eventId: string | undefined): Promise<boolean> {
+  failed.delete(taskId);
+  if (!calendarConnected()) return Promise.resolve(true);
+  return queued(taskId, async () => {
+    if (eventId) await deleteTaskEvent(eventId);
+  }).then((ok) => (failed.delete(taskId), ok)); // nothing left to retry for a deleted task
 }
 
 let pulling: Promise<number> | null = null;
@@ -55,6 +69,9 @@ export function pullTasks(): Promise<number> {
   if (!on()) return Promise.resolve(0);
   pulling ??= (async () => {
     try {
+      // First, anything that didn't go out last time (e.g. we were offline).
+      for (const tid of [...failed]) if (!getState().tasks.some((t) => t.id === tid)) failed.delete(tid);
+      await Promise.all([...failed].map((tid) => pushTask(tid)));
       const events = await listTaskEvents();
       let changed = 0;
       for (const e of events) {
@@ -71,7 +88,7 @@ export function pullTasks(): Promise<number> {
         });
       }
       if (changed) reschedule();
-      lastError = '';
+      if (!failed.size) lastError = '';
       return changed;
     } catch (err) {
       lastError = (err as Error).message;
@@ -101,22 +118,10 @@ export async function pushToday(): Promise<string> {
   update((s) => {
     for (const t of s.tasks) if (list.some((x) => x.id === t.id) && t.at === null) (t.at = eight), (t.dayOnly = true);
   });
-  // "Add today" is an explicit ask: it works even if automatic sync is off.
-  await Promise.all(
-    list.map((t) =>
-      queued(t.id, async () => {
-        const cur = getState().tasks.find((x) => x.id === t.id);
-        if (!cur) return;
-        const r = await putTaskEvent(eventForTask(cur, tz()), cur.calendarEventId);
-        if (r === 'gone') return;
-        update((s) => {
-          const x = s.tasks.find((y) => y.id === t.id);
-          if (x) (x.calendarEventId = r.id), (x.calendarSynced = r.updated);
-        });
-      }),
-    ),
-  );
+  // "Add today" is an explicit ask: it works even if automatic sync is off. Each push reports its own result.
+  const results = await Promise.all(list.map((t) => queued(t.id, () => putAndLink(t.id))));
   reschedule();
-  if (lastError) throw new Error(lastError);
+  const bad = results.filter((ok) => !ok).length;
+  if (bad) throw new Error(`${bad === list.length ? 'Couldn’t add them' : `Added ${list.length - bad}, but ${bad} didn’t go through`}: ${lastError}. ${on() ? 'Classmate will keep trying.' : 'Try again in a moment.'}`);
   return `Added ${list.length} task${list.length === 1 ? '' : 's'} to Google Calendar for today.`;
 }

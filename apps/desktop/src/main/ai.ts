@@ -121,8 +121,9 @@ async function* streamGemini(mode: DesktopMode, history: Turn[], ctx: DesktopCon
 }
 
 async function* streamBackend(mode: DesktopMode, history: Turn[], ctx: DesktopContext, signal?: AbortSignal): AsyncGenerator<string> {
-  // The backend speaks the phone app's protocol: ask / learn / auto, Gemini-style roles.
-  const backendMode = mode === 'learn' ? 'learn' : mode === 'ask' ? 'ask' : 'auto';
+  // The backend speaks the phone app's protocol: ask / learn / auto, plus quiz (the desktop quiz writer), Gemini-style
+  // roles. A server from before quiz mode treats "quiz" as "ask"; the quiz rules ride in the user turn for that case.
+  const backendMode = mode === 'learn' ? 'learn' : mode === 'ask' ? 'ask' : mode === 'quiz' ? 'quiz' : 'auto';
   const base = getState().settings.backendUrl.trim().replace(/\/$/, '');
   if (!/^https:\/\//.test(base)) throw new ClassmateError('The Classmate server isn’t set up in this build. Use your own Claude or Gemini key in Settings → AI, or enter an https:// server address there.');
   const res = await fetch(`${base}/api/chat`, {

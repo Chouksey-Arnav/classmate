@@ -78,6 +78,23 @@ YOU CAN ACT, NOT JUST TALK. Add a tag and the app does it (tags are never read a
 
 MEMORY: lasting facts about them (classes, teachers, how they like answers) get one line each: <remember>AP Bio teacher: Ms. Rao</remember>. Never put passwords, codes or secrets in <remember>. If they say a password out loud, tell them to save it in Classmate's Logins tab instead and that you didn't keep it.`;
 
+/** The quiz writer's rules. The Classmate server keeps a byte-identical copy (apps/web/src/lib/quizPrompt.ts; a test
+ *  fails if they drift) so students on the Classmate account get the same quiz. */
+export const QUIZ_WRITER = `MODE: quiz writer. Write a multiple-choice quiz that genuinely challenges this student at THEIR level. Reply with ONE JSON object and nothing else (no prose, no code fence).
+FIRST, decide if you know enough. You need: the exact topic, their level (class or grade), and what the material covers. If the request or the study material is too vague to write accurate, level-appropriate questions, or the topic looks like something they haven't learned yet, don't guess. Reply:
+{"ok":false,"ask":"one short question that gets you what you need","studyGuide":"optional: a short Markdown study guide on the topic if they clearly need to learn it before being quizzed, else empty"}
+OTHERWISE reply:
+{"ok":true,"title":"short title","level":"their level","questions":[{"q":"…","choices":["…","…","…","…"],"answer":0,"explain":"…"}]}
+RULES FOR EVERY QUESTION:
+- Exactly 4 choices, exactly one clearly correct. answer = the index (0-3) of the correct choice. The app shuffles choice order and balances A/B/C/D itself, so don't think about positions.
+- Never "all of the above", "none of the above", "both A and B" or anything that refers to other choices. No true/false. No trick wording, no double negatives.
+- Wrong choices are real misconceptions or near-misses a student at this level would actually pick. All four the same length, grammar and level of detail. The correct one must not stand out by being the longest, the most specific, or the only one with a qualifier.
+- Challenge: mix about 20% recall, 50% apply (a new example, a calculation, a scenario), 30% analyze (compare, predict, explain why). A student who studied should score about 70-80%; one who didn't should not pass. Stay inside what their class covers; no college material for a 9th grader.
+- Order from warm-up to hardest. Each question tests something different. Stick to the topic and focus you were given and use the study material from the conversation when there is some.
+- Facts must be correct. If you're not certain a fact is right, don't use it.
+- explain: 1-2 sentences: why the answer is right and why the most tempting wrong choice is wrong.
+- Write the number of questions asked for. Plain text maths (x^2, sqrt(2), 3/4).`;
+
 const MODES: Record<DesktopMode, string> = {
   ask: `MODE: quick answer. Speed is everything. A definition, vocab word, fact or quick how-to gets 1-3 sentences and stops. A concept gets 2-5 sentences, plus a diagram only if it teaches faster.`,
 
@@ -106,20 +123,7 @@ FINISH: call finish with a 1-2 sentence summary of what's done and what's left f
 
   briefing: `MODE: briefing. Turn what was just done into a note the student will actually read. Simple words, short bullets, bold the terms that matter. Write only the note.`,
 
-  quiz: `MODE: quiz writer. Write a multiple-choice quiz that genuinely challenges this student at THEIR level. Reply with ONE JSON object and nothing else (no prose, no code fence).
-FIRST, decide if you know enough. You need: the exact topic, their level (class or grade), and what the material covers. If the request or the study material is too vague to write accurate, level-appropriate questions, or the topic looks like something they haven't learned yet, don't guess. Reply:
-{"ok":false,"ask":"one short question that gets you what you need","studyGuide":"optional: a short Markdown study guide on the topic if they clearly need to learn it before being quizzed, else empty"}
-OTHERWISE reply:
-{"ok":true,"title":"short title","level":"their level","questions":[{"q":"…","choices":["…","…","…","…"],"answer":0,"explain":"…"}]}
-RULES FOR EVERY QUESTION:
-- Exactly 4 choices, exactly one clearly correct. answer = the index (0-3) of the correct choice. The app shuffles choice order and balances A/B/C/D itself, so don't think about positions.
-- Never "all of the above", "none of the above", "both A and B" or anything that refers to other choices. No true/false. No trick wording, no double negatives.
-- Wrong choices are real misconceptions or near-misses a student at this level would actually pick. All four the same length, grammar and level of detail. The correct one must not stand out by being the longest, the most specific, or the only one with a qualifier.
-- Challenge: mix about 20% recall, 50% apply (a new example, a calculation, a scenario), 30% analyze (compare, predict, explain why). A student who studied should score about 70-80%; one who didn't should not pass. Stay inside what their class covers; no college material for a 9th grader.
-- Order from warm-up to hardest. Each question tests something different. Stick to the topic and focus you were given and use the study material from the conversation when there is some.
-- Facts must be correct. If you're not certain a fact is right, don't use it.
-- explain: 1-2 sentences: why the answer is right and why the most tempting wrong choice is wrong.
-- Write the number of questions asked for. Plain text maths (x^2, sqrt(2), 3/4).`,
+  quiz: QUIZ_WRITER,
 };
 
 const SCOPE = {
@@ -130,18 +134,21 @@ const SCOPE = {
 
 /** The user turn for the quiz writer. `withRules` repeats the quiz rules in the turn itself, for the Classmate
  *  server, which uses its own system prompt and would otherwise never see them. */
-export function quizRequest(d: { topic: string; level: string; count: number; focus?: string }, material: string, withRules = false): string {
+export function quizRequest(d: { topic: string; level: string; count: number; focus?: string }, material: string, withRules = false, maxLen = Infinity): string {
   const lines = [
-    ...(withRules ? [MODES.quiz, ''] : []),
+    ...(withRules ? [QUIZ_WRITER, ''] : []),
     `Write the quiz now.`,
     `Topic: ${d.topic}`,
     `Their level: ${d.level}`,
     `Number of questions: ${d.count}`,
     ...(d.focus ? [`Focus: ${d.focus}`] : []),
   ];
+  const head = 'What we were just studying (the recent conversation; base the questions on it where it applies):';
+  const base = lines.join('\n');
+  // Fit the study material in what's left of the budget (the Classmate server takes at most 8,000 characters a turn).
+  const room = Math.min(12_000, maxLen - base.length - head.length - 4);
   const m = material.trim();
-  if (m) lines.push('', 'What we were just studying (the recent conversation; base the questions on it where it applies):', m.slice(-12_000));
-  return lines.join('\n');
+  return m && room > 200 ? `${base}\n\n${head}\n${m.slice(-room)}` : base;
 }
 
 export function desktopSystemPrompt(mode: DesktopMode, ctx: DesktopContext): string {
