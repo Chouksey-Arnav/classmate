@@ -103,3 +103,10 @@ test('auto prompt: finishes the work by default, prep-only when chosen, never su
   assert.match(prep, /PREP ONLY/);
   assert.doesNotMatch(prep, /SCOPE_LINE/);
 });
+
+test('intents: study sessions and focus blocks start the Pomodoro setup', () => {
+  for (const t of ['start a study session', 'let’s do a study block', "let's do a focus block", 'start a pomodoro', 'pomodoro timer', 'begin a focus session']) {
+    assert.equal(p(t.replace('’', "'")).kind, 'pomodoroSetup', t);
+  }
+  assert.notEqual(p('what is a study session').kind, 'pomodoroSetup');
+});

@@ -44,7 +44,7 @@ const SCREEN =
 
 // "Pull up the camera", "let me show you", "can you see my paper", "look at my worksheet", "camera".
 const CAMERA =
-  /^(?:(?:can you |could you |please )?(?:open|turn on|start|show|pull up|bring up|use|get)\s+(?:up\s+)?(?:the\s+|my\s+|your\s+)?(?:camera|webcam|cam)(?:\s+(?:please|now))?|camera|webcam|(?:let me|i(?:'ll| will| want to)|can i) show you(?:\s+(?:something|this|my (?:work|paper|homework|worksheet|notebook|problem)))?|(?:can|could) you (?:see|look at|check) (?:my|this) (?:paper|work|worksheet|notebook|homework|handwriting|problem)|(?:see|look at|check|scan|read) (?:my|this) (?:paper|worksheet|notebook|handwriting|homework sheet|work on paper)|i(?:'m| am) working (?:on|through) .+ on paper|help (?:me )?with (?:my|this) paper)$/;
+  /^(?:(?:can you |could you |please )?(?:open|turn on|start|show|pull up|bring up|use|get)\s+(?:up\s+)?(?:the\s+|my\s+|your\s+)?(?:camera|webcam|cam)(?:\s+(?:please|now))?|camera|webcam|(?:let me|i(?:'ll| will| want to)|can i) show you(?:\s+(?:something|this|my (?:work|paper|homework|worksheet|notebook|problem)))?|(?:can|could) you (?:see|look at|check) (?:my|this) (?:paper|work|worksheet|notebook|homework|handwriting|problem)|(?:see|look at|check|scan|read) (?:my|this) (?:paper|worksheet|notebook|handwriting|homework sheet|work on paper)|i(?:'m| am) working (?:on|through) .+ on paper)$/;
 
 // Where tasks live, however they say it: "my tasks", "my daily to-dos", "the to do list", "today's checklist".
 const LIST = String.raw`(?:my\s+|the\s+)?(?:daily\s+|today'?s\s+|to-?day's\s+)?(?:tasks?|to[\s-]?dos?(?:\s+list)?|todo\s+list|task\s+list|check\s?list|list)`;
@@ -109,7 +109,8 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   }
 
   // Pomodoro: a bare "pomodoro timer" asks how long; with numbers it starts straight away.
-  if (/^(?:set\s+(?:a\s+|up\s+(?:a\s+)?)?|start\s+(?:a\s+)?)?(?:pomodoro|pomo)(?:\s+(?:timer|session|please))?$/.test(lower)) return { kind: 'pomodoroSetup' };
+  // "Start a study session" / "let's do a focus block" are the same thing.
+  if (/^(?:(?:let'?s\s+)?(?:set|start|begin|do)\s+(?:a\s+|up\s+(?:a\s+)?|my\s+)?)?(?:pomodoro|pomo|study (?:session|block)|focus (?:session|block))(?:\s+(?:timer|session|please))?$/.test(lower)) return { kind: 'pomodoroSetup' };
   const pomo = parsePomodoro(text);
   if (pomo) return { kind: 'pomodoro', work: pomo.work, rest: pomo.rest, rounds: pomo.rounds };
 

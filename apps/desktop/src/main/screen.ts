@@ -16,7 +16,7 @@ export async function captureScreen(longEdge: number): Promise<Shot> {
   if (!src || src.thumbnail.isEmpty()) {
     throw new Error(
       process.platform === 'darwin'
-        ? 'Classmate can’t see your screen yet. Turn on System Settings → Privacy & Security → Screen Recording → Classmate, then reopen Classmate.'
+        ? 'Classmate can’t see your screen yet. Turn on System Settings → Privacy & Security → Screen & System Audio Recording → Classmate. Already on? Quit Classmate and open it again: macOS only applies it after a restart.'
         : 'Classmate couldn’t capture the screen.',
     );
   }

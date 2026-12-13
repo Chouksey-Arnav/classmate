@@ -26,7 +26,8 @@ export function reschedule() {
   const s = getState();
   const due: number[] = [];
   for (const t of s.tasks) if (!t.done && t.at && !t.remindedAt) due.push(t.at);
-  if (s.pomodoro) for (const b of boundaries(s.pomodoro, now)) due.push(b.at);
+  // A paused timer has no next edge: nothing rings until it's resumed.
+  if (s.pomodoro && !s.pomodoro.pausedAt) for (const b of boundaries(s.pomodoro, now)) due.push(b.at);
   const next = Math.min(...due, now + 60_000);
   timer = setTimeout(tick, Math.max(250, Math.min(next - now, 60_000)));
 }
@@ -46,7 +47,7 @@ function tick() {
       emit.notify('Classmate reminder', `${t.title}. Do it now, then tell me when it’s checked off.`, () => emit.reminder(t));
     }
   }
-  if (s.pomodoro) {
+  if (s.pomodoro && !s.pomodoro.pausedAt) {
     const edges = boundaries({ ...s.pomodoro, startedAt: s.pomodoro.startedAt }, lastPomodoroEdge || now - 2_000).filter((b) => b.at <= now + 500);
     for (const b of edges) {
       if (b.at <= lastPomodoroEdge) continue;

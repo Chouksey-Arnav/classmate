@@ -87,6 +87,9 @@ export const MAC_KEYCODES: Record<string, number> = {
   '1': 18, '2': 19, '3': 20, '4': 21, '6': 22, '5': 23, '=': 24, '9': 25, '7': 26, '-': 27, '8': 28, '0': 29,
   ']': 30, o: 31, u: 32, '[': 33, i: 34, p: 35, l: 37, j: 38, "'": 39, k: 40, ';': 41, '\\': 42, ',': 43, '/': 44,
   n: 45, m: 46, '.': 47, '`': 50,
+  // A modifier pressed on its own ("shift", "cmd"), and the rest of a full keyboard.
+  super: 55, cmd: 55, command: 55, meta: 55, shift: 56, capslock: 57, alt: 58, option: 58, ctrl: 59, control: 59, fn: 63, forwarddelete: 117, help: 114,
+  f13: 105, f14: 107, f15: 113, f16: 106, f17: 64, f18: 79, f19: 80, f20: 90,
 };
 const FLAGS: Record<string, number> = { shift: 0x20000, ctrl: 0x40000, alt: 0x80000, super: 0x100000 };
 

@@ -217,6 +217,12 @@ export function Presence() {
               flash('I didn’t catch that. Try again, a little closer to the mic.');
             }
             break;
+          case 'listening':
+            // "Hey Classmate." with no question yet: say so on screen (no sound: the mic is open and would hear it) and
+            // keep listening for the question.
+            setTranscribing(false);
+            flash('I’m listening. Go ahead.');
+            break;
           case 'dismiss':
             // Woke on something that wasn't "Hey Classmate" (Whisper didn't hear it): fold away without a word.
             setTranscribing(false);
@@ -278,7 +284,7 @@ export function Presence() {
 
   /** Open the camera on its own: say so once, then snap when the page holds still. */
   const lookAtPaper = useCallback(
-    (question: string | null, line = 'Hold your paper up to the camera. I’ll snap it when it’s steady.') => {
+    (question: string | null, line = 'Hold your paper up to the camera. Say “snap”, or I’ll take it when it’s steady.') => {
       lastLook.current = 'camera';
       setOpen(true);
       setCam({ question, auto: true });

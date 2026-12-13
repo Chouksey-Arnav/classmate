@@ -26,12 +26,13 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | What the model is told (voice, learn, auto, notes rules) | `src/shared/prompts.ts`; context per request in `src/main/context.ts` |
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
 | Auto mode on Gemini | `src/main/geminiAgent.ts` (extends `Agent`); call → computer action mapping `src/shared/geminiActions.ts` |
+| Gemini model per job (quick / learn / vision / writing / auto), live model list, move-on-limit | rules `src/shared/geminiModels.ts` (pure, tested); calls `geminiFetch` + `geminiCatalog` in `src/main/ai.ts`; picker `GeminiModels` in AppShell; setting `geminiModels` |
 | Google Classroom (read-only sync, school profile, unit notes) | rules `src/shared/classroom.ts` (pure); network `src/main/classroom.ts`; scopes `CLASSROOM_SCOPES` in `calendar.ts` |
 | Drawings the model makes (`"type":"sketch"`) | validation `../mobile/src/lib/ai/sketch.ts`; renderer `src/renderer/components/Drawing.tsx` |
 | Where secrets live (Keychain vs local store) | `src/main/secrets.ts` (read its header before touching it) |
 | Cursor / keyboard per OS | `src/main/hands/{mac,win,linux}.ts` |
 | Permissions (one-click "Turn on all", missing list for Home) | `src/main/permissions.ts` |
-| Reminders, Pomodoro, timers | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx`; menu-bar countdown + sidebar `TimerLine` |
+| Reminders, Pomodoro, timers | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx`; menu-bar countdown + sidebar `TimerLine`; temporary app tab `PomodoroPage` (opened by `pomodoro:start`, gone when the timer ends; `pomodoro:pause`) |
 | Quiz mode (validation, fair A/B/C/D key) | `src/shared/quiz.ts` (pure); `createQuiz` in `src/main/index.ts`; panel `src/renderer/surfaces/QuizPanel.tsx` |
 | Tasks ⇄ Google Calendar (two-way) | rules `src/shared/taskSync.ts` (pure); network `src/main/taskCalendar.ts` + `calendar.ts` |
 | The pill / hub (camera, snap, answers, cards) | `src/renderer/surfaces/Presence.tsx` (big; grep for the component) |
@@ -48,6 +49,8 @@ Decisions and numbers: `docs/PRODUCT.md` (third pass) and `docs/VOICE.md` (bench
    **Two-key wake** (rules in `src/shared/wakePhrase.ts`, tested): `acceptWake` (confidence, stable partials, name
    heard by the open recognizer, loud vs the room's noise) then `confirmsWake` on Whisper's text of the turn (the
    recording keeps 2 s from before the wake). Key 2 fails → `dismiss` event, the pill folds away silently.
+   A confirmed wake with no question ("Hey Classmate." / "are you listening?") → `wakeTurnOutcome` says `listen`:
+   the ears start the question's turn straight away (`listening` event), no second wake word.
    Turn end by energy VAD (`src/shared/vad.ts`: 1.4 s silence, 30 s cap, ignores clicks).
 3. Keywords: `listenFor(words)` runs a small Vosk grammar for fixed phrases. Presence sends
    `ears:command {type:'keywords'}` with `SNAP_WORDS` + `CLOSE_CAMERA_WORDS` (`src/shared/keywords.ts`) while the
@@ -98,6 +101,12 @@ when capture starts, typing starts or the camera opens.
 - **Whisper in WebAssembly was 18 s per sentence** (one thread, no cross-origin isolation). Don't move transcription
   back to the renderer as the main path; the native utility process is the fast one.
 - `voice:transcribe` payloads are validated in main (Float32Array, ≤ 40 s, known model id). Keep it that way.
+- **Screen Recording "still off" after switching it on**: macOS answers `getMediaAccessStatus('screen')` once per
+  launch. `permissions.ts` also checks live (can it see another app's window?) and `permissions:screenRestart` makes
+  the Permissions page offer a restart. Auto mode refuses to start without Accessibility + Screen (`handsMissing`):
+  without Accessibility macOS drops every click and keystroke silently.
+- "Paper" is often an essay. `vision.ts` `mentionsPage` only opens the camera for a real page (on paper, a worksheet,
+  "check my paper"), never for "my research paper".
 - Screenshot the real UI: Playwright `_electron.launch({ executablePath: 'node_modules/electron/dist/electron', args: ['.', '--no-sandbox'] })`
   under `xvfb-run`, then pick the window whose URL ends in `#app`.
 

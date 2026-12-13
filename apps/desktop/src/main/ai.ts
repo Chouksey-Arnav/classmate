@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { redact } from '../../../mobile/src/lib/guardrails.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { desktopSystemBlocks, desktopSystemPrompt, type DesktopContext, type DesktopMode } from '../shared/prompts.ts';
+import { createLimits, geminiLimitFrom, jobFor, modelChain, parseGeminiCatalog, SWITCH_REASON, usable, type CatalogModel, type GeminiJob } from '../shared/geminiModels.ts';
 import { getSecret } from './secrets.ts';
 import { getState } from './store.ts';
 
@@ -130,15 +131,95 @@ export const GEMINI_SAFETY = [
   { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
 ];
 
-async function* streamGemini(mode: DesktopMode, history: Turn[], ctx: DesktopContext, signal?: AbortSignal): AsyncGenerator<string> {
+/** Which models answer for Gemini right now, and which are resting after a limit (shared/geminiModels.ts). */
+export const geminiLimits = createLimits();
+let catalog: { key: string; models: CatalogModel[]; at: number } | null = null;
+let catalogRead: Promise<CatalogModel[]> | null = null;
+
+/** The models this Gemini key can use (Google's own list), cached 6 hours. [] when it can't be read. */
+export async function geminiCatalog(force = false): Promise<CatalogModel[]> {
+  const key = getSecret('gemini');
+  if (!key) return [];
+  if (!force && catalog?.key === key && Date.now() - catalog.at < 6 * 3600_000) return catalog.models;
+  catalogRead ??= (async () => {
+    try {
+      const res = await fetch(`${GEMINI}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return catalog?.key === key ? catalog.models : [];
+      const models = parseGeminiCatalog(await res.json());
+      if (models.length) catalog = { key, models, at: Date.now() };
+      return models;
+    } catch {
+      return catalog?.key === key ? catalog.models : [];
+    } finally {
+      catalogRead = null;
+    }
+  })();
+  return catalogRead;
+}
+/** Known model ids, without waiting for the network (null = not read yet; a read starts in the background). */
+function knownModels(): string[] | null {
+  if (catalog?.key === getSecret('gemini')) return catalog.models.map((m) => m.id);
+  void geminiCatalog().catch(() => {});
+  return null;
+}
+/** The models to try for this job, most wanted first, skipping the ones resting after a limit. */
+export function geminiChain(job: GeminiJob): string[] {
+  return usable(modelChain(job, getState().settings.geminiModels ?? {}, knownModels()), geminiLimits);
+}
+
+/** Check a Gemini key by listing its models (costs nothing). */
+export async function validateGeminiKey(key: string): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    const res = await fetch(`${GEMINI}/models?pageSize=1`, { headers: { 'x-goog-api-key': key.trim() }, signal: AbortSignal.timeout(8000) });
+    // A bad key is a 400 (API_KEY_INVALID), not a 401.
+    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, reason: 'Google rejected that key. Copy it again from aistudio.google.com/apikey.' };
+    if (!res.ok) return { ok: false, reason: `Google didn’t answer (${res.status}). Try again in a moment.` };
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'Can’t reach Google to check the key. Are you online?' };
+  }
+}
+
+/**
+ * One Gemini request with the job's model, moving down the chain when a model is at its limit, overloaded or not on
+ * this key. Only moves before anything was shown, so a reply never starts twice. Returns the response to read.
+ */
+export async function geminiFetch(job: GeminiJob, path: 'streamGenerateContent?alt=sse' | 'generateContent', body: unknown, signal?: AbortSignal, prefer?: string): Promise<{ res: Response; model: string }> {
   const key = getSecret('gemini');
   if (!key || !getState().settings.gemini18) throw new ClassmateError('Add your Gemini key in Settings → AI (18+ only, per Google’s terms).');
-  const model = mode === 'ask' ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
-  const res = await fetch(`${GEMINI}/models/${model}:streamGenerateContent?alt=sse`, {
-    method: 'POST',
-    signal,
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
+  // An Auto run keeps the model it started on while that model works (its thought signatures are its own).
+  const chain = prefer && !geminiLimits.isLimited(prefer) ? [...new Set([prefer, ...geminiChain(job)])] : geminiChain(job);
+  let last = '';
+  for (const model of chain) {
+    const res = await fetch(`${GEMINI}/models/${model}:${path}`, {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+    }).catch((e) => {
+      if ((e as Error)?.name === 'AbortError') throw e;
+      throw new ClassmateError('Can’t reach Google. Are you online?');
+    });
+    if (res.ok && res.body) return { res, model };
+    const text = await res.text().catch(() => '');
+    const limit = geminiLimitFrom(res.status, text);
+    if (!limit) {
+      if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(text)) throw new ClassmateError('Your Gemini key was rejected. Re-check it in Settings → AI.');
+      if (res.status === 403) throw new ClassmateError('Your Gemini key can’t use this model. Pick another one in Settings → AI.');
+      throw new ClassmateError(`Gemini couldn’t take that request (${res.status}). ${(/"message"\s*:\s*"([^"]{1,160})/.exec(text)?.[1] ?? '').trim()}`.trim());
+    }
+    geminiLimits.mark(model, limit.until, limit.kind);
+    last = `${model} ${SWITCH_REASON[limit.kind]}`;
+  }
+  throw new ClassmateError(`Every Gemini model you can use is busy or at its limit right now (${last}). Wait a minute, or pick other models in Settings → AI.`);
+}
+
+async function* streamGemini(mode: DesktopMode, history: Turn[], ctx: DesktopContext, signal?: AbortSignal): AsyncGenerator<string> {
+  const job = jobFor(mode, history.some((t) => !!t.imageBase64));
+  const { res } = await geminiFetch(
+    job,
+    'streamGenerateContent?alt=sse',
+    {
       systemInstruction: { parts: [{ text: desktopSystemPrompt(mode, ctx) }] },
       contents: history.map((t) => ({
         role: t.role === 'assistant' ? 'model' : 'user',
@@ -146,13 +227,11 @@ async function* streamGemini(mode: DesktopMode, history: Turn[], ctx: DesktopCon
       })),
       generationConfig: { maxOutputTokens: POLICY[mode].maxTokens, thinkingConfig: { thinkingLevel: POLICY[mode].effort === 'low' ? 'low' : 'high' } },
       safetySettings: GEMINI_SAFETY,
-    }),
-  }).catch(() => {
-    throw new ClassmateError('Can’t reach Google. Are you online?');
-  });
-  if (!res.ok || !res.body) throw new ClassmateError(res.status === 400 || res.status === 403 ? 'Your Gemini key was rejected. Re-check it in Settings.' : `Gemini hit a snag (${res.status}).`);
+    },
+    signal,
+  );
   let blocked = false;
-  for await (const json of sse(res.body)) {
+  for await (const json of sse(res.body!)) {
     const c = json?.candidates?.[0];
     if (json?.promptFeedback?.blockReason || /SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(c?.finishReason ?? '')) blocked = true;
     for (const p of c?.content?.parts ?? []) if (typeof p.text === 'string' && !p.thought) yield p.text;

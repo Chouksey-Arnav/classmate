@@ -36,6 +36,8 @@ export function parseCombo(text: string): Combo {
 
 /** On macOS the student's "ctrl+c" usually means cmd+c. Claude is told the OS, but this keeps muscle-memory combos working. */
 export function forMac(c: Combo): Combo {
+  // "alt+tab" / "alt+shift+tab" (switch apps on Windows) is cmd+tab on a Mac.
+  if (c.key === 'tab' && c.mods.includes('alt') && !c.mods.includes('ctrl') && !c.mods.includes('super')) return { mods: c.mods.map((m) => (m === 'alt' ? 'super' : m)), key: 'tab' };
   const COPYISH = new Set(['a', 'c', 'v', 'x', 'z', 'y', 's', 'f', 'l', 't', 'w', 'n', 'r', 'p']);
   if (c.mods.length === 1 && c.mods[0] === 'ctrl' && COPYISH.has(c.key)) return { mods: ['super'], key: c.key };
   return c;

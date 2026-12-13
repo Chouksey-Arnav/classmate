@@ -12,7 +12,7 @@ import { desktopSystemPrompt } from '../shared/prompts.ts';
 import { COMMITTING, needsStudent } from '../shared/safety.ts';
 import { SCREEN_TOOL_NAMES, SCREEN_TOOLS, toComputerActions, toGeminiSchema, trimScreenshots, turnIntent, type FunctionDecl } from '../shared/geminiActions.ts';
 import { Agent, CUSTOM_TOOLS } from './agent.ts';
-import { ClassmateError, GEMINI, GEMINI_SAFETY } from './ai.ts';
+import { ClassmateError, GEMINI_SAFETY, geminiFetch } from './ai.ts';
 import { captureScreen } from './screen.ts';
 import { getSecret } from './secrets.ts';
 import { getState } from './store.ts';
@@ -20,8 +20,6 @@ import { getState } from './store.ts';
 type Part = Record<string, any>;
 type Content = { role: 'user' | 'model'; parts: Part[] };
 
-/** The model that drives Auto mode on Gemini. Settings can't change it yet; one good default. */
-export const GEMINI_AUTO_MODEL = 'gemini-3.8-flash';
 
 const HOW_TO_SEE = `HOW YOU SEE AND ACT (Gemini): after every turn you get a fresh screenshot of the student's whole screen. Point with x and y on a 0-999 grid over that screenshot (0,0 top-left, 999,999 bottom-right); aim for the middle of what you click. Use the screen tools (click, type_text, press_keys, scroll, drag, wait) and Classmate's tools (fill_login, ask_student, open, search_web, save_note, add_task, finish…). Call several tools in one turn when the order is obvious (click a field, then type). Every screen action has an "intent": name the button or field plainly ("click Turn in", "type answer 3"). Never hide a final step (submit, turn in, send, post, buy, delete, start a quiz) behind a vague intent: the app checks with the student first, and that is how they stay in charge.`;
 
@@ -42,36 +40,35 @@ export class GeminiAgent extends Agent {
     const contents: Content[] = [{ role: 'user', parts: [{ text: this.run.task }, await this.screenshotPart()] }];
     let summary = '';
     let calledAnything = false;
+    let model: string | undefined; // the model this run is on (it moves only if that one hits its limit)
 
     for (let turn = 0; turn < policy.maxSteps && !this.stopped; turn++) {
       if (this.paused) await this.paused;
       if (this.stopped) break;
       trimScreenshots(contents, 3, keepPhotos);
-      const res = await fetch(`${GEMINI}/models/${GEMINI_AUTO_MODEL}:generateContent`, {
-        method: 'POST',
-        signal: this.abort.signal,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          tools: [{ functionDeclarations: this.declarations() }],
-          // Always act through a tool (finish ends the run), so a chatty turn can't stall the job.
-          toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-          generationConfig: { maxOutputTokens: Math.min(policy.maxTokens, 16_000), thinkingConfig: { thinkingLevel: policy.effort === 'low' ? 'low' : 'high' } },
-          safetySettings: GEMINI_SAFETY,
-        }),
-      }).catch((e: Error) => {
-        if (this.stopped) return null;
-        throw new ClassmateError(e.name === 'AbortError' ? 'Stopped.' : 'Can’t reach Google. Are you online?');
-      });
-      if (!res) break;
-      const json = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok) {
-        const msg = String(json?.error?.message ?? '');
-        if (res.status === 400 && /api key/i.test(msg)) throw new ClassmateError('Your Gemini key was rejected. Re-check it in Settings → AI.');
-        if (res.status === 429) throw new ClassmateError('Gemini says you’ve hit your usage limit for now. Try again later, or switch Auto mode to Claude in Settings.');
-        throw new ClassmateError(`Gemini hit a snag (${res.status}${msg ? `: ${msg.slice(0, 120)}` : ''}).`);
+      let res: Response;
+      try {
+        ({ res, model } = await geminiFetch(
+          'auto',
+          'generateContent',
+          {
+            systemInstruction: { parts: [{ text: system }] },
+            contents,
+            tools: [{ functionDeclarations: this.declarations() }],
+            // Always act through a tool (finish ends the run), so a chatty turn can't stall the job.
+            toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+            generationConfig: { maxOutputTokens: Math.min(policy.maxTokens, 16_000), thinkingConfig: { thinkingLevel: policy.effort === 'low' ? 'low' : 'high' } },
+            safetySettings: GEMINI_SAFETY,
+          },
+          this.abort.signal,
+          model,
+        ));
+      } catch (e) {
+        if (this.stopped) break;
+        if ((e as Error)?.name === 'AbortError') throw new ClassmateError('Stopped.');
+        throw e;
       }
+      const json = (await res.json().catch(() => ({}))) as Record<string, any>;
       const cand = json.candidates?.[0];
       if (json.promptFeedback?.blockReason || /SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(cand?.finishReason ?? '')) {
         this.hooks.step({ kind: 'error', text: 'Gemini declined this task.' });
