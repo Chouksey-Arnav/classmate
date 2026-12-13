@@ -3,7 +3,7 @@
 //  - "Hey Classmate" on + its model downloaded  → mic open, listening for the phrase;
 //  - accurate voice (Whisper) downloaded         → push-to-talk from the mic button, mic closed otherwise.
 import type { State } from '../shared/types.ts';
-import { transcribe, warmUp } from './lib/transcribe.ts';
+import { transcribe, useModel, warmUp } from './lib/transcribe.ts';
 import { WakeListener } from './lib/wake.ts';
 
 type Bridge = { invoke: <T = unknown>(c: string, p?: unknown) => Promise<T>; on: (e: string, fn: (p: any) => void) => () => void };
@@ -18,22 +18,25 @@ let settings: State['settings'] | null = null;
 
 async function sync() {
   if (!settings) return;
-  const [wake, voice] = await Promise.all([cm.invoke<{ ready: boolean }>('wake:status'), cm.invoke<{ ready: boolean }>('voice:status')]);
+  const [wake, voice] = await Promise.all([cm.invoke<{ ready: boolean }>('wake:status'), cm.invoke<{ ready: boolean; model?: string | null; native?: boolean }>('voice:status')]);
   const wakeOn = settings.wakeWord && wake.ready;
   const whisper = settings.accurateVoice && voice.ready;
-  const key = wakeOn || whisper ? `${wakeOn}:${whisper}` : '';
+  // Keywords ("snap" while the camera is open) need the small Vosk model even when "Hey Classmate" is off.
+  const key = wakeOn || whisper || wake.ready ? `${wakeOn}:${whisper}:${wake.ready}:${whisper ? voice.model : ''}` : '';
   if (key === listenerKey) return;
   listener?.stop();
   listener = null;
   listenerKey = key;
   if (!key) return emit({ type: 'state', state: 'off' });
+  if (whisper) useModel(voice.model, voice.native);
   if (whisper) void warmUp().catch(() => {}); // load Whisper now, so the first question isn't the slow one
   const l = new WakeListener(
     {
       onState: (state, detail) => emit({ type: 'state', state, detail }),
       onWake: () => emit({ type: 'wake' }),
-      onPartial: (text) => emit({ type: 'partial', text }),
       onCommand: (text) => emit({ type: 'command', text }),
+      onDismiss: () => emit({ type: 'dismiss' }),
+      onKeyword: (kw) => emit({ type: 'keyword', kw }),
       onTranscribing: () => emit({ type: 'transcribing' }),
       onLevel: (v, bins) => {
         // Only the hub's ribbon uses this, and only while hearing a command; ~20 updates a second is plenty.
@@ -46,10 +49,11 @@ async function sync() {
       muted: () => muted,
       transcribe: whisper ? transcribe : null,
     },
-    { wakeWord: wakeOn },
+    { wakeWord: wakeOn, vosk: wake.ready },
   );
   listener = l;
   await l.start();
+  if (keywords) void l.listenFor(keywords);
 }
 
 cm.on('state', (s: State) => {
@@ -61,7 +65,15 @@ void cm.invoke<State>('state:get').then((s) => {
   settings = s.settings;
   void sync();
 });
-cm.on('ears:command', (c: { type: 'capture' | 'cancel' | 'muted' | 'recheck'; value?: boolean }) => {
+// What the hub is waiting to hear without a wake word (e.g. "snap" while the camera is open), or null.
+let keywords: string[] | null = null;
+
+cm.on('ears:command', (c: { type: 'capture' | 'cancel' | 'muted' | 'recheck' | 'keywords'; value?: boolean; words?: string[] | null }) => {
+  if (c.type === 'keywords') {
+    keywords = c.words?.length ? c.words : null;
+    void (listener?.listenFor(keywords) ?? Promise.resolve(false)).then((ok) => keywords && !ok && emit({ type: 'keywords-unavailable' }));
+    return;
+  }
   if (c.type === 'capture') {
     const ok = listener?.capture() ?? false;
     if (!ok) emit({ type: 'unavailable' });

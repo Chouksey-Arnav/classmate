@@ -12,7 +12,7 @@ import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft
 import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
-import { ClassmateError, complete, streamAnswer, validateAnthropicKey, type Turn } from './ai.ts';
+import { ClassmateError, complete, streamAnswer, validateAnthropicKey, warmClaude, type Turn } from './ai.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
@@ -24,7 +24,8 @@ import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
-import { downloadWhisper, whisperReady } from './voiceModel.ts';
+import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
+import { BEST_WHISPER, downloadWhisper, isWhisperId, megabytes, whisperOnDisk, whisperReady, whisperUpgradeAvailable } from './voiceModel.ts';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -415,6 +416,7 @@ function registerIpc() {
     }
   });
   handle('chat:cancel', (chatId: string) => chats.get(chatId)?.abort());
+  handle('chat:warm', (mode: string) => warmClaude(mode === 'learn' ? 'learn' : 'ask', buildContext({})));
 
   handle('screen:capture', async () => {
     const shot = await captureScreen(1568);
@@ -440,6 +442,17 @@ function registerIpc() {
   handle('notes:remove', (noteId: string) => update((s) => void (s.notes = s.notes.filter((n) => n.id !== noteId))) && true);
 
   handle('tasks:add', (text: string) => addTask(text));
+  // "Add X to my tasks" by voice: add it, slide the sidebar in without stealing focus, and point at the new task.
+  handle('tasks:addAndShow', (text: string) => {
+    const r = addTask(text);
+    const w = tasksWindow({ focus: false });
+    const send = () => !w.isDestroyed() && w.webContents.send('tasks:highlight', r.task.id);
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
+    else send();
+    cue('seal');
+    return r;
+  });
+  handle('tasks:show', () => void tasksWindow({ focus: false }));
   handle('tasks:toggle', (taskId: string) => {
     let nowDone = false;
     update((s) => {
@@ -592,7 +605,7 @@ function registerIpc() {
   handle('inbox:clear', () => update((s) => void (s.inbox = [])) && true);
 
   handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto' | 'voice' | 'calendar' | 'permissions') => {
-    if (name === 'tasks') return void tasksWindow().show();
+    if (name === 'tasks') return void tasksWindow();
     if (name === 'sketch') return void sketchWindow();
     const w = appWindow();
     w.show();
@@ -634,12 +647,18 @@ function registerIpc() {
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
-  handle('voice:status', () => ({ ready: whisperReady(), enabled: getState().settings.accurateVoice }));
+  handle('voice:status', () => ({ ready: whisperReady(), model: whisperOnDisk(), native: nativeAsrAvailable(), best: BEST_WHISPER, upgrade: whisperUpgradeAvailable(), mb: megabytes(BEST_WHISPER), enabled: getState().settings.accurateVoice }));
   handle('voice:download', async (_p, sender) => {
     await downloadWhisper((pct) => sender.send('voice:progress', pct));
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
+  // Native Whisper (main/asr): the ears page sends 16 kHz PCM, gets text back. It falls back to WebAssembly on error.
+  handle('voice:transcribe', (p: { pcm: Float32Array; model: string }) => {
+    if (!(p?.pcm instanceof Float32Array) || p.pcm.length > 16000 * 40 || !isWhisperId(String(p.model))) throw new Error('Bad audio.');
+    return transcribeNative(p.pcm, p.model);
+  });
+  handle('voice:warm', (model: string) => (isWhisperId(String(model)) ? warmNative(model) : undefined));
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
   handle('ears:event', (p: { type: string; text?: string }) => {
@@ -648,6 +667,7 @@ function registerIpc() {
       // Voice self-test (CI / development only): print what the ears report; quit once a command comes back.
       if (p.type !== 'level') console.log(`[voice-selftest] ${JSON.stringify(p)}`);
       if (p.type === 'command') setTimeout(() => app.exit(p.text ? 0 : 3), 200);
+      if (p.type === 'dismiss') setTimeout(() => app.exit(5), 200);
     }
   });
   handle('ears:command', (p: { type: string }) => sendTo('ears', 'ears:command', p));
@@ -727,6 +747,11 @@ app.whenReady().then(async () => {
   const p = presence(); // loads hidden, so it appears instantly when summoned
   p.webContents.once('did-finish-load', showOrb);
   earsWindow(); // the wake-word listener (only listens when "Hey Classmate" is on)
+  // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
+  // until every file is here and checked), then tell the ears to switch.
+  if (getState().settings.accurateVoice && whisperUpgradeAvailable() && !process.env.CLASSMATE_VOICE_SELFTEST) {
+    setTimeout(() => void downloadWhisper(() => {}).then(() => sendTo('ears', 'ears:command', { type: 'recheck' })).catch(() => {}), 45_000);
+  }
   if (process.env.CLASSMATE_VOICE_SELFTEST) {
     // Press the mic once the ears page has had time to load Whisper (the fake mic plays a recording into it).
     setTimeout(() => sendTo('ears', 'ears:command', { type: 'capture' }), Number(process.env.CLASSMATE_VOICE_SELFTEST) || 12_000);
@@ -813,5 +838,6 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   for (const a of agents.values()) a.stop();
   getHands().dispose();
+  stopNative();
   flush();
 });

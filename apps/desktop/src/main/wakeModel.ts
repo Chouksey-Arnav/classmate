@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
-import { WHISPER_FILES, WHISPER_ID, whisperDir } from './voiceModel.ts';
+import { isWhisperId, WHISPER_MODELS, whisperDir } from './voiceModel.ts';
 
 export const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
 // Pinned: the file comes from a third party's GitHub Pages, so a swapped file must fail, not load.
@@ -47,6 +47,9 @@ export function downloadModel(onProgress: (pct: number) => void): Promise<void> 
 
 /** classmate-model://vosk serves the model to the renderer's speech worker. Must be registered before app ready. */
 export function registerModelScheme() {
+  // Whisper on one WebAssembly thread took ~17 s for a 6 s sentence; with threads it needs SharedArrayBuffer, which
+  // Chromium only hands to cross-origin-isolated pages unless this feature is on. Only the ears page uses threads.
+  app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
   protocol.registerSchemesAsPrivileged([{ scheme: 'classmate-model', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 }
 /**
@@ -61,8 +64,10 @@ export function serveModel() {
     const path = decodeURIComponent(u.pathname).replace(/^\/+/, '');
     if (u.host === 'vosk') return net.fetch(pathToFileURL(modelFile()).toString());
     if (u.host === 'whisper') {
-      const rel = path.startsWith(`${WHISPER_ID}/`) ? path.slice(WHISPER_ID.length + 1) : '';
-      if (WHISPER_FILES.some((f) => f.path === rel)) return net.fetch(pathToFileURL(join(whisperDir(), rel)).toString());
+      const slash = path.indexOf('/');
+      const id = path.slice(0, slash);
+      const rel = path.slice(slash + 1);
+      if (slash > 0 && isWhisperId(id) && WHISPER_MODELS[id].files.some((f) => f.path === rel)) return net.fetch(pathToFileURL(join(whisperDir(id), rel)).toString());
     }
     if (u.host === 'ort' && /^ort-wasm-simd-threaded\.asyncify\.(?:mjs|wasm)$/.test(path)) {
       // Packaged, resources/** is unpacked next to the asar (package.json asarUnpack): read the real file there.

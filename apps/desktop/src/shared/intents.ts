@@ -7,6 +7,8 @@ import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
 export type DesktopIntent =
   | { kind: 'tasks' }
+  /** "add read chapter 5 to my tasks": add it and show the task list. Empty text = "what should I add?". */
+  | { kind: 'addTask'; text: string }
   | { kind: 'notes' }
   | { kind: 'note'; text: string }
   | { kind: 'sketch' }
@@ -40,6 +42,37 @@ const ACT =
 const SCREEN =
   /\b(?:look at|see|check|read|what(?:'s| is) on|help (?:me )?with) (?:my|this|the) (?:screen|page|tab|window|question|problem|worksheet on screen)\b|\bon my screen\b/i;
 
+// "Pull up the camera", "let me show you", "can you see my paper", "look at my worksheet", "camera".
+const CAMERA =
+  /^(?:(?:can you |could you |please )?(?:open|turn on|start|show|pull up|bring up|use|get)\s+(?:up\s+)?(?:the\s+|my\s+|your\s+)?(?:camera|webcam|cam)(?:\s+(?:please|now))?|camera|webcam|(?:let me|i(?:'ll| will| want to)|can i) show you(?:\s+(?:something|this|my (?:work|paper|homework|worksheet|notebook|problem)))?|(?:can|could) you (?:see|look at|check) (?:my|this) (?:paper|work|worksheet|notebook|homework|handwriting|problem)|(?:see|look at|check|scan|read) (?:my|this) (?:paper|worksheet|notebook|handwriting|homework sheet|work on paper)|i(?:'m| am) working (?:on|through) .+ on paper|help (?:me )?with (?:my|this) paper)$/;
+
+// Where tasks live, however they say it: "my tasks", "my daily to-dos", "the to do list", "today's checklist".
+const LIST = String.raw`(?:my\s+|the\s+)?(?:daily\s+|today'?s\s+|to-?day's\s+)?(?:tasks?|to[\s-]?dos?(?:\s+list)?|todo\s+list|task\s+list|check\s?list|list)`;
+// "add X to my tasks (for friday)", "put X on my to-do list", "throw X on the list"
+const ADD_TO = new RegExp(String.raw`^(?:add|put|stick|throw|write|jot|pop)\s+(.+?)\s+(?:to|on|onto|in|into)\s+${LIST}(?:\s+(.+))?$`, 'i');
+// "add to my tasks: X", "add to my daily to-dos read chapter 5", "add to my to do list"
+const ADD_TO_FIRST = new RegExp(String.raw`^(?:add|put)\s+(?:something\s+)?(?:to|on|onto|in|into)\s+${LIST}\s*[:,-]?\s*(.*)$`, 'i');
+// "new task: X", "add a task to study for bio", "todo: lab report thursday", "make a to-do for X"
+const NEW_TASK = /^(?:(?:add|create|make|new)\s+(?:a\s+)?(?:new\s+)?(?:task|to[\s-]?do)|new task|task|to[\s-]?do)(?:\s+(?:to|that|for|called))?\s*[:,-]?\s*(.*)$/i;
+
+// Speech models often hear a quick "add" as "I had" / "and" / "at": "I had finished the lab to my tasks". Only taken
+// when the sentence still ends in "to my tasks/to-dos", which nobody says for any other reason.
+const MISHEARD_ADD = new RegExp(String.raw`^(?:i\s+had|i'd|had|and|at|ad|added)\s+(.+?)\s+(?:to|on|onto)\s+${LIST}(?:\s+(.+))?$`, 'i');
+
+/** The task in "add X to my tasks" style requests; null if it isn't one. '' = they didn't say what yet. */
+export function taskToAdd(text: string): string | null {
+  const t = text.trim().replace(/[.!?]+$/, '');
+  const a = t.match(ADD_TO);
+  if (a) return [a[1], a[2]].filter(Boolean).join(' ').replace(/^(?:a\s+task\s+(?:to\s+)?|to\s+)/i, '').trim();
+  const b = t.match(ADD_TO_FIRST);
+  if (b) return b[1].trim();
+  const d = t.match(MISHEARD_ADD);
+  if (d && /\b(?:tasks?|to[\s-]?dos?|list)\b/i.test(t)) return [d[1].replace(/^finished\b/i, 'finish'), d[2]].filter(Boolean).join(' ').trim();
+  const c = t.match(NEW_TASK);
+  if (c && (c[1].trim() || /^(?:add|create|make|new)\b/i.test(t))) return c[1].trim();
+  return null;
+}
+
 export function parseDesktopIntent(raw: string): DesktopIntent {
   const text = normalize(raw);
   const lower = text.toLowerCase().replace(/[.!?]+$/, '').trim();
@@ -62,11 +95,11 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (/^(?:click|take|snap|capture|shoot|grab)\s+(?:the\s+|a\s+)?(?:picture|pic|photo|shot|it|that|this)$|^(?:snap|capture|cheese|now)$/.test(lower)) {
     return { kind: 'capture' };
   }
-  if (/^(?:open|turn on|start|show)\s+(?:the\s+|my\s+)?(?:camera|webcam)$|^(?:i(?:'m| am) working (?:on|through) .+ on paper|help (?:me )?with (?:my|this) paper)/.test(lower)) {
-    return { kind: 'camera' };
-  }
+  if (CAMERA.test(lower)) return { kind: 'camera' };
 
-  if (/^(?:open|show|pull up|see)?\s*(?:me\s+)?(?:my\s+|the\s+)?(?:tasks?|to-?dos?|todo list|task list|checklist)$/.test(lower)) return { kind: 'tasks' };
+  if (/^(?:open|show|pull up|see|bring up)?\s*(?:me\s+)?(?:my\s+|the\s+)?(?:daily\s+|today'?s\s+)?(?:tasks?|to[\s-]?dos?(?: list)?|todo list|task list|checklist)$/.test(lower)) return { kind: 'tasks' };
+  const task = taskToAdd(text);
+  if (task !== null) return { kind: 'addTask', text: task };
   if (/^(?:open|show|pull up|see)?\s*(?:me\s+)?(?:my\s+|the\s+)?notes?$/.test(lower)) return { kind: 'notes' };
   // "note: quiz moved to friday", "make a note that the lab is due monday", "jot down chapter 5 pages 80-95"
   const note = text.match(/^(?:(?:make|take|add|write)\s+(?:a\s+)?note(?:\s+(?:that|saying|of|about))?|note(?:\s+that|\s*:)|jot(?:\s+(?:this|that|it))?\s+down(?:\s*:)?|jot down)\s*[:,-]?\s*(.+)$/i);

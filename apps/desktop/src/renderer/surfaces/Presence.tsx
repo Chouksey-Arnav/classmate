@@ -24,6 +24,8 @@ import { configureVoice, hush, isSpeaking, onSpeaking, onVoiceNotice, say } from
 import { useChat } from '../lib/useChat.ts';
 import type { WakeState } from '../lib/wake.ts';
 import { Answer } from '../components/Answer.tsx';
+import { VoiceFlow } from '../components/VoiceFlow.tsx';
+import { CLOSE_CAMERA_WORDS, isSnapWord, SNAP_WORDS } from '../../shared/keywords.ts';
 
 type Card =
   | { type: 'reminder'; taskId: string; title: string }
@@ -67,11 +69,14 @@ export function Presence() {
   const [card, setCard] = useState<Card | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [cam, setCam] = useState<Cam | null>(null);
+  // Get Claude ready while they're still talking / framing the page (main/ai.ts warmClaude; throttled there).
+  const camOn = !!cam;
+  useEffect(() => void (camOn && invoke('chat:warm', 'learn').catch(() => {})), [camOn]);
   const [wake, setWake] = useState<WakeState>('off');
   const [wakeNote, setWakeNote] = useState<string | undefined>();
-  const [partial, setPartial] = useState('');
+  /** Speech ended and Whisper is turning it into text (the waves settle). */
+  const [transcribing, setTranscribing] = useState(false);
   const [level, setLevel] = useState(0);
-  const [bins, setBins] = useState<number[] | undefined>();
   const [speaking, setSpeaking] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
@@ -80,6 +85,9 @@ export function Presence() {
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
+  /** Classmate just asked "What should I add?": the next thing said or typed is the task. */
+  const awaitingTask = useRef(false);
+  const [listenForTask, setListenForTask] = useState(0);
   const lastLook = useRef<Look | null>(null);
   const lastUserText = useRef('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -167,6 +175,10 @@ export function Presence() {
 
   // ----- wake word (heard by the hidden ears page; see src/renderer/ears.ts) -----
   const handleRef = useRef<(text: string, voice: boolean) => void>(() => {});
+  const dismissRef = useRef<() => void>(() => {});
+  const keywordRef = useRef<(kw: string) => void>(() => {});
+  /** No on-device keyword model: while the camera is open, listen with the normal mic turn instead. */
+  const keywordFallbackRef = useRef(false);
   useEffect(
     () =>
       on('ears', (e: { type: string; state?: WakeState; detail?: string; text?: string; v?: number }) => {
@@ -174,7 +186,11 @@ export function Presence() {
           case 'state':
             setWake(e.state!);
             setWakeNote(e.detail);
-            if (e.state !== 'capturing') (setPartial(''), setLevel(0), setBins(undefined));
+            if (e.state !== 'capturing') setLevel(0);
+            if (e.state === 'capturing') {
+              setTranscribing(false);
+              void invoke('chat:warm', 'ask').catch(() => {});
+            }
             break;
           case 'wake':
             hush();
@@ -182,21 +198,29 @@ export function Presence() {
             setOpen(true);
             void invoke('presence:focus', { focus: false });
             break;
-          case 'partial':
-            setPartial(e.text ?? '');
-            break;
           case 'level':
             setLevel(e.v ?? 0);
-            if (Array.isArray((e as { bins?: number[] }).bins)) setBins((e as { bins?: number[] }).bins);
             break;
           case 'transcribing':
-            setPartial((p) => p || 'Got it…');
+            setTranscribing(true);
             break;
           case 'command':
+            setTranscribing(false);
             if (e.text) {
               cue('listen-commit');
               handleRef.current(e.text, true);
             }
+            break;
+          case 'dismiss':
+            // Woke on something that wasn't "Hey Classmate" (Whisper didn't hear it): fold away without a word.
+            setTranscribing(false);
+            dismissRef.current();
+            break;
+          case 'keyword':
+            keywordRef.current(String((e as { kw?: string }).kw ?? ''));
+            break;
+          case 'keywords-unavailable':
+            keywordFallbackRef.current = true;
             break;
           case 'unavailable':
             flash('Voice isn’t set up yet. Opening Settings → Voice: one download and you can talk to Classmate.');
@@ -307,6 +331,16 @@ export function Presence() {
     return () => window.clearTimeout(t);
   }, [awaitingAnswer, card, speaking, wake]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const heardTaskAsk = useRef(0);
+  useEffect(() => {
+    if (!listenForTask || heardTaskAsk.current === listenForTask || speaking || (wake !== 'armed' && wake !== 'ready')) return;
+    const t = window.setTimeout(() => {
+      heardTaskAsk.current = listenForTask;
+      ears('capture');
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [listenForTask, speaking, wake]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const answerCard = useCallback(
     async (yes: boolean): Promise<boolean> => {
       if (!card) return false;
@@ -342,6 +376,15 @@ export function Presence() {
       setInput('');
       setTyping(false);
       setOpen(true);
+      // "Add to my to-do list" … "What should I add?" … this is the answer.
+      if (awaitingTask.current) {
+        awaitingTask.current = false;
+        const k = parseDesktopIntent(text).kind;
+        if (k !== 'stop' && k !== 'no') {
+          const r = await invoke<{ say: string }>('tasks:addAndShow', text.replace(/[.!?]+$/, ''));
+          return reply(text, r.say);
+        }
+      }
       const intent = parseDesktopIntent(text);
       if ((intent.kind === 'yes' || intent.kind === 'no') && (await answerCard(intent.kind === 'yes'))) return;
       switch (intent.kind) {
@@ -363,8 +406,19 @@ export function Presence() {
           return reply(text, 'Nothing’s waiting on you right now.');
         }
         case 'tasks':
-          await invoke('window:open', 'tasks');
+          await invoke('tasks:show');
           return reply(text, 'Here are your tasks.');
+        case 'addTask': {
+          if (!intent.text) {
+            awaitingTask.current = true;
+            await invoke('tasks:show');
+            reply(text, 'What should I add?');
+            if (voice) setListenForTask((n) => n + 1); // listen once it's done talking; no "Hey Classmate" needed
+            return;
+          }
+          const r = await invoke<{ say: string }>('tasks:addAndShow', intent.text);
+          return reply(text, r.say);
+        }
         case 'notes':
           await invoke('window:open', 'notes');
           return reply(text, 'Opening your notes.');
@@ -382,7 +436,8 @@ export function Presence() {
           return lookAtPaper(/paper|work|math|problem|sheet|notebook/i.test(text) ? text : null);
         case 'capture':
           if (cam) return void document.dispatchEvent(new Event('cm-snap'));
-          return snapScreen('Here’s my screen. Help me with what I’m working on.');
+          // "Take a picture" with no camera up: open it; it snaps as soon as the page holds still.
+          return lookAtPaper(null);
         case 'screen':
           lastUserText.current = text;
           return snapScreen(intent.question);
@@ -504,28 +559,67 @@ export function Presence() {
     setCam(null);
   };
   const startTyping = () => {
+    void invoke('chat:warm', 'ask').catch(() => {});
     setOpen(true);
     setTyping(true);
     void invoke('presence:focus', { focus: true });
     window.setTimeout(() => inputRef.current?.focus(), 40);
   };
 
+  // ----- false wake: nothing was asked, so nothing is said; fold back unless something else is on screen -----
+  dismissRef.current = () => {
+    if (chat.busy || speaking || card || cam || typing) return;
+    setOpen(false);
+    if (!settingsRef.current?.showOrb) void invoke('window:hide');
+  };
+
+  // ----- camera: "snap" / "take a picture" takes the photo, no "Hey Classmate" needed -----
+  keywordRef.current = (kw: string) => {
+    if (!cam) return;
+    if (isSnapWord(kw)) document.dispatchEvent(new Event('cm-snap'));
+    else if (CLOSE_CAMERA_WORDS.includes(kw)) closeCamera();
+  };
+  const camOpen = !!cam;
+  useEffect(() => {
+    if (!camOpen) return;
+    keywordFallbackRef.current = false;
+    void invoke('ears:command', { type: 'keywords', words: [...SNAP_WORDS, ...CLOSE_CAMERA_WORDS] });
+    return () => void invoke('ears:command', { type: 'keywords', words: null });
+  }, [camOpen]);
+  // No keyword model on this computer: keep a normal listening turn open while the camera is up, so "snap" (heard
+  // by Whisper, parsed as the capture intent) still works hands-free.
+  useEffect(() => {
+    if (!camOpen || wake === 'capturing' || speaking || (wake !== 'armed' && wake !== 'ready')) return;
+    const t = window.setTimeout(() => keywordFallbackRef.current && ears('capture'), 600);
+    return () => window.clearTimeout(t);
+  }, [camOpen, wake, speaking]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const lastAnswer = [...chat.msgs].reverse().find((m) => m.role === 'assistant');
   const answerHasMore = !!lastAnswer && !lastAnswer.streaming && !lastAnswer.error && (() => {
     const r = extractRich(lastAnswer.text);
     return r.visuals.length > 0 || r.choices.length > 0 || !!r.timerMinutes || plainText(r.visible).length > 150;
   })();
+  // Waiting for the first words: say what's happening, and if it's slow, say so (a blank wait reads as "broken").
+  const waitingId = lastAnswer?.streaming && !lastAnswer.text ? lastAnswer.id : null;
+  const waitingOnImage = !!waitingId && !!chat.msgs[chat.msgs.length - 2]?.image;
+  const [slowId, setSlowId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!waitingId) return;
+    const t = window.setTimeout(() => setSlowId(waitingId), 6000);
+    return () => window.clearTimeout(t);
+  }, [waitingId]);
+  const waitLine = waitingId === slowId ? 'Still on it, almost there…' : waitingOnImage ? 'Looking at your page…' : 'Thinking…';
   const caption = useMemo(() => {
     if (hint) return { text: hint, tone: 'hint' as const };
-    if (capturing) return { text: partial || 'Listening…', tone: partial ? ('live' as const) : ('quiet' as const) };
+    if (capturing) return { text: '', tone: 'quiet' as const }; // the voice waves say it; never the half-heard words
     if (cam) return { text: cam.reason || (cam.auto ? 'Hold your page up. I’ll snap when it’s steady.' : 'Camera is on.'), tone: 'quiet' as const };
     if (activeRun && hands) return { text: `${activeRun.mode === 'auto' ? 'Auto' : 'Working'} · ${lastStep(activeRun)}`, tone: 'quiet' as const };
     if (toast) return { text: toast, tone: 'quiet' as const };
-    if (lastAnswer?.streaming && !lastAnswer.text) return { text: 'Thinking…', tone: 'quiet' as const };
+    if (waitingId) return { text: waitLine, tone: 'quiet' as const };
     if (lastAnswer) return { text: lastAnswer.error ? lastAnswer.text : plainText(extractRich(lastAnswer.text).visible).replace(/\s+/g, ' '), tone: lastAnswer.error ? ('error' as const) : ('live' as const) };
     if (wake === 'error' && wakeNote) return { text: wakeNote, tone: 'error' as const };
     return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : wake === 'ready' ? 'Click the mic to talk, or here to type' : 'Click here to type a question', tone: 'quiet' as const };
-  }, [activeRun, cam, capturing, hands, hint, lastAnswer, partial, toast, wake, wakeNote]);
+  }, [activeRun, cam, capturing, hands, hint, lastAnswer, toast, waitingId, waitLine, wake, wakeNote]);
 
   if (!settings) return null;
   const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || !!activeRun;
@@ -576,15 +670,13 @@ export function Presence() {
           style={{ width: PILL_W }}
           className="glass flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-white"
         >
-          {capturing ? (
-            <div className="grid h-9 w-[92px] shrink-0 place-items-center" title="Listening">
-              <WakeLogoRibbon phase="listening" audioLevel={Math.max(0.2, level)} spectrumBins={bins} surfaceTone="obsidian" className="h-9 w-[92px]" />
-            </div>
-          ) : (
-          <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
-          )}
+          <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={capturing ? 0 : level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
           <div className="min-w-0 flex-1">
-            {typing && !capturing ? (
+            {capturing ? (
+              <div className="no-drag px-1" title={transcribing ? 'Got it' : 'Listening'} aria-live="polite" aria-label={transcribing ? 'Got it' : 'Listening'}>
+                <VoiceFlow level={level} settling={transcribing} height={36} />
+              </div>
+            ) : typing ? (
               <form
                 className="no-drag"
                 onSubmit={(e) => {

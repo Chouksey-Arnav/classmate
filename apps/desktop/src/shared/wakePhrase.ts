@@ -32,3 +32,62 @@ export function clean(text: string) {
 export const WAKE_GRAMMAR = JSON.stringify(['hey classmate', 'hey', 'classmate', '[unk]']);
 /** What the grammar recognizer must report to wake. */
 export const isGrammarWake = (text: string) => /\bhey classmate\b/.test(text);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Two keys before Classmate wakes (why: "it comes up randomly when I didn't say it").
+// The fast grammar recognizer only knows four words, so ANY speech gets bent into the closest one, and its partial
+// guesses change every ~100 ms. Waking on one partial guess woke it on "hey, can I borrow your class notes" or a
+// YouTube video. Now:
+//   Key 1 (instant, Vosk): the grammar guess must hold for 2 partials in a row (or be a confident final result),
+//          the open-vocabulary recognizer must have heard something name-like at the same time, and the audio must
+//          be actual nearby speech (loud enough above the room's noise).
+//   Key 2 (Whisper, after they stop talking): the recording, which starts ~2 s before the wake, must contain
+//          "Hey Classmate". If it doesn't, the turn is dropped silently: nothing is sent to the AI, nothing is said.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Something the open-vocabulary model might write for "classmate": "classmate", "class mate", "glass made"... */
+const NAME_LIKE = /\b(?:class|glass|clas|klass)\s?(?:mates?|made|mate's|mitt?)?\b|\bclassmates?\b/i;
+
+export type WakeEvidence = {
+  /** The grammar recognizer's text (partial or final). */
+  grammar: string;
+  /** A final result (Vosk decided the phrase ended) rather than a live partial. */
+  final: boolean;
+  /** How many partials in a row have said "hey classmate" (this one included). */
+  stable: number;
+  /** Lowest word confidence in a final result, when Vosk gave one. */
+  minConf: number | null;
+  /** What the open-vocabulary recognizer heard in the last ~2.5 s. */
+  freeHeard: string;
+  /** The last ~1.5 s held real nearby speech (loud enough above the room's noise). */
+  loud: boolean;
+};
+
+/** Key 1: is this the wake phrase, said to this computer? */
+export function acceptWake(e: WakeEvidence): boolean {
+  if (!e.loud || !isGrammarWake(e.grammar)) return false;
+  const named = NAME_LIKE.test(e.freeHeard);
+  if (e.final) {
+    if (e.minConf !== null && e.minConf >= 0.9) return true; // Vosk is sure of every word
+    return named && (e.minConf === null || e.minConf >= 0.5);
+  }
+  return e.stable >= 2 && named;
+}
+
+/** Loud enough to be someone talking to this computer, not a TV across the room or a fan. */
+export const loudEnough = (peakRms: number, noise: number) => peakRms >= Math.max(0.015, noise * 4);
+
+const CONFIRM = /\b(?:hey|hay|hi|hei|heyy|okay|ok|yo|a)[\s,.!?-]+(?:class|glass|clas)\s?(?:mates?|made|mate's)\b/i;
+const LEADING_NAME = /^[\s,.!?-]*(?:class|glass)\s?(?:mates?|made)\b/i;
+
+/** Key 2: did Whisper hear "Hey Classmate" in the recording (which starts ~2 s before the wake)? A cut-off "hey"
+ *  still counts when the recording starts with the name itself. */
+export const confirmsWake = (text: string) => CONFIRM.test(text) || LEADING_NAME.test(text);
+
+/** The command, from Whisper's text of a wake turn: everything after the last "Hey Classmate" (or a leading name). */
+export function commandFromWakeTurn(text: string): string {
+  if (hasWakeWord(text)) return afterWakeWord(text);
+  const m = text.match(CONFIRM);
+  if (m) return clean(text.slice(m.index! + m[0].length).replace(/^[\s,.!?-]+/, ''));
+  return clean(text.replace(LEADING_NAME, '').replace(/^[\s,.!?-]+/, ''));
+}

@@ -12,6 +12,8 @@ export type Settings = {
   model: string;
   /** Model for quick questions. */
   quickModel: string;
+  /** Claude's fast mode for quick and Learn answers (about 2x the price per token, replies stream ~2x faster). */
+  fastReplies: boolean;
   wakeWord: boolean;
   speakReplies: boolean;
   sounds: boolean;

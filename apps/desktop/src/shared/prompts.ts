@@ -151,8 +151,10 @@ export function quizRequest(d: { topic: string; level: string; count: number; fo
   return m && room > 200 ? `${base}\n\n${head}\n${m.slice(-room)}` : base;
 }
 
-export function desktopSystemPrompt(mode: DesktopMode, ctx: DesktopContext): string {
-  const parts = [VOICE, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)];
+/** The system prompt in two parts: `stable` is the same for every request in a mode (cached by the API, so the
+ *  model starts answering sooner), `dynamic` is about this student right now (time, tasks, memories). */
+export function desktopSystemBlocks(mode: DesktopMode, ctx: DesktopContext): { stable: string; dynamic: string } {
+  const stable = [VOICE, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)].join('\n\n');
   const about: string[] = [];
   if (ctx.name) about.push(`Their name is ${ctx.name}. Use it rarely.`);
   if (ctx.os) about.push(`They're on ${ctx.os}.`);
@@ -166,6 +168,10 @@ export function desktopSystemPrompt(mode: DesktopMode, ctx: DesktopContext): str
   if (ctx.logins && (mode === 'auto' || mode === 'act')) about.push(`Saved logins you can ask the app to fill:\n${ctx.logins}`);
   if (ctx.writingStyle) about.push(`How they like help with their writing to sound: ${ctx.writingStyle.slice(0, 300)}`);
   if (ctx.wantsAnswer && (mode === 'learn' || mode === 'ask')) about.push(`They sound frustrated or short on time right now: give the answer straight away, with a short why, kindly.`);
-  if (about.length) parts.push(`ABOUT THIS STUDENT:\n${about.join('\n')}`);
-  return parts.join('\n\n');
+  return { stable, dynamic: about.length ? `ABOUT THIS STUDENT:\n${about.join('\n')}` : '' };
+}
+
+export function desktopSystemPrompt(mode: DesktopMode, ctx: DesktopContext): string {
+  const { stable, dynamic } = desktopSystemBlocks(mode, ctx);
+  return dynamic ? `${stable}\n\n${dynamic}` : stable;
 }

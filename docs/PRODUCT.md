@@ -212,3 +212,52 @@ button works with the wake word off. Proven end-to-end in CI-style tests on a pa
   why the pill kept vanishing over Safari and other apps.
 - The Dock icon is a pre-rounded square on Apple's grid (`resources/icon-mac.png`): macOS shows the PNG as given, so the
   old full-bleed square looked like a tile.
+
+## Desktop decisions, Dec 13, 2026 (third pass): hearing, speed, camera, tasks, look
+
+### Wake word: two keys, never one
+Students said Classmate woke up when nobody said "Hey Classmate". Cause: the 4-word Vosk grammar recognizer fired on a
+single unstable partial result. A wake now needs both keys: (1) Vosk's grammar hears "hey classmate" with high word
+confidence, or medium confidence backed by the open-vocabulary recognizer hearing something name-like, or two stable
+partials plus that; and the audio is loud relative to the room (a TV across the room doesn't count); (2) Whisper hears
+"Hey Classmate" in the recording, which starts 2 s before the wake. If key 2 fails the pill folds away silently.
+Rules and tests: `apps/desktop/src/shared/wakePhrase.ts`, `src/shared/__tests__/voice.test.ts`.
+
+### Hearing: Whisper small.en on the native ONNX runtime
+Measured on a noisy, fast, echoey set of student questions (piper TTS + babble/noise, method in `docs/VOICE.md`):
+base.en 11.7% word errors, distil-small.en 12.6%, small.en 6.5%. We ship small.en (int8, ~249 MB, pinned SHA-256).
+In WebAssembly it took 18 s for a 6 s sentence (10.5 s with threads), so it runs on onnxruntime-node in an Electron
+utility process: ~3 s on a 4-core cloud box, faster on Apple Silicon. Intel Macs have no onnxruntime-node binary
+(1.30 dropped darwin-x64) and use the threaded WebAssembly path. Installs that already had base.en keep it working and
+fetch small.en in the background; Settings → Voice offers "Get it now".
+
+### While you talk, no transcript
+The pill shows a flowing voice wave that follows your voice (`VoiceFlow.tsx`), never the half-heard words.
+
+### Camera: "snap"
+"Pull up the camera", "let me show you my worksheet", "can you see my paper" open it. While it's open, a tiny keyword
+recognizer (Vosk grammar, on the computer) listens for "snap", "take a picture", "take it", "cheese"... and takes the
+shot at once; "close the camera" / "never mind" closes it. It still auto-snaps when the page holds still.
+
+### Learn mode speed
+Students leave after ~5 s. Changes: the system prompt is split so the large stable part is cached by the API; Claude's
+fast mode (Opus 5.5, ~2x price per token, replies stream ~2x faster) is on by default for quick and Learn answers
+with a Settings switch, and falls back to standard speed before any text shows if fast mode is busy or not on the
+account; Claude is warmed (connection + cache, a 0-token request, at most every 4 min) when the student starts talking
+or opens the camera; the pill says "Looking at your page…" and after 6 s "Still on it, almost there…". The model stays
+Opus 5.5: switching to a smaller model is the founder's call. Not measured against the live API in this pass (no key
+in the build environment).
+
+### Tasks by voice, in a left sidebar
+"Add X to my tasks", "add to my daily to-dos, X", "put X on my to-do list", "todo: X" add it and slide Tasks in as a
+full-height left sidebar (Classmate icon at the top, the new task highlighted) without stealing focus. "Add to my
+tasks" alone asks "What should I add?" and takes the next sentence. Whisper often hears "add" as "I had": "I had X to
+my tasks" also counts, only when it ends in tasks/to-dos.
+
+### Open any installed app
+"Open X" now checks every installed app (macOS app folders, Windows Start Menu), with a forgiving name match ("vs code",
+"photoshop", "teams", "garage band"), before falling back to the website.
+
+### The look
+Wispr Flow / Granola as the reference: one calm column, plain rows split by hairlines instead of cards, the system
+serif for page titles, sentence-case labels, the ember accent kept for the brand and for what needs attention.

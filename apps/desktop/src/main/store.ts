@@ -19,6 +19,7 @@ const DEFAULTS: State = {
     provider: 'claude',
     model: 'claude-opus-5-5',
     quickModel: 'claude-opus-5-5',
+    fastReplies: true,
     wakeWord: false,
     speakReplies: true,
     sounds: true,

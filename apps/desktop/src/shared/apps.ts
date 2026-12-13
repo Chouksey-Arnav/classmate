@@ -63,3 +63,35 @@ export function planOpen(target: string, installed: (app: DesktopApp) => boolean
   if (url) return { how: 'web', url, say: `Opening ${new URL(url).hostname}.` };
   return { how: 'unknown', say: `I don't know "${target}" yet. Say "save this as ${target}" on the page you mean, and next time it's one word.` };
 }
+
+// ---------- any installed app ("open GarageBand", "open vs code", "launch minecraft") ----------
+export type InstalledApp = { name: string; path: string };
+
+const STOP = /\b(?:the|my|app|application|program|please)\b/g;
+const squash = (s: string) => s.toLowerCase().replace(/\.(?:app|lnk)$/i, '').replace(/[’']/g, '').replace(STOP, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+// Words that are usually just the publisher: "Microsoft Teams" is "teams", "Adobe Photoshop 2026" is "photoshop".
+const VENDOR = /^(?:microsoft|adobe|google|apple|autodesk|jetbrains|mozilla)\s+/;
+// Words people say for apps whose real name is different.
+const SPOKEN: Record<string, string> = { 'vs code': 'visual studio code', vscode: 'visual studio code', 'code': 'visual studio code', 'app store': 'app store', settings: 'system settings', 'system preferences': 'system settings', 'file explorer': 'file explorer', finder: 'finder', terminal: 'terminal', 'command prompt': 'command prompt', photoshop: 'photoshop', 'garage band': 'garageband', 'face time': 'facetime', 'i movie': 'imovie', 'key note': 'keynote' };
+
+/** Best installed app for what they said, or null. Exact name > name minus publisher/version > starts with > all
+ *  words present. Short or vague targets (< 3 letters) never fuzzy-match, so "open a" doesn't launch something odd. */
+export function matchInstalledApp(target: string, apps: InstalledApp[]): InstalledApp | null {
+  let t = squash(target);
+  if (!t) return null;
+  t = SPOKEN[t] ?? t;
+  const tight = t.replace(/\s+/g, '');
+  let best: { app: InstalledApp; score: number } | null = null;
+  for (const app of apps) {
+    const n = squash(app.name);
+    const bare = n.replace(VENDOR, '').replace(/\s+(?:\d{2,4}|cc|x64|x86)$/g, '');
+    let score = 0;
+    if (n === t || n.replace(/\s+/g, '') === tight) score = 100;
+    else if (bare === t || bare.replace(/\s+/g, '') === tight) score = 90;
+    else if (t.length >= 3 && (n.startsWith(`${t} `) || bare.startsWith(`${t} `))) score = 70;
+    else if (t.length >= 4 && t.split(' ').every((w) => n.split(' ').includes(w))) score = 50;
+    // Shorter names win ties: "Zoom" over "Zoom Outlook Plugin".
+    if (score && (!best || score > best.score || (score === best.score && app.name.length < best.app.name.length))) best = { app, score };
+  }
+  return best?.app ?? null;
+}

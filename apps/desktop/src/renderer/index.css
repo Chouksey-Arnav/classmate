@@ -8,13 +8,15 @@
   --color-ink: #1d2125;
   --color-ink-muted: #5b6168;
   --color-ink-faint: #9aa0a6;
-  --color-line: #e8e8e3;
+  --color-line: #ebeae5;
   --color-ember: #d85934;
   --color-ember-soft: #fbe9e3;
   --color-success: #2f7d5b;
   --color-danger: #b3261e;
   --color-obsidian: #111315;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Page titles: the system serif (New York on macOS), so nothing is downloaded. Body stays Inter. */
+  --font-display: ui-serif, 'New York', 'Iowan Old Style', 'Charter', Georgia, serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
 }
 

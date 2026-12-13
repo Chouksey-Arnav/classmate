@@ -19,7 +19,10 @@ export default defineConfig({
       __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_ID ?? ''),
       __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_SECRET ?? ''),
     },
-    build: { rollupOptions: { input: resolve(__dirname, 'src/main/index.ts') } },
+    // asrWorker: Whisper on the native ONNX runtime, run as a utility process (src/main/asr). transformers.js is
+    // bundled into it; onnxruntime-node (a real dependency, native) stays external; sharp is stubbed out.
+    resolve: { alias: { sharp: resolve(__dirname, 'src/main/asr/sharpStub.ts') } },
+    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), asrWorker: resolve(__dirname, 'src/main/asr/worker.ts') } } },
   },
   preload: {
     tsconfig,

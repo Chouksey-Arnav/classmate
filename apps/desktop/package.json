@@ -35,6 +35,8 @@
     "@anthropic-ai/sdk": "^1.20.0",
     "lucide-react": "^1.91.0",
     "motion": "^15.0.2",
+    "onnxruntime-common": "1.30.0",
+    "onnxruntime-node": "1.30.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vosk-browser": "^0.0.8"
@@ -52,7 +54,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "resources/**"
+      "resources/**",
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "mac": {
       "target": [
@@ -77,7 +80,10 @@
         "NSAppleEventsUsageDescription": "Classmate opens apps and types for you only when you ask it to.",
         "LSUIElement": false
       },
-      "artifactName": "Classmate-mac-${arch}.${ext}"
+      "artifactName": "Classmate-mac-${arch}.${ext}",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
+      ]
     },
     "win": {
       "target": [
@@ -89,7 +95,10 @@
           ]
         }
       ],
-      "icon": "resources/icon.png"
+      "icon": "resources/icon.png",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -100,7 +109,11 @@
       "target": [
         "AppImage"
       ],
-      "category": "Education"
+      "category": "Education",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/linux/*/libonnxruntime_providers_{cuda,tensorrt}*"
+      ]
     },
     "publish": null,
     "dmg": {

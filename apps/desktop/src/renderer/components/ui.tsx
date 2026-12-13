@@ -41,7 +41,7 @@ export const Kbd = ({ children, dark }: { children: React.ReactNode; dark?: bool
 export const PageHeader = ({ title, sub, actions }: { title: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode }) => (
   <div className="mb-7 flex items-end gap-4">
     <div className="min-w-0 flex-1">
-      <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-ink">{title}</h1>
+      <h1 className="font-display text-[30px] font-normal leading-tight tracking-[-0.015em] text-ink">{title}</h1>
       {sub && <p className="mt-1 max-w-[600px] text-[13.5px] leading-relaxed text-ink-muted">{sub}</p>}
     </div>
     {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -49,7 +49,7 @@ export const PageHeader = ({ title, sub, actions }: { title: React.ReactNode; su
 );
 
 export const Panel = ({ children, className = '', title, action, sub }: { children: React.ReactNode; className?: string; title?: React.ReactNode; action?: React.ReactNode; sub?: React.ReactNode }) => (
-  <section className={`rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(16,18,20,0.04)] ${className}`}>
+  <section className={`rounded-[14px] border border-line bg-surface ${className}`}>
     {title && (
       <header className="flex items-center gap-3 border-b border-line/70 px-5 py-3.5">
         <div className="min-w-0 flex-1">
@@ -60,6 +60,17 @@ export const Panel = ({ children, className = '', title, action, sub }: { childr
       </header>
     )}
     <div className={title ? 'px-5 py-4' : 'p-5'}>{children}</div>
+  </section>
+);
+
+/** A quiet list section (Home): a sentence-case heading with an optional link, then rows split by hairlines. No box. */
+export const Section = ({ title, action, children, className = '' }: { title: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) => (
+  <section className={className}>
+    <header className="mb-1 flex items-baseline gap-3 border-b border-line pb-2">
+      <h2 className="flex-1 text-[13px] font-semibold text-ink">{title}</h2>
+      {action}
+    </header>
+    <div className="divide-y divide-line/70">{children}</div>
   </section>
 );
 
@@ -88,7 +99,7 @@ export function Toggle({ on: value, set, label }: { on: boolean; set: (v: boolea
 }
 
 export const Empty = ({ icon, title, children }: { icon?: React.ReactNode; title?: string; children?: React.ReactNode }) => (
-  <div className="flex flex-col items-center rounded-2xl border border-dashed border-line px-6 py-12 text-center">
+  <div className="flex flex-col items-center rounded-2xl bg-ink/[0.025] px-6 py-12 text-center">
     {icon && <div className="mb-3 grid h-10 w-10 place-items-center rounded-xl bg-ink/[0.04] text-ink-faint">{icon}</div>}
     {title && <div className="text-[14px] font-medium text-ink">{title}</div>}
     {children && <div className="mt-1 max-w-[380px] text-[13px] text-ink-faint">{children}</div>}
