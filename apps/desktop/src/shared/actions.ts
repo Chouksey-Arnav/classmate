@@ -1,0 +1,61 @@
+// Things the model can ask the app to do in a reply, as tags the app strips before showing or speaking it.
+// The model never acts directly: each tag becomes an app action that the student can see, and anything that runs
+// on its own (Auto mode) still asks first.
+//   <look>camera</look> or <look>screen</look>   it needs to see their paper / their screen to help
+//   <auto>task</auto>                             this is a multi-step job on the computer: offer Auto mode
+//   <savelink>Name|https://…</savelink>           keep a link they'll want again
+//   <open>https://… or app name</open>            open a page or app now
+//   <event>{"title":"…","start":"2026-12-14T16:00","minutes":60}</event>   put something on their Google Calendar
+// PURE MODULE (unit-tested).
+
+export type Look = 'camera' | 'screen';
+export type CalendarDraft = { title: string; start: string; minutes: number };
+export type Actions = { look: Look | null; auto: string | null; links: { name: string; url: string }[]; open: string[]; events: CalendarDraft[] };
+
+const TAGS = ['look', 'auto', 'savelink', 'open', 'event'] as const;
+const block = (t: string) => new RegExp(`<${t}>([\\s\\S]*?)</${t}>`, 'gi');
+
+export function actionsOf(text: string): Actions {
+  const a: Actions = { look: null, auto: null, links: [], open: [], events: [] };
+  for (const m of text.matchAll(block('look'))) {
+    const v = m[1].trim().toLowerCase();
+    if (v === 'camera' || v === 'screen') a.look = v;
+  }
+  for (const m of text.matchAll(block('auto'))) {
+    const v = m[1].trim();
+    if (v) a.auto = v.slice(0, 400);
+  }
+  for (const m of text.matchAll(block('savelink'))) {
+    const [name, url] = m[1].split('|').map((s) => s.trim());
+    if (name && url && /^https?:\/\/\S+$/i.test(url) && a.links.length < 3) a.links.push({ name: name.slice(0, 60), url });
+  }
+  for (const m of text.matchAll(block('open'))) {
+    const v = m[1].trim();
+    if (v && a.open.length < 2) a.open.push(v.slice(0, 300));
+  }
+  for (const m of text.matchAll(block('event'))) {
+    try {
+      const e = JSON.parse(m[1].trim()) as Partial<CalendarDraft>;
+      const minutes = Number(e.minutes ?? 60);
+      if (typeof e.title === 'string' && e.title.trim() && typeof e.start === 'string' && !Number.isNaN(Date.parse(e.start)) && a.events.length < 3) {
+        a.events.push({ title: e.title.trim().slice(0, 120), start: e.start, minutes: Number.isFinite(minutes) && minutes > 0 && minutes <= 24 * 60 ? Math.round(minutes) : 60 });
+      }
+    } catch {
+      /* a malformed event is dropped, never guessed at */
+    }
+  }
+  return a;
+}
+
+/** The reply without action tags. While streaming, also hides a tag that has opened but not closed yet. */
+export function stripActions(text: string, streaming = false): string {
+  let out = text;
+  for (const t of TAGS) out = out.replace(block(t), '');
+  if (streaming) {
+    const open = out.search(new RegExp(`<(?:${TAGS.join('|')})>`, 'i'));
+    if (open !== -1) out = out.slice(0, open);
+    const tail = out.match(/<([a-z]{0,8})$/i);
+    if (tail && TAGS.some((t) => t.startsWith(tail[1].toLowerCase()))) out = out.slice(0, tail.index);
+  }
+  return out;
+}

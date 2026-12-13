@@ -17,7 +17,7 @@ import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
 import type { Run, RunStep } from '../shared/types.ts';
 import { claude, explainClaude } from './ai.ts';
 import { getHands, type Point } from './hands/index.ts';
-import { openTarget } from './launcher.ts';
+import { openTarget, openUrl } from './launcher.ts';
 import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
 import { allVaultPasswords, getSecret } from './secrets.ts';
 import { getState } from './store.ts';
@@ -35,6 +35,11 @@ export type AgentHooks = {
   saveNote(title: string, body: string): string;
   addTask(title: string, when?: string): string;
   setStatus(status: Run['status']): void;
+  /** Open the camera, wait for a steady page, return a JPEG (base64), or null if the student closed it. */
+  photo(reason: string): Promise<string | null>;
+  saveLink(name: string, url: string): string;
+  addEvent(title: string, start: string, minutes: number): Promise<string>;
+  calendarConnected(): boolean;
 };
 
 const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
@@ -56,6 +61,29 @@ const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: 'open',
     description: 'Open a saved quick link by name, an app ("Perplexity", "Google Docs"), or a URL. Faster than clicking through menus.',
     input_schema: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'search_web',
+    description: 'Open a web search in the student’s browser (Google, or YouTube for videos). Faster than clicking into a search box. Take a screenshot afterwards to read the results.',
+    input_schema: { type: 'object', properties: { query: { type: 'string' }, site: { type: 'string', enum: ['google', 'youtube'] } }, required: ['query'], additionalProperties: false },
+  },
+  {
+    name: 'take_photo',
+    description: 'Look at something on the student’s desk (their paper, notebook, worksheet, handwriting) with the camera. Classmate shows the camera, asks them to hold the page up, and snaps when it is steady. Use only when the task needs what is on paper.',
+    input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'One short line shown to the student, e.g. "Hold up your lab sheet so I can copy the data table."' } }, required: ['reason'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'save_link',
+    description: 'Save a link to the student’s Classmate quick links so they can say "open <name>" later. Use for pages they will come back to (a course page, a source, a doc you made).',
+    input_schema: { type: 'object', properties: { name: { type: 'string' }, url: { type: 'string' } }, required: ['name', 'url'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'add_calendar_event',
+    description: 'Put an event on the student’s Google Calendar (a study block, a due date, a test). start is local time, YYYY-MM-DDTHH:MM.',
+    input_schema: { type: 'object', properties: { title: { type: 'string' }, start: { type: 'string' }, minutes: { type: 'integer' } }, required: ['title', 'start', 'minutes'], additionalProperties: false },
     strict: true,
   },
   {
@@ -132,7 +160,7 @@ export class Agent {
             model: getState().settings.model,
             max_tokens: policy.maxTokens,
             system: [{ type: 'text', text: desktopSystemPrompt(mode, s), cache_control: { type: 'ephemeral' } }],
-            tools: [{ type: 'computer_toolset_20260801' }, ...CUSTOM_TOOLS],
+            tools: [{ type: 'computer_toolset_20260801' }, ...CUSTOM_TOOLS.filter((t) => !('name' in t) || t.name !== 'add_calendar_event' || this.hooks.calendarConnected())],
             messages,
             output_config: { effort: policy.effort },
             betas: ['server-side-fallback-2026-07-01', 'context-management-2025-06-27'],
@@ -201,6 +229,36 @@ export class Agent {
             }
             case 'open':
               out = await openTarget(String(input.target ?? ''));
+              this.hooks.step({ kind: 'action', text: out });
+              break;
+            case 'search_web': {
+              const q = encodeURIComponent(String(input.query ?? '').slice(0, 300));
+              await openUrl(input.site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
+              out = 'Opened the search in the browser. Take a screenshot to read the results.';
+              this.hooks.step({ kind: 'action', text: `Searched ${input.site === 'youtube' ? 'YouTube' : 'Google'} for “${input.query}”` });
+              this.shot = null;
+              break;
+            }
+            case 'take_photo': {
+              this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
+              this.hooks.setStatus('waiting');
+              const img = await this.hooks.photo(String(input.reason ?? 'Hold your paper up to the camera.'));
+              this.hooks.setStatus('running');
+              this.lastPointer = null;
+              if (!img) {
+                out = 'The student closed the camera without a photo. Carry on without it or ask_student.';
+                break;
+              }
+              this.hooks.step({ kind: 'action', text: 'Took a photo of the page' });
+              results.push({ type: 'tool_result', tool_use_id: u.id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } }, { type: 'text', text: 'Photo of the student’s page.' }] });
+              continue;
+            }
+            case 'save_link':
+              out = this.hooks.saveLink(String(input.name ?? '').slice(0, 60), String(input.url ?? ''));
+              this.hooks.step({ kind: 'action', text: `Saved link “${input.name}”` });
+              break;
+            case 'add_calendar_event':
+              out = await this.hooks.addEvent(String(input.title ?? ''), String(input.start ?? ''), Number(input.minutes ?? 60));
               this.hooks.step({ kind: 'action', text: out });
               break;
             case 'save_note':

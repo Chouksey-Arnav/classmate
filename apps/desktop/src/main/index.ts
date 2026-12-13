@@ -2,6 +2,7 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive } from '../../../mobile/src/lib/guardrails.ts';
+import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { briefingInstruction, clampImportance } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
@@ -9,15 +10,17 @@ import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
 import { ClassmateError, complete, streamAnswer, validateAnthropicKey, type Turn } from './ai.ts';
 import { buildContext } from './context.ts';
+import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { permissionStatus, requestPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
+import { checkForUpdates, installNow, installOnQuit, onUpdateState, startUpdater, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
-import { appWindow, broadcast, earsWindow, handsBusy, pinWindow, placePresence, presence, sendTo, sketchWindow, tasksWindow } from './windows.ts';
+import { appWindow, broadcast, earsWindow, handsBusy, pinWindow, placePresence, presence, sendTo, sizePresence, sketchWindow, tasksWindow } from './windows.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -27,15 +30,48 @@ const cue = (c: Cue) => sendTo('presence', 'cue', c);
 const say = (text: string) => sendTo('presence', 'speak', text);
 function summon(reason: 'shortcut' | 'reminder' | 'auto' | 'ask' | 'pomodoro' = 'shortcut', card?: unknown) {
   const win = presence();
-  placePresence();
+  if (!win.isVisible()) placePresence();
   win.showInactive();
   if (reason === 'shortcut') win.focus();
   win.webContents.send('presence:show', { reason, card });
 }
+/** The little Classmate icon in the bottom-right corner, there whenever Classmate isn't talking. */
+function showOrb() {
+  const s = getState().settings;
+  if (!s.onboarded || !s.showOrb) return;
+  const win = presence();
+  if (!win.isVisible()) {
+    placePresence();
+    win.showInactive();
+  }
+}
+function applyLoginItem() {
+  const on = getState().settings.onboarded && getState().settings.openAtLogin;
+  // Opened at login: start quietly as the corner icon (macOS reports it; Windows gets an argument).
+  app.setLoginItemSettings({ openAtLogin: on, args: ['--login'] });
+}
+const openedAtLogin = () => process.argv.includes('--login') || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
 const publicState = (s: State) => s; // secrets never live in State, so the whole thing is safe to send
 
 // ---------- Auto / hands runs ----------
 const agents = new Map<string, Agent>();
+const pendingPhoto = new Map<string, (img: string | null) => void>();
+/** Ask the hub to open the camera, wait for a steady page, and hand back the photo (null if they closed it). */
+function takePhoto(reason: string): Promise<string | null> {
+  const reqId = id();
+  return new Promise((resolve) => {
+    pendingPhoto.set(reqId, resolve);
+    handsBusy(false);
+    summon('auto', undefined);
+    sendTo('presence', 'camera:request', { reqId, reason });
+    setTimeout(() => {
+      if (pendingPhoto.has(reqId)) {
+        pendingPhoto.delete(reqId);
+        resolve(null);
+      }
+    }, 90_000);
+  }).finally(() => agents.size && handsBusy(true)) as Promise<string | null>;
+}
 const pendingAsk = new Map<string, (answer: string) => void>();
 const pendingConfirm = new Map<string, (ok: boolean) => void>();
 
@@ -89,6 +125,13 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
           osNotify('Classmate needs a yes or no', question, () => summon('auto', { type: 'confirm', runId: run.id, question }));
         }),
       saveNote: (title, body) => addNote(title, body, 'briefing'),
+      photo: takePhoto,
+      saveLink: (name, url) => saveLink(name, url),
+      addEvent: async (title, start, minutes) => {
+        const e = await addEvent(title, start, minutes);
+        return `Added “${e.title}” to Google Calendar, ${formatWhen(e.start, new Date())}.`;
+      },
+      calendarConnected,
       addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
     },
     () => getState().credentials,
@@ -169,7 +212,16 @@ async function writeBriefing(runId: string, importanceRaw: number): Promise<stri
   return noteId;
 }
 
-// ---------- notes / tasks ----------
+// ---------- notes / tasks / links ----------
+function saveLink(name: string, url: string): string {
+  if (!/^https?:\/\//i.test(url)) throw new Error('That isn’t a web link.');
+  update((s) => {
+    s.links = s.links.filter((l) => l.name.toLowerCase() !== name.toLowerCase());
+    s.links.unshift({ id: id(), name, url, createdAt: Date.now() });
+  });
+  return `Saved. Say “open ${name}” any time.`;
+}
+
 function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sketch' | 'camera', importance?: number, image?: string): string {
   const nid = id();
   update((s) => s.notes.unshift({ id: nid, title, body, source, importance, image, createdAt: Date.now(), updatedAt: Date.now() }));
@@ -193,20 +245,72 @@ const chats = new Map<string, AbortController>();
 function registerIpc() {
   handle('state:get', () => publicState(getState()));
   handle('settings:set', (p: Partial<State['settings']>) => {
+    if (typeof p.fishVoice === 'string' && p.fishVoice.trim()) {
+      const v = fishVoiceId(p.fishVoice);
+      if (!v) throw new Error('Paste a fish.audio voice link or its 32-character ID.');
+      p.fishVoice = v;
+    }
     update((s) => Object.assign(s.settings, p));
     if (p.summonShortcut) registerShortcuts();
+    if ('openAtLogin' in p || 'onboarded' in p) applyLoginItem();
+    if (p.onboarded || p.showOrb) showOrb();
+    if (p.showOrb === false && presence().isVisible()) presence().webContents.send('presence:orb', false);
     return getState().settings;
   });
   handle('secret:has', (name: string) => hasSecret(name));
   handle('secret:storage', () => ({ encryption: encryptionWorks(), strong: secureAvailable() }));
-  handle('secret:set', async ({ name, value }: { name: 'anthropic' | 'gemini'; value: string | null }) => {
-    if (name !== 'anthropic' && name !== 'gemini') throw new Error('Unknown key');
+  handle('secret:set', async ({ name, value }: { name: 'anthropic' | 'gemini' | 'fish'; value: string | null }) => {
+    if (name !== 'anthropic' && name !== 'gemini' && name !== 'fish') throw new Error('Unknown key');
     if (value && name === 'anthropic') {
       const v = await validateAnthropicKey(value);
       if (!v.ok) return v;
     }
+    if (value && name === 'fish') {
+      const v = await validateFishKey(value);
+      if (!v.ok) return v;
+    }
     await setSecret(name, value?.trim() || null);
+    // A Fish key is the recommended voice: switch to it as soon as it's saved; removing it falls back.
+    if (name === 'fish') update((s) => void (s.settings.voice = value ? 'fish' : 'system'));
     return { ok: true, weak: !!value && !secureAvailable() };
+  });
+  handle('tts:fish', async ({ text, voice }: { text: string; voice?: string }) => {
+    const key = getSecret('fish');
+    if (!key) throw new Error('There’s no Fish Audio key saved.');
+    const t = String(text ?? '').slice(0, 600);
+    const buf = await fishSpeech(t, { key, voice: voice || undefined });
+    return Buffer.from(buf).toString('base64');
+  });
+
+  handle('calendar:status', () => ({ configured: calendarConfigured(), connected: calendarConnected(), account: getState().settings.calendarAccount }));
+  handle('calendar:connect', async () => {
+    const who = await connectCalendar();
+    appWindow().show();
+    return who;
+  });
+  handle('calendar:disconnect', () => disconnectCalendar());
+  handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
+  handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
+  handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
+    const e = await addEvent(title, start, minutes);
+    cue('seal');
+    return `Added “${e.title}” to your calendar, ${formatWhen(e.start, new Date())}.`;
+  });
+  handle('camera:result', ({ reqId, base64 }: { reqId: string; base64: string | null }) => {
+    pendingPhoto.get(reqId)?.(base64);
+    pendingPhoto.delete(reqId);
+  });
+  handle('open:search', ({ query, site }: { query: string; site: 'google' | 'youtube' }) => {
+    const q = encodeURIComponent(String(query).slice(0, 300));
+    void shell.openExternal(site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
+  });
+  handle('update:get', () => updateState());
+  handle('update:check', () => checkForUpdates(true));
+  handle('update:install', () => installNow(flush));
+  handle('app:relaunch', () => {
+    flush();
+    app.relaunch();
+    app.exit(0);
   });
 
   handle('chat:start', async ({ chatId, mode, history, wantsAnswer }: { chatId: string; mode: 'ask' | 'learn'; history: Turn[]; wantsAnswer?: boolean }, sender) => {
@@ -268,14 +372,7 @@ function registerIpc() {
     reschedule();
   });
 
-  handle('links:add', ({ name, url }: { name: string; url: string }) => {
-    if (!/^https?:\/\//i.test(url)) throw new Error('That isn’t a web link.');
-    update((s) => {
-      s.links = s.links.filter((l) => l.name.toLowerCase() !== name.toLowerCase());
-      s.links.unshift({ id: id(), name, url, createdAt: Date.now() });
-    });
-    return `Saved. Say “open ${name}” any time.`;
-  });
+  handle('links:add', ({ name, url }: { name: string; url: string }) => saveLink(name, url));
   handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
 
   handle('memory:add', (text: string) => {
@@ -357,20 +454,13 @@ function registerIpc() {
   handle('window:hide', (_p, sender) => {
     const win = BrowserWindow.fromWebContents(sender);
     if (!win) return;
-    if (win === presence()) win.hide();
-    else win.close();
+    if (win === presence()) {
+      // The hub folds back into the corner icon; it only disappears if the icon is turned off.
+      if (!getState().settings.showOrb || !getState().settings.onboarded) win.hide();
+      else win.blur();
+    } else win.close();
   });
-  handle('presence:size', ({ height }: { height: number }) => {
-    const w = presence();
-    const max = screen.getDisplayMatching(w.getBounds()).workArea.height - 40;
-    const h = Math.max(96, Math.min(max, Math.round(height)));
-    const b = w.getBounds();
-    if (b.height === h) return;
-    // Some platforms ignore size changes on non-resizable windows, so allow it just for this call.
-    w.setResizable(true);
-    w.setBounds({ ...b, height: h });
-    w.setResizable(false);
-  });
+  handle('presence:size', ({ width, height }: { width: number; height: number }) => sizePresence(width, height));
   handle('presence:focus', ({ focus }: { focus?: boolean } = {}) => {
     const w = presence();
     if (!w.isVisible()) placePresence();
@@ -426,11 +516,19 @@ function createTray() {
       : nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')).resize({ width: 16, height: 16 });
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.setToolTip('Classmate');
+  refreshTray();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const u = updateState();
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(u.status === 'ready' ? [{ label: `Restart to update (${u.available})`, click: () => void installNow(flush) }, { type: 'separator' as const }] : []),
       { label: 'Hey Classmate', accelerator: getState().settings.summonShortcut, click: () => summon('shortcut') },
       { label: 'Tasks', click: () => tasksWindow().show() },
       { label: 'Open Classmate', click: () => appWindow().show() },
+      { label: 'Show corner icon', type: 'checkbox', checked: getState().settings.showOrb, click: (i) => void (update((s) => void (s.settings.showOrb = i.checked)), i.checked ? showOrb() : presence().hide()) },
       { label: 'Quick sketch', click: () => sketchWindow() },
       { type: 'separator' },
       { label: 'Stop Auto mode', click: () => agents.forEach((a) => a.stop()) },
@@ -442,6 +540,7 @@ function createTray() {
 
 // ---------- lifecycle ----------
 app.on('second-instance', () => appWindow().show());
+app.on('activate', () => appWindow().show()); // Dock icon click
 app.whenReady().then(async () => {
   loadStore();
   await initSecrets();
@@ -450,13 +549,26 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && wc.getURL().startsWith(process.env.ELECTRON_RENDERER_URL ?? 'file://')));
   registerIpc();
   onChange((s) => broadcast('state', publicState(s)));
-  presence(); // loads hidden, so it appears instantly when summoned
+  const p = presence(); // loads hidden, so it appears instantly when summoned
+  p.webContents.once('did-finish-load', showOrb);
   earsWindow(); // the wake-word listener (only listens when "Hey Classmate" is on)
-  appWindow();
+  // Opened at login, after setup: just the corner icon. Otherwise the app window, so it never looks like nothing happened.
+  if (!(openedAtLogin() && getState().settings.onboarded)) appWindow();
   registerShortcuts();
   createTray();
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
-  app.setLoginItemSettings({ openAtLogin: getState().settings.onboarded });
+  applyLoginItem();
+  let toldAbout = '';
+  onUpdateState((u) => {
+    broadcast('update:state', u);
+    refreshTray();
+    if (u.status === 'ready' && u.available && toldAbout !== u.available) {
+      toldAbout = u.available;
+      osNotify(`Classmate ${u.available} is ready`, 'It installs when you quit Classmate. Click to restart now.', () => void installNow(flush));
+    }
+  });
+  startUpdater();
+  void upcomingEvents();
   startScheduler({
     reminder: (t) => {
       cue('wake');
@@ -476,6 +588,7 @@ app.on('window-all-closed', () => {
   /* stays in the menu bar / tray */
 });
 app.on('will-quit', () => {
+  installOnQuit(); // a downloaded update goes in on the way out; no-op otherwise
   globalShortcut.unregisterAll();
   for (const a of agents.values()) a.stop();
   getHands().dispose();

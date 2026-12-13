@@ -11,6 +11,7 @@ import type { State } from '../shared/types.ts';
 // (electron.vite.config.ts). Empty means no server is deployed yet: that option then says so instead of sending a
 // student's questions to a domain we don't control.
 declare const __CLASSMATE_BACKEND__: string;
+declare const __GOOGLE_CLIENT_ID__: string;
 
 const DEFAULTS: State = {
   settings: {
@@ -21,7 +22,7 @@ const DEFAULTS: State = {
     wakeWord: false,
     speakReplies: true,
     sounds: true,
-    soundVolume: 0.9,
+    soundVolume: 0.6,
     soundPicks: {},
     writingStyle: '',
     pomodoro: { work: 25, rest: 5, rounds: 4 },
@@ -30,6 +31,18 @@ const DEFAULTS: State = {
     gemini18: false,
     backendUrl: __CLASSMATE_BACKEND__,
     summonShortcut: 'Alt+Shift+Space',
+    onboardingStep: 0,
+    introSeen: false,
+    openAtLogin: true,
+    showOrb: true,
+    voice: 'system',
+    fishVoice: '',
+    systemVoice: '',
+    speechRate: 1,
+    autoLook: true,
+    suggestAuto: true,
+    googleClientId: __GOOGLE_CLIENT_ID__,
+    calendarAccount: '',
   },
   notes: [],
   tasks: [],
@@ -53,6 +66,8 @@ export function loadStore(dir = app.getPath('userData')): State {
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<State>;
       state = { ...structuredClone(DEFAULTS), ...raw, settings: { ...DEFAULTS.settings, ...(raw.settings ?? {}) } };
+      // People who set up Classmate before the intro film existed shouldn't get it now.
+      if (raw.settings?.onboarded && raw.settings.introSeen === undefined) state.settings.introSeen = true;
     } catch {
       // A corrupt file must never brick the app: keep a copy and start clean.
       renameSync(file, `${file}.corrupt-${Date.now()}`);

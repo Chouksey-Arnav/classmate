@@ -3,10 +3,29 @@
 //  hardenedRuntime false   ad-hoc code has no Team ID, so the hardened runtime's library validation would refuse to
 //                          load Electron's own framework and the app would crash on launch.
 //  notarize false          notarizing needs a paid Developer ID.
+//  afterSign               an ad-hoc signature's "designated requirement" is its exact hash, and macOS keys the
+//                          Microphone / Camera / Screen Recording / Accessibility grants to it. Every update would then
+//                          silently revoke all of them. Re-sealing the outer bundle with an identifier-based requirement
+//                          keeps the grants across updates. (Weaker than a Developer ID, which is the real fix.)
 // Signed release builds keep using `npm run dist:mac` with the package.json config unchanged.
-const { build } = require('../package.json');
+const { execFileSync } = require('node:child_process');
+const { join } = require('node:path');
+const pkg = require('../package.json');
+const { build } = pkg;
 
 module.exports = {
   ...build,
   mac: { ...build.mac, identity: '-', hardenedRuntime: false, notarize: false },
+  afterSign: async (context) => {
+    if (context.electronPlatformName !== 'darwin') return;
+    const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+    execFileSync('codesign', [
+      '--force',
+      '--sign', '-',
+      '--preserve-metadata=entitlements,flags',
+      '--requirements', `=designated => identifier "${build.appId}"`,
+      app,
+    ], { stdio: 'inherit' });
+    execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
+  },
 };

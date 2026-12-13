@@ -12,7 +12,13 @@ export default defineConfig({
     tsconfig,
     plugins: [externalizeDepsPlugin()],
     // Only an https:// URL is baked in; anything else is ignored rather than shipping a plaintext or typo'd server.
-    define: { __CLASSMATE_BACKEND__: JSON.stringify(/^https:\/\/[^\s/]+/.test(process.env.CLASSMATE_BACKEND_URL ?? '') ? process.env.CLASSMATE_BACKEND_URL!.replace(/\/+$/, '') : '') },
+    define: {
+      __CLASSMATE_BACKEND__: JSON.stringify(/^https:\/\/[^\s/]+/.test(process.env.CLASSMATE_BACKEND_URL ?? '') ? process.env.CLASSMATE_BACKEND_URL!.replace(/\/+$/, '') : ''),
+      // Google Calendar: an OAuth client of type "Desktop app" (Google Cloud Console). Its secret isn't confidential
+      // for installed apps (Google's own docs), but it still lives in an env var so forks don't reuse ours.
+      __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_ID ?? ''),
+      __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_SECRET ?? ''),
+    },
     build: { rollupOptions: { input: resolve(__dirname, 'src/main/index.ts') } },
   },
   preload: {

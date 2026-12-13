@@ -5,7 +5,10 @@
 #  marked Latest, with stable file names. The landing page links to:
 #    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-arm64.dmg
 #    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-x64.dmg
-#  Re-running for the same version replaces the files. Bump "version" in apps/desktop/package.json for a new release.
+#  Every build is stamped <major>.<minor>.<run number> (major.minor from package.json), so each release is newer
+#  than the last. The release also carries classmate-update.json (version, file sizes, SHA-256s): installed apps
+#  read it from releases/latest every few hours, download the DMG for their chip, check it, and swap themselves in
+#  when the student quits or clicks "Restart to update" (src/main/updater.ts).
 #
 # The build is UNSIGNED (ad-hoc), so it needs no Apple account. macOS blocks the first launch: see the install steps
 # on the landing page (#install). Once there's a Developer ID, switch the build step to `npm run dist:mac` with the
@@ -46,12 +49,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+      - name: Stamp the version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          version="$base.${{ github.run_number }}"
+          npm pkg set version="$version"
+          echo "Building Classmate $version"
+
       - name: Build DMGs (Apple Silicon + Intel, ad-hoc signed)
         run: npm run dist:mac:unsigned
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # electron-builder skips signing on pull requests by default, which leaves Electron's stale signature in
+          # place and the app "damaged". Ad-hoc signing needs no secrets, so sign PR builds too.
+          CSC_FOR_PULL_REQUEST: 'true'
           # Repo Settings → Secrets and variables → Actions → Variables. e.g. https://classmate-xyz.vercel.app
           CLASSMATE_BACKEND_URL: ${{ vars.CLASSMATE_BACKEND_URL }}
+          # Google Cloud → APIs & Services → Credentials → OAuth client (Desktop app). Enables Calendar.
+          # For a Desktop client the "secret" is not confidential (Google's docs say so), but keep it a secret anyway.
+          CLASSMATE_GOOGLE_CLIENT_ID: ${{ vars.CLASSMATE_GOOGLE_CLIENT_ID }}
+          CLASSMATE_GOOGLE_CLIENT_SECRET: ${{ secrets.CLASSMATE_GOOGLE_CLIENT_SECRET }}
 
       - name: Check the DMGs
         run: |
@@ -65,6 +82,8 @@ jobs:
             app="$mnt/Classmate.app"
             test -d "$app" || { echo "no Classmate.app in $dmg"; ls -la "$mnt"; exit 1; }
             codesign --verify --deep --strict "$app"
+            # Identifier-based requirement, so macOS keeps mic/camera/screen grants across updates (build/unsigned.cjs).
+            codesign -d -r- "$app" 2>&1 | tee /dev/stderr | grep -q 'designated => identifier "app.classmate.desktop"'
             lipo -archs "$app/Contents/MacOS/Classmate"
             hdiutil detach "$mnt" >/dev/null
           done
@@ -84,10 +103,56 @@ jobs:
           fi
           ls -la dist/*.dmg
 
+      - name: Write the update manifest
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const version = require("./package.json").version;
+            const mac = {};
+            for (const arch of ["arm64", "x64"]) {
+              const file = `Classmate-mac-${arch}.dmg`, buf = fs.readFileSync(`dist/${file}`);
+              mac[arch] = { file, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+            }
+            const notes = `Built from ${process.env.GITHUB_SHA.slice(0, 7)}.`;
+            fs.writeFileSync("dist/classmate-update.json", JSON.stringify({ version, notes, mac }, null, 2));
+          '
+          cat dist/classmate-update.json
+
+      - name: Test the self-update swap
+        run: |
+          set -euo pipefail
+          # Extract the exact script the app runs, install a marked "old" copy, and let the script replace it.
+          node -e '
+            const src = require("fs").readFileSync("src/main/updater.ts", "utf8");
+            const m = /const SCRIPT = `([\s\S]*?)`;/.exec(src);
+            if (!m || m[1].includes("${")) throw new Error("could not extract the updater script");
+            require("fs").writeFileSync(process.env.RUNNER_TEMP + "/install.sh", m[1]);
+          '
+          apps="$RUNNER_TEMP/Apps"; mkdir -p "$apps"
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/Classmate-mac-arm64.dmg >/dev/null
+          ditto "$mnt/Classmate.app" "$apps/Classmate.app"
+          hdiutil detach "$mnt" >/dev/null
+          touch "$apps/Classmate.app/OLD_MARKER"
+          cp dist/Classmate-mac-arm64.dmg "$RUNNER_TEMP/update.dmg"
+          sleep 3 & fake=$!
+          code=0; bash "$RUNNER_TEMP/install.sh" "$fake" "$RUNNER_TEMP/update.dmg" "$apps/Classmate.app" 0 "$RUNNER_TEMP/install.log" || code=$?
+          cat "$RUNNER_TEMP/install.log"
+          test "$code" = 0 || { echo "install script exited $code"; exit 1; }
+          grep -q '^updated$' "$RUNNER_TEMP/install.log"
+          test ! -e "$apps/Classmate.app/OLD_MARKER" || { echo "old app was not replaced"; exit 1; }
+          test ! -e "$apps/Classmate.app.old" && test ! -e "$apps/Classmate.app.updating"
+          codesign --verify --deep --strict "$apps/Classmate.app"
+          test ! -e "$RUNNER_TEMP/update.dmg" || { echo "downloaded DMG was not cleaned up"; exit 1; }
+          echo "swap OK"
+
       - uses: actions/upload-artifact@v4
         with:
           name: Classmate-mac-dmg
-          path: apps/desktop/dist/*.dmg
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/classmate-update.json
           retention-days: 14
           if-no-files-found: error
 
@@ -107,9 +172,9 @@ jobs:
           First launch: open the DMG, drag Classmate to Applications, open it once, then System Settings → Privacy & Security → Open Anyway.
           Built from ${GITHUB_SHA::7}."
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg --clobber
+            gh release upload "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json --clobber
             gh release edit "$tag" --notes "$notes" --latest
           else
-            gh release create "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg \
+            gh release create "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json \
               --target "$GITHUB_SHA" --title "Classmate for Mac $version" --notes "$notes" --latest
           fi

@@ -3,11 +3,12 @@
 // microphone audio is only ever fed to these in-page recognizers. Nothing is recorded or sent anywhere.
 //
 // Two recognizers share one model and hear the same audio:
-//  - `wake` only knows "hey classmate"/"classmate" (a tiny grammar): fast and hard to fool, so it triggers on a
-//    partial result, the moment the name is said.
-//  - `free` hears ordinary speech. The command is whatever follows "Classmate", whether it's in the same breath
-//    ("Hey Classmate open my tasks") or the next sentence after a pause. It also catches the name if `wake` missed it.
+//  - `wake` only knows "hey classmate" (a tiny grammar): fast and hard to fool, so it triggers on a partial result,
+//    the moment the phrase is said. A bare "classmate" is in the grammar too, so it is recognised as that and ignored.
+//  - `free` hears ordinary speech. The command is whatever follows "Hey Classmate", whether it's in the same breath
+//    ("Hey Classmate open my tasks") or the next sentence after a pause. It also catches the phrase if `wake` missed it.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
+import { afterWakeWord, clean, commandAfter, hasWakeWord, isGrammarWake, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
 
 export type WakeState = 'off' | 'loading' | 'armed' | 'capturing' | 'error';
 export type WakeHandlers = {
@@ -21,7 +22,6 @@ export type WakeHandlers = {
 };
 
 const MODEL_URL = 'classmate-model://vosk/model.tar.gz';
-const WAKE_GRAMMAR = JSON.stringify(['hey classmate', 'hi classmate', 'okay classmate', 'classmate', '[unk]']);
 const CAPTURE_MS = 9000;
 const SILENT_GIVE_UP_MS = 5000;
 
@@ -93,7 +93,7 @@ export class WakeListener {
     this.wake?.remove();
     const r = new this.model.KaldiRecognizer(this.ctx.sampleRate, WAKE_GRAMMAR);
     const hit = (text: string) => {
-      if (this.state === 'armed' && !this.h.muted() && /\bclassmate\b/.test(text)) this.beginCapture();
+      if (this.state === 'armed' && !this.h.muted() && isGrammarWake(text)) this.beginCapture();
     };
     r.on('partialresult', (m: any) => hit(m.result?.partial ?? ''));
     r.on('result', (m: any) => hit(m.result?.text ?? ''));
@@ -217,22 +217,4 @@ export class WakeListener {
   }
 }
 
-// The small model hears the name a few ways ("classmate", "class mate", "classmates").
-const WAKE_RE = /\b(?:(?:hey|hi|okay|ok|a)\s+)?class\s?mates?\b[\s,]*/gi;
-export const hasWakeWord = (text: string) => new RegExp(WAKE_RE.source, 'i').test(text);
-/** The words after the last time the name was said. */
-export function afterWakeWord(text: string): string {
-  let end = -1;
-  for (const m of text.matchAll(WAKE_RE)) end = m.index! + m[0].length;
-  return clean(end >= 0 ? text.slice(end) : text);
-}
-/** From word timings: the words said after `at` seconds, minus a misheard tail of the name ("mate", "the"). */
-export function commandAfter(words: { word: string; start: number }[], at: number): string | null {
-  if (!words.length || at <= 0) return null;
-  const after = words.filter((w) => w.start >= at).map((w) => w.word);
-  while (after.length && /^(hey|hi|okay|ok|class|mate|mates|classmate|classmates|the|a|that's|it's)$/i.test(after[0])) after.shift();
-  return clean(after.join(' '));
-}
-export function clean(text: string) {
-  return text.replace(/\[unk\]/g, '').replace(/\s+/g, ' ').trim();
-}
+export { afterWakeWord, clean, commandAfter, hasWakeWord };

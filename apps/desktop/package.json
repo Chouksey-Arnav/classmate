@@ -71,7 +71,7 @@
       "notarize": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Classmate listens for \"Hey Classmate\" on this Mac and for what you ask it. Audio never leaves your computer until you ask a question.",
-        "NSCameraUsageDescription": "Classmate uses the camera only when you ask it to look at your paper work in Learn mode.",
+        "NSCameraUsageDescription": "Classmate opens the camera to look at your paper work: when you ask, or when you mention your paper or worksheet. You see the camera view every time.",
         "NSAppleEventsUsageDescription": "Classmate opens apps and types for you only when you ask it to.",
         "LSUIElement": false
       },

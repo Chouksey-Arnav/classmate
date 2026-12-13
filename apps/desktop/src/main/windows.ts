@@ -1,6 +1,7 @@
 // Classmate's windows. One renderer bundle; the hash picks the surface.
-//  presence: the "Hey Classmate" hub. Floats over everything, top-centre, hidden until summoned. It also hosts
-//            the wake-word listener, so it stays loaded (and un-throttled) while hidden.
+//  presence: the "Hey Classmate" hub. A small icon in the bottom-right corner that grows into a one-line pill while
+//            it listens, thinks and talks, then folds back. The window is always exactly the size of what it shows,
+//            anchored to the corner, so it never blocks clicks on anything around it.
 //  app:      the home base: notes, tasks, links, logins, Auto runs, inbox, settings.
 //  tasks:    the minimalist task list, top-right of the screen you're on.
 //  sketch:   a transparent pen layer over the whole screen.
@@ -27,8 +28,8 @@ export function presence(): BrowserWindow {
   if (existing && !existing.isDestroyed()) return existing;
   const win = new BrowserWindow({
     ...base,
-    width: 620,
-    height: 520,
+    width: 64,
+    height: 64,
     frame: false,
     transparent: true,
     resizable: false,
@@ -55,17 +56,49 @@ export function earsWindow(): BrowserWindow {
   return win;
 }
 
+const MARGIN = 14;
+/** Which screen the hub lives on: the one you're working on when it's summoned. */
+let presenceDisplay: Electron.Display | null = null;
+
+/** Bottom-right of the screen you're on, on every OS (above the Dock / taskbar: workArea excludes them). */
 export function placePresence() {
   const win = presence();
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const [w] = win.getSize();
-  win.setPosition(Math.round(d.workArea.x + (d.workArea.width - w) / 2), d.workArea.y + 12);
+  presenceDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const [w, h] = win.getSize();
+  const a = presenceDisplay.workArea;
+  win.setPosition(Math.round(a.x + a.width - w - MARGIN), Math.round(a.y + a.height - h - MARGIN));
+}
+
+/** Resize to the content, keeping the bottom-right corner pinned. */
+export function sizePresence(width: number, height: number) {
+  const win = presence();
+  const a = (presenceDisplay ?? screen.getDisplayMatching(win.getBounds())).workArea;
+  const w = Math.max(48, Math.min(a.width - 2 * MARGIN, Math.round(width)));
+  const h = Math.max(48, Math.min(a.height - 2 * MARGIN, Math.round(height)));
+  const next = { x: Math.round(a.x + a.width - w - MARGIN), y: Math.round(a.y + a.height - h - MARGIN), width: w, height: h };
+  const b = win.getBounds();
+  if (b.x === next.x && b.y === next.y && b.width === w && b.height === h) return;
+  // Some platforms ignore size changes on non-resizable windows, so allow it just for this call.
+  win.setResizable(true);
+  win.setBounds(next);
+  win.setResizable(false);
 }
 
 export function appWindow(): BrowserWindow {
   const existing = wins.get('app');
   if (existing && !existing.isDestroyed()) return existing;
-  const win = new BrowserWindow({ ...base, width: 1120, height: 760, minWidth: 860, minHeight: 560, title: 'Classmate', titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default', backgroundColor: '#FBFBF9' });
+  const win = new BrowserWindow({
+    ...base,
+    webPreferences: { ...base.webPreferences, autoplayPolicy: 'no-user-gesture-required' }, // the first-run intro film has sound
+    width: 1180,
+    height: 780,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'Classmate',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 18, y: 18 },
+    backgroundColor: '#FAFAF8',
+  });
   load(win, 'app');
   win.once('ready-to-show', () => win.show());
   wins.set('app', win);
@@ -139,8 +172,9 @@ export function handsBusy(on: boolean) {
       if (on && w.isVisible() && !w.isMinimized()) w.minimize();
       continue;
     }
-    if (on && name === 'presence') w.hide();
-    else w.setIgnoreMouseEvents(on, on ? { forward: true } : undefined);
+    // Everything stays visible (the hub shows what Auto is doing) but clicks pass straight through to the work.
+    w.setIgnoreMouseEvents(on, on ? { forward: true } : undefined);
+    if (name === 'presence') w.webContents.send('presence:hands', on);
   }
   for (const w of pinned) if (!w.isDestroyed()) w.setIgnoreMouseEvents(on, on ? { forward: true } : undefined);
 }
