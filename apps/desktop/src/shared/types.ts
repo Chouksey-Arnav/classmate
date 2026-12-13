@@ -77,6 +77,8 @@ export type Settings = {
   geminiModels: Record<import('./geminiModels.ts').GeminiJob, string>;
   /** Which AI runs Auto mode: Claude (computer use) or Gemini (the student's own key, 18+). */
   autoProvider: 'claude' | 'gemini';
+  /** macOS: the student was asked to let Classmate read browser addresses (so checking never shows a prompt). */
+  browsersAsked: boolean;
   /** Bumped when a default changes for everyone (e.g. the pill moved to bottom-right). */
   layoutVersion: number;
 };
@@ -163,6 +165,10 @@ export type State = {
   school: School | null;
   /** Today's answers and tokens by tier and model (shared/effort.ts), for Settings → AI. */
   usage?: import('./effort.ts').UsageDay | null;
+  /** The Classmate account this computer is signed in to (the token is in secrets, not here). */
+  account?: import('./account.ts').AccountInfo | null;
+  /** Finished Pomodoro blocks waiting to be sent (offline, or the server was down). */
+  accountQueue?: import('./account.ts').FocusSession[];
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

@@ -15,6 +15,7 @@ import { soundscape } from '../brand/animation/soundscape.ts';
 import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice/fish.ts';
 import type { InboxItem, Note, Run, State, Task } from '../../shared/types.ts';
 import { NOTE_LENGTHS } from '../../shared/importance.ts';
+import { localDay } from '../../shared/account.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
@@ -356,7 +357,7 @@ function PermissionBanner({ go }: { go: Go }) {
       <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-ember-soft text-ember"><ShieldCheck size={17} /></div>
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-semibold">Classmate needs {missing.length === 1 ? 'one permission' : `${missing.length} permissions`} to help fully</div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. They’re only used when you ask, or while Auto mode runs. We don’t see, store or sell any of your information.</div>
+        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. They’re only used when you ask, or while Auto mode runs. What you say, type and see stays between this computer and the AI you picked. Nothing is sold.</div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
         <div className="flex gap-2">
@@ -1019,8 +1020,9 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
 }
 
 // ---------- Settings ----------
-type Perms = Record<'microphone' | 'camera' | 'screen' | 'accessibility', string>;
+type Perms = Record<'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers', string>;
 const SECTIONS = [
+  ['account', 'Account'],
   ['general', 'General'],
   ['voice', 'Voice'],
   ['ai', 'AI'],
@@ -1134,6 +1136,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
         </Panel>
       )}
       {sec === 'general' && <UpdatesPanel />}
+      {sec === 'account' && <AccountSettings state={state} />}
       {sec === 'voice' && <VoiceSettings state={state} />}
       {sec === 'ai' && <AiSettings state={state} />}
       {sec === 'integrations' && <CalendarSettings state={state} />}
@@ -1629,7 +1632,10 @@ const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.R
   camera: { label: 'Camera', why: 'To look at your paper when you mention it or show it.', icon: <Camera size={15} /> },
   screen: { label: 'Screen & System Audio Recording', why: 'To see your screen when you ask, and during Auto mode. Classmate never records your computer’s audio.', icon: <Monitor size={15} /> },
   accessibility: { label: 'Accessibility', why: 'To move the cursor, click and type for you in Auto mode.', icon: <MousePointer2 size={15} /> },
+  browsers: { label: 'Read the page address', why: 'So Auto mode can check it’s really your school’s site before it signs you in. macOS asks once for each browser that’s open.', icon: <Link2 size={15} /> },
 };
+/** Which rows this computer has: reading the browser's address needs its own switch only on macOS. */
+const permKeys = (mac: boolean) => (Object.keys(PERM_TEXT) as (keyof Perms)[]).filter((k) => mac || k !== 'browsers');
 function PermissionSettings({ platform }: { platform: string }) {
   const [p, setP] = useState<Perms | null>(null);
   const [asked, setAsked] = useState<Set<string>>(new Set());
@@ -1663,15 +1669,15 @@ function PermissionSettings({ platform }: { platform: string }) {
     <Panel
       title="Permissions"
       sub={mac ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right pages for you.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}
-      action={(Object.keys(PERM_TEXT) as (keyof Perms)[]).some((k) => p[k] !== 'granted') ? <button className={accent} disabled={all} onClick={async () => { setAll(true); setAsked(new Set(Object.keys(PERM_TEXT))); try { await invoke('permissions:requestAll'); } finally { setAll(false); refresh(); } }}>{all ? 'Asking…' : 'Turn on all'}</button> : <Badge tone="success"><Check size={10} />All on</Badge>}
+      action={permKeys(mac).some((k) => p[k] !== 'granted' && p[k] !== 'unknown') ? <button className={accent} disabled={all} onClick={async () => { setAll(true); setAsked(new Set(Object.keys(PERM_TEXT))); try { await invoke('permissions:requestAll'); } finally { setAll(false); refresh(); } }}>{all ? 'Asking…' : 'Turn on all'}</button> : <Badge tone="success"><Check size={10} />All on</Badge>}
     >
       <div className="mb-3 flex items-start gap-2.5 rounded-xl bg-paper px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
         <Lock size={14} className="mt-0.5 shrink-0 text-ink" />
         <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask (or while Auto mode is doing a job you started). “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
       </div>
-      {(Object.keys(PERM_TEXT) as (keyof Perms)[]).map((k) => (
-        <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={PERM_TEXT[k].why}>
-          {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>Turn on</button>}
+      {permKeys(mac).map((k) => (
+        <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={k === 'browsers' && p[k] === 'unknown' ? 'Open your browser (Chrome, Safari, Edge…), then click Check, and allow Classmate when macOS asks.' : PERM_TEXT[k].why}>
+          {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
         </Row>
       ))}
       {mac && (['screen', 'accessibility'] as const).filter((k) => p[k] !== 'granted').map((k) => (
@@ -1702,11 +1708,179 @@ function PermissionSettings({ platform }: { platform: string }) {
   );
 }
 
+// ---------- Classmate account ----------
+// Sign in and sign up are one flow: email → 6-digit code → (new email only) age range + agree → done.
+// What the server keeps is spelled out on the page, and it has to stay literally true (supabase/functions/api/rules.ts).
+type Device = { id: string; platform: string; appVersion: string | null; createdAt: string; lastUsedAt: string; current: boolean };
+const GRADE_LABEL: Record<string, string> = { '6': '6th grade', '7': '7th grade', '8': '8th grade', '9': '9th grade (freshman)', '10': '10th grade (sophomore)', '11': '11th grade (junior)', '12': '12th grade (senior)', college: 'College', other: 'Something else' };
+const PLATFORM_LABEL: Record<string, string> = { mac: 'Mac', windows: 'Windows PC', linux: 'Linux', web: 'Web browser' };
+
+function useAccountConfig() {
+  const [c, setC] = useState<{ configured: boolean; site: string } | null>(null);
+  useEffect(() => void invoke<{ configured: boolean; site: string }>('account:configured').then(setC), []);
+  return c;
+}
+
+function SignIn({ site }: { site: string }) {
+  const [step, setStep] = useState<'email' | 'code' | 'about'>('email');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [ticket, setTicket] = useState('');
+  const [age, setAge] = useState<'' | 'under13' | '13-17' | '18+'>('');
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      await fn();
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = () => run(async () => {
+    await invoke('account:start', { email });
+    setStep('code');
+    setCode('');
+  });
+  const check = (c = code) => run(async () => {
+    const r = await invoke<{ done?: true; ticket?: string }>('account:verify', { email, code: c });
+    if (r.ticket) {
+      setTicket(r.ticket);
+      setStep('about');
+    }
+  });
+  const create = () => run(async () => {
+    await invoke('account:signup', { email, ticket, ageBand: age, agree });
+  });
+  const link = (path: string, label: string) => (site ? <button type="button" className="font-medium text-ink underline decoration-line underline-offset-2" onClick={() => void invoke('open:external', `${site}${path}`)}>{label}</button> : <b className="font-medium text-ink">{label}</b>);
+  return (
+    <Panel title={step === 'about' ? 'One last thing' : 'Sign in or make an account'} sub={step === 'email' ? 'We email you a 6-digit code. No password to remember.' : step === 'code' ? <>We sent a code to <b className="font-medium text-ink">{email.trim()}</b>. It works for 10 minutes.</> : 'This email is new to Classmate, so this makes your account.'}>
+      {step === 'email' && (
+        <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void send())}>
+          <input autoFocus type="email" autoComplete="email" className={`${input} flex-1`} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" />
+          <button className={accent} disabled={busy || !email.trim()}>{busy ? 'Sending…' : 'Email me a code'}</button>
+        </form>
+      )}
+      {step === 'code' && (
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), void check())}>
+          <input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} className={`${input} w-40 text-center font-mono text-[18px] tracking-[0.3em]`} value={code}
+            onChange={(e) => {
+              const v = e.target.value.replace(/\D/g, '').slice(0, 6);
+              setCode(v);
+              if (v.length === 6 && !busy) void check(v); // pasting the code signs you straight in
+            }} placeholder="000000" />
+          <button className={accent} disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Continue'}</button>
+          <button type="button" className={ghost} disabled={busy} onClick={() => void send()}>Send a new code</button>
+          <button type="button" className="px-2 text-[12.5px] text-ink-faint hover:text-ink" onClick={() => (setStep('email'), setMsg(''))}>Use a different email</button>
+        </form>
+      )}
+      {step === 'about' && (
+        <div className="space-y-4">
+          <div>
+            <Label>How old are you?</Label>
+            <div className="flex flex-wrap gap-2">
+              {([['under13', 'Under 13'], ['13-17', '13 to 17'], ['18+', '18 or older']] as const).map(([v, l]) => (
+                <button key={v} type="button" onClick={() => setAge(v)} className={`rounded-[9px] border px-3.5 py-2 text-[13px] ${age === v ? 'border-ember bg-ember-soft font-medium text-ink' : 'border-line text-ink-muted hover:text-ink'}`}>{l}</button>
+              ))}
+            </div>
+            {age === 'under13' && <div className="mt-2 text-[12.5px] leading-relaxed text-ink-muted">Classmate accounts are for students 13 and older. You can still use everything on this computer without one: just skip this step.</div>}
+          </div>
+          <label className="flex items-start gap-2.5 text-[13px] leading-relaxed text-ink-muted">
+            <input type="checkbox" className="mt-1" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            <span>I agree to the {link('/terms', 'Terms')} and the {link('/privacy', 'Privacy Policy')}.{age === '13-17' && ' If you’re under 18, check them with a parent or guardian.'}</span>
+          </label>
+          <button className={accent} disabled={busy || !agree || (age !== '13-17' && age !== '18+')} onClick={() => void create()}>{busy ? 'Making your account…' : 'Make my account'}</button>
+        </div>
+      )}
+      {msg && <div className="mt-3 flex items-start gap-2 text-[12.5px] text-ember"><CircleAlert size={13} className="mt-0.5 shrink-0" />{msg}</div>}
+    </Panel>
+  );
+}
+
+function AccountSettings({ state, onboarding }: { state: State; onboarding?: boolean }) {
+  const cfg = useAccountConfig();
+  const a = state.account;
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [msg, setMsg] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const loadDevices = useCallback(() => void invoke<Device[]>('account:devices').then(setDevices).catch(() => setDevices(null)), []);
+  useEffect(() => {
+    if (!a) return;
+    void invoke('account:refresh').catch(() => {});
+    loadDevices();
+  }, [a?.id, loadDevices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async (fn: () => Promise<unknown>, done?: string) => {
+    setMsg('');
+    try {
+      await fn();
+      if (done) setMsg(done);
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  if (!cfg) return null;
+  if (!cfg.configured) return <Panel title="Classmate account"><div className="text-[13px] leading-relaxed text-ink-muted">Accounts aren’t switched on in this version of Classmate yet. Everything works without one.</div></Panel>;
+  const stored = (
+    <Panel className="mt-4" title="What your account keeps" sub="Only what’s needed to sign you in and keep your setup the same on every computer.">
+      <div className="space-y-2 text-[12.5px] leading-relaxed text-ink-muted">
+        <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), and which kinds of device are signed in (Mac, Windows, web) with the app version.</p>
+        <p><b className="font-medium text-ink">Not your email address.</b> We keep a scrambled fingerprint of it that can’t be turned back into the address. Brevo, our email service, sees the address only to deliver the code.</p>
+        <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, tasks, memories, school, classes, teachers, saved logins, API keys, and everything you ask or show Classmate.</p>
+      </div>
+    </Panel>
+  );
+  if (!a) return (<><SignIn site={cfg.site} />{!onboarding && stored}</>);
+  const week = a.focus.filter((f) => f.day >= localDay(Date.now() - 6 * 86_400_000)).reduce((n, f) => n + f.minutes, 0);
+  return (
+    <>
+      <Panel title="Classmate account" action={<button className={ghost} onClick={() => void act(() => invoke('account:signout'))}>Sign out</button>}>
+        <Row title={<span className="flex items-center gap-2">{a.email}<Badge tone="success"><Check size={10} />Signed in</Badge></span>} desc={`Age ${a.ageBand === '18+' ? '18 or older' : '13 to 17'}. Your settings and focus time stay the same on every computer you sign in on.`} />
+        <Row title="Grade" desc="Helps Classmate pitch explanations at your level.">
+          <select className={`${input} w-60`} value={a.grade ?? ''} onChange={(e) => void act(() => invoke('account:profile', { grade: e.target.value || null }))}>
+            <option value="">Not set</option>
+            {Object.entries(GRADE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Row>
+        <Row title="Daily focus goal" desc={`Finished Pomodoro time in the last 7 days: ${week >= 60 ? `${Math.floor(week / 60)} h ${week % 60} min` : `${week} min`}.`}>
+          <select className={`${input} w-60`} value={a.focusGoalMin ?? ''} onChange={(e) => void act(() => invoke('account:profile', { focusGoalMin: e.target.value ? Number(e.target.value) : null }))}>
+            <option value="">No goal</option>
+            {[30, 50, 75, 100, 125, 150, 200, 250].map((m) => <option key={m} value={m}>{m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}` : `${m} min`} a day</option>)}
+          </select>
+        </Row>
+      </Panel>
+      <Panel className="mt-4" title="Signed in on" sub="Sign out a computer or browser you don’t use any more.">
+        {!devices ? <div className="text-[13px] text-ink-faint">Loading…</div> : devices.map((d) => (
+          <Row key={d.id} title={<span className="flex items-center gap-2">{PLATFORM_LABEL[d.platform] ?? d.platform}{d.current && <Badge>This one</Badge>}</span>} desc={`${d.appVersion ? `Classmate ${d.appVersion}. ` : ''}Last used ${new Date(d.lastUsedAt).toLocaleDateString()}.`}>
+            {!d.current && <button className={ghost} onClick={() => void act(async () => (await invoke('account:revoke', d.id), loadDevices()))}>Sign out</button>}
+          </Row>
+        ))}
+      </Panel>
+      {stored}
+      <Panel className="mt-4" title="Your data">
+        <Row title="Download what we keep" desc="A file with everything your account holds on our server."><button className={ghost} onClick={() => void act(() => invoke('account:export'))}><Download size={13} />Download</button></Row>
+        <Row title="Delete my account" desc="Removes everything above from our server right away. Your notes, tasks and settings on this computer stay.">
+          {confirmDelete ? (
+            <span className="flex gap-2">
+              <button className={ghost} onClick={() => setConfirmDelete(false)}>Keep it</button>
+              <button className="rounded-[9px] bg-ember px-3 py-1.5 text-[13px] font-medium text-white" onClick={() => void act(() => invoke('account:delete'), 'Your account is deleted.')}>Delete for good</button>
+            </span>
+          ) : <button className={ghost} onClick={() => setConfirmDelete(true)}><Trash2 size={13} />Delete account</button>}
+        </Row>
+      </Panel>
+      {msg && <div className="mt-3 text-[12.5px] text-ink-muted">{msg}</div>}
+    </>
+  );
+}
+
 // ---------- first run ----------
 // The step lives in settings (not component state), so quitting mid-setup — macOS's "Quit & Reopen" after
 // granting Screen Recording, a crash, a restart — resumes at the same step instead of starting over.
-const STEPS = ['name', 'ai', 'voice', 'permissions', 'calendar', 'ready'] as const;
-const STEP_TITLE: Record<(typeof STEPS)[number], string> = { name: 'You', ai: 'AI', voice: 'Voice', permissions: 'Permissions', calendar: 'Calendar', ready: 'Ready' };
+const STEPS = ['name', 'account', 'ai', 'voice', 'permissions', 'calendar', 'ready'] as const;
+const STEP_TITLE: Record<(typeof STEPS)[number], string> = { account: 'Account', name: 'You', ai: 'AI', voice: 'Voice', permissions: 'Permissions', calendar: 'Calendar', ready: 'Ready' };
 function Onboarding({ state, platform }: { state: State; platform: string }) {
   const s = state.settings;
   const step = Math.min(Math.max(0, s.onboardingStep), STEPS.length - 1);
@@ -1745,6 +1919,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
               <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
             </>
           )}
+          {cur === 'account' && (<><PageHeader title="Make your Classmate account" sub="Optional. It keeps your settings and focus time the same on every computer you use. Your notes, tasks and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
           {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="Claude with your own key unlocks everything, including Auto mode." /><AiSettings state={state} /></>)}
           {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
           {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}

@@ -1,9 +1,37 @@
-// Camera, microphone, screen and accessibility. macOS asks per permission; Windows asks for camera/mic in Settings
+// Camera, microphone, screen, accessibility and (macOS) browser automation. macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
 import { app, BrowserWindow, desktopCapturer, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 
-export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility';
+export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers';
+
+// "browsers" (macOS only): Automation permission to ask Chrome/Safari/Edge/Brave/Arc for the address of the open page.
+// Auto mode's sign-in only types a saved password after checking that address (shared/vault.ts), so without this
+// every automatic login is refused. macOS asks once per browser ("Classmate wants to control Google Chrome"), and
+// there's no way to check without asking. So: nothing is probed until the student clicks Turn on (or Turn on all);
+// after that, an answer is on record and checking never shows a prompt again.
+const BROWSERS = ['Google Chrome', 'Safari', 'Microsoft Edge', 'Brave Browser', 'Arc', 'Chromium', 'Vivaldi', 'Opera'];
+let browsersAsked = false;
+let browsersCache: { at: number; status: PermissionStatus } = { at: 0, status: 'not-determined' };
+const urlScript = (b: string) => (b === 'Safari' ? 'tell application "Safari" to return URL of current tab of front window' : `tell application "${b}" to return URL of active tab of front window`);
+const osa = (script: string, timeoutMs = 4000) =>
+  new Promise<{ ok: boolean; err: string }>((resolve) => execFile('/usr/bin/osascript', ['-e', script], { timeout: timeoutMs }, (e, _out, stderr) => resolve({ ok: !e, err: String(stderr || e?.message || '') })));
+/** Running browsers only: `tell application` would launch one that's closed. */
+const runningBrowsers = () =>
+  new Promise<string[]>((resolve) => execFile('/bin/ps', ['-axco', 'command'], { timeout: 3000 }, (e, out) => resolve(e ? [] : BROWSERS.filter((b) => out.split('\n').some((l) => l.trim() === b)))));
+async function browsersNow(prompt: boolean): Promise<PermissionStatus> {
+  if (process.platform !== 'darwin') return 'granted';
+  if (!prompt && !browsersAsked) return 'not-determined';
+  if (!prompt && Date.now() - browsersCache.at < 5000) return browsersCache.status;
+  const open = await runningBrowsers();
+  let status: PermissionStatus = open.length ? 'granted' : browsersCache.status === 'granted' ? 'granted' : 'unknown';
+  for (const b of open) {
+    const r = await osa(urlScript(b), prompt ? 60_000 : 4000); // the prompt waits for the student
+    if (!r.ok && /-1743|not authori[sz]ed/i.test(r.err)) status = 'denied'; // -1743: "Not authorized to send Apple events"
+  }
+  browsersCache = { at: Date.now(), status };
+  return status;
+}
 export type PermissionStatus = 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown';
 
 // "I switched Screen & System Audio Recording on and Classmate still says it needs it." macOS answers the usual
@@ -39,7 +67,10 @@ export const screenNeedsRestart = () => process.platform === 'darwin' && screenS
 
 export async function permissionStatusLive(): Promise<Record<PermissionKind, PermissionStatus>> {
   const s = permissionStatus();
-  if (process.platform === 'darwin') s.screen = await screenNow();
+  if (process.platform === 'darwin') {
+    s.screen = await screenNow();
+    s.browsers = await browsersNow(false);
+  }
   return s;
 }
 
@@ -51,6 +82,7 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       screen: screenSeen ? 'granted' : (systemPreferences.getMediaAccessStatus('screen') as PermissionStatus),
       // Asked live every time (AXIsProcessTrusted is not cached), so flipping it on shows up straight away.
       accessibility: systemPreferences.isTrustedAccessibilityClient(false) ? 'granted' : 'denied',
+      browsers: browsersAsked ? browsersCache.status : 'not-determined',
     };
   }
   if (process.platform === 'win32') {
@@ -59,9 +91,10 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       camera: systemPreferences.getMediaAccessStatus('camera') as PermissionStatus,
       screen: 'granted',
       accessibility: 'granted',
+      browsers: 'granted',
     };
   }
-  return { microphone: 'granted', camera: 'granted', screen: 'granted', accessibility: 'granted' };
+  return { microphone: 'granted', camera: 'granted', screen: 'granted', accessibility: 'granted', browsers: 'granted' };
 }
 
 export async function requestPermission(kind: PermissionKind): Promise<PermissionStatus> {
@@ -70,6 +103,14 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
     if (kind === 'accessibility') {
       systemPreferences.isTrustedAccessibilityClient(true); // shows the system prompt with a button to Settings
       return permissionStatus().accessibility;
+    }
+    if (kind === 'browsers') {
+      browsersAsked = true;
+      setBrowsersAsked?.(true);
+      const st = await browsersNow(true);
+      // Said no before: macOS won't ask again, the switch is under Privacy & Security → Automation.
+      if (st === 'denied') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation');
+      return st;
     }
     if (kind === 'screen') {
       // Asking for a capture source makes macOS add Classmate to the Screen Recording list (and show its prompt on
@@ -90,7 +131,9 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
  *  (microphone, camera), then the two that live in System Settings (Accessibility, Screen Recording). */
 export async function missingPermissions(): Promise<PermissionKind[]> {
   const s = await permissionStatusLive();
-  return (['microphone', 'camera', 'accessibility', 'screen'] as PermissionKind[]).filter((k) => s[k] !== 'granted');
+  // Browsers counts as missing only before it's been asked, or when a browser said no: with no browser open there's
+  // nothing to check, and that mustn't nag.
+  return (['microphone', 'camera', 'accessibility', 'screen', 'browsers'] as PermissionKind[]).filter((k) => (k === 'browsers' ? s.browsers === 'not-determined' || s.browsers === 'denied' : s[k] !== 'granted'));
 }
 
 /** One button, all of them. Returns what is still missing afterwards (System Settings switches need the student). */
@@ -101,6 +144,13 @@ export async function requestAll(): Promise<PermissionKind[]> {
     if (k === 'accessibility' || k === 'screen') await new Promise((r) => setTimeout(r, 900));
   }
   return missingPermissions();
+}
+
+/** Remember across launches that the student was asked (store.ts keeps it), so checks never prompt. */
+let setBrowsersAsked: ((v: boolean) => void) | null = null;
+export function initBrowsersAsked(asked: boolean, save: (v: boolean) => void) {
+  browsersAsked = asked;
+  setBrowsersAsked = save;
 }
 
 /** The bundle id macOS keys permissions to (package.json build.appId). In dev the app runs as Electron, so skip. */

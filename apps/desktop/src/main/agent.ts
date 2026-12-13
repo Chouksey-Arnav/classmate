@@ -457,7 +457,7 @@ export class Agent {
     // Like a password manager: no override on a mismatch. A "fill anyway?" button is what phishing pages
     // (or a prompt injection steering the agent) need, and a rushed student will press it.
     if (!tab?.url) {
-      return `Classmate can’t read this browser’s address, so it won’t type the “${cred.label}” password. Ask the student to sign in themselves.`;
+      return `Classmate can’t read this browser’s address, so it won’t type the “${cred.label}” password. Ask the student to sign in themselves, or to turn on “Read the page address” in Classmate → Settings → Permissions so you can next time.`;
     }
     if (!credentialMatchesUrl(cred.origin, tab.url)) {
       let host = tab.url;

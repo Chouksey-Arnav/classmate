@@ -15,6 +15,13 @@ export default function Terms() {
       <h2>Who can use Classmate</h2>
       <p>You must be 13 or older. If you’re under 18, use Classmate with your parent’s or guardian’s permission.</p>
 
+      <h2>Your Classmate account</h2>
+      <p>
+        An account is optional. To make one you must be 13 or older and tell us your age range truthfully. Keep access to your email account safe: anyone who
+        can read your email can sign in. You can sign out any device and delete your account at any time from Settings → Account or the web app. We may
+        close accounts used to misuse the service.
+      </p>
+
       <h2>Use Classmate to learn</h2>
       <p>
         Classmate is a study aid. You are responsible for following your school’s academic integrity rules. Don’t use Classmate to submit work that isn’t
@@ -44,7 +51,7 @@ export default function Terms() {
       </ul>
 
       <h2>Third-party services</h2>
-      <p>Features that use your own Claude, Gemini or Fish Audio key are also governed by Anthropic’s, Google’s and Fish Audio’s terms.</p>
+      <p>Features that use your own Claude, Gemini or Fish Audio key are also governed by Anthropic’s, Google’s and Fish Audio’s terms. Sign-in codes are delivered by Brevo, and account data is stored with Supabase (see the Privacy Policy).</p>
 
       <h2>Contact</h2>
       <p>

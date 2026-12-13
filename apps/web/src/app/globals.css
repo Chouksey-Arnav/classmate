@@ -416,3 +416,49 @@ h3 { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.
   .install { grid-template-columns: 1fr; }
   .download .btn.link { padding-left: 0; }
 }
+
+/* ---------- /app: tasks, Pomodoro, account (components/app/StudyApp.tsx) ---------- */
+.st { width: min(1080px, 100% - 40px); margin: 0 auto; padding: 28px 0 64px; }
+.st-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
+.st-brand { font-family: var(--font-serif), Georgia, serif; font-size: 26px; color: var(--ink); text-decoration: none; }
+.st-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 820px) { .st-grid { grid-template-columns: 1fr; } }
+.st-grid > section, .st-grid > aside { display: grid; gap: 20px; }
+.st-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+.st-title { font-size: 22px; margin: 0 0 12px; }
+.st-sub { font-size: 13px; font-weight: 600; color: var(--ink-muted); margin: 16px 0 8px; }
+.st-muted { color: var(--ink-muted); font-size: 14px; line-height: 1.6; margin: 0 0 10px; }
+.st-note { color: var(--ink-faint); font-size: 13px; line-height: 1.6; margin: 0 4px; }
+.st-center { text-align: center; justify-content: center; }
+.st-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.st-mt { margin-top: 12px; }
+.st-grow { flex: 1; min-width: 0; }
+.st-full { width: 100%; }
+.st-input { height: 38px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 12px; font: inherit; font-size: 14px; background: var(--paper); color: var(--ink); }
+.st-input:focus { outline: 2px solid var(--ember-soft); border-color: var(--ember); }
+.st-code { width: 170px; text-align: center; letter-spacing: 0.3em; font-family: var(--font-mono), monospace; font-size: 20px; }
+.st-clock { font-family: var(--font-mono), monospace; font-size: clamp(56px, 9vw, 84px); text-align: center; letter-spacing: -0.02em; margin: 8px 0 4px; color: var(--ink); }
+.st-num { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); margin: 0 12px 12px 0; }
+.st-num input { width: 64px; height: 36px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 8px; font: inherit; background: var(--paper); }
+.st-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.st-list li { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); font-size: 15px; }
+.st-list li:first-child { border-top: 0; }
+.st-list.done li span { color: var(--ink-faint); text-decoration: line-through; }
+.st-list input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--ember); }
+.st-due { font-size: 12.5px; color: var(--ink-muted); background: var(--card); border-radius: 999px; padding: 2px 9px; }
+.st-due.late { color: var(--danger); background: var(--danger-soft); }
+.st-x { border: 0; background: none; color: var(--ink-faint); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.st-x:hover { color: var(--ink); }
+.st-chip { border: 1px solid var(--line-strong); background: var(--paper); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink-muted); }
+.st-chip.on { border-color: var(--ember); background: var(--ember-soft); color: var(--ink); font-weight: 500; }
+.st-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: var(--ink-muted); margin: 14px 0; }
+.st-check input { margin-top: 4px; }
+.st-err { color: var(--danger); font-size: 13.5px; margin: 10px 0 0; }
+.st-stat { display: flex; gap: 28px; margin: 6px 0 10px; }
+.st-stat b { display: block; font-size: 28px; font-weight: 600; color: var(--ink); }
+.st-stat span { font-size: 13px; color: var(--ink-muted); }
+.st-bar { height: 6px; background: var(--card); border-radius: 999px; overflow: hidden; margin-bottom: 14px; }
+.st-bar i { display: block; height: 100%; background: var(--ember); border-radius: 999px; }
+.st-field { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--ink-muted); }
+.st-danger { background: var(--danger); color: #fff; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }

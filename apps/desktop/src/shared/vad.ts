@@ -15,9 +15,21 @@ export type EndpointConfig = {
   maxMs: number;
   /** Minimum speech before a silence may end the turn (a lone "um" shouldn't). */
   minSpeechMs: number;
+  /** Once we know how loud the student is, sound quieter than this share of their voice isn't them still talking. */
+  voiceShare: number;
+  /** A sound must last this long to count as "still talking" (a click, a cough-chunk or a door doesn't). */
+  minRunMs: number;
 };
 
-export const DEFAULT_ENDPOINT: EndpointConfig = { silenceMs: 1400, noSpeechMs: 6500, maxMs: 30_000, minSpeechMs: 350 };
+// Dec 2026: "when I'm done speaking it takes a lot of time". The old turn end compared every chunk with the room
+// noise learned BEFORE the student spoke, and stopped learning once they did. Classmates talking, music or a TV across
+// the room kept counting as "still talking", so a turn ran to the 30 s cap and only then went to Whisper. Now:
+//  - the student's own voice level is learned during the turn, and sound well under it (other people, further away)
+//    doesn't keep the turn open;
+//  - the room's noise keeps being learned during the turn (a fan that comes on mid-question);
+//  - a single short burst (a click, a desk knock) doesn't reset the silence timer;
+//  - 1.2 s of silence ends the turn (was 1.4 s). Target: an answer starting ~4 s after the student stops.
+export const DEFAULT_ENDPOINT: EndpointConfig = { silenceMs: 1200, noSpeechMs: 6500, maxMs: 30_000, minSpeechMs: 350, voiceShare: 0.3, minRunMs: 150 };
 
 export type EndpointState = {
   startedAt: number;
@@ -26,9 +38,13 @@ export type EndpointState = {
   speechMs: number;
   lastSpeechAt: number;
   heardSpeech: boolean;
+  /** The student's own speaking level (RMS), learned from their speech in this turn. 0 until known. */
+  voice: number;
+  /** How long the current run of loud-enough chunks has lasted. */
+  runMs: number;
 };
 
-export const newEndpoint = (now: number, noise = 0.004): EndpointState => ({ startedAt: now, noise: Math.max(0.002, noise), speechMs: 0, lastSpeechAt: 0, heardSpeech: false });
+export const newEndpoint = (now: number, noise = 0.004): EndpointState => ({ startedAt: now, noise: Math.max(0.002, noise), speechMs: 0, lastSpeechAt: 0, heardSpeech: false, voice: 0, runMs: 0 });
 
 /** Is this chunk speech? Clearly above the noise floor, and above an absolute floor so a silent room isn't "speech". */
 export const isSpeech = (rms: number, noise: number) => rms > Math.max(0.012, noise * 3.2);
@@ -39,20 +55,41 @@ export function updateNoise(noise: number, rms: number): number {
   return Math.min(0.08, Math.max(0.002, noise + (rms - noise) * k));
 }
 
+/** Is this chunk the student still talking (not the room, not someone else further away)? */
+export function isStudent(st: EndpointState, rms: number, cfg: EndpointConfig = DEFAULT_ENDPOINT): boolean {
+  if (!isSpeech(rms, st.noise)) return false;
+  return st.voice === 0 || rms >= st.voice * cfg.voiceShare;
+}
+
 export type EndpointVerdict = 'listening' | 'done' | 'no-speech' | 'max';
 
 /** Feed one chunk (its RMS and duration). Returns whether the turn is over. Mutates `st`. */
 export function stepEndpoint(st: EndpointState, rms: number, chunkMs: number, now: number, cfg: EndpointConfig = DEFAULT_ENDPOINT): EndpointVerdict {
-  if (isSpeech(rms, st.noise)) {
+  if (isStudent(st, rms, cfg)) {
+    st.runMs += chunkMs;
     st.speechMs += chunkMs;
-    st.lastSpeechAt = now;
+    // Their level: a slow average of their speech, learned once there's enough of it to trust.
+    st.voice = st.speechMs < cfg.minSpeechMs ? 0 : st.voice === 0 ? rms : st.voice + (rms - st.voice) * 0.08;
+    // A burst shorter than minRunMs (a click) doesn't count as still talking, except at the very start of the turn.
+    if (st.runMs >= cfg.minRunMs || !st.heardSpeech) st.lastSpeechAt = now;
     if (st.speechMs >= cfg.minSpeechMs) st.heardSpeech = true;
-  } else if (!st.heardSpeech) {
-    st.noise = updateNoise(st.noise, rms);
+  } else {
+    st.runMs = 0;
+    // Keep learning the room, during the turn too (a fan that comes on mid-question), but never from loud chunks
+    // that are probably the student's own quieter syllables.
+    if (!st.heardSpeech || rms < Math.max(0.012, st.noise * 3.2)) st.noise = updateNoise(st.noise, rms);
   }
   if (now - st.startedAt >= cfg.maxMs) return st.heardSpeech ? 'max' : 'no-speech';
   if (!st.heardSpeech) return now - st.startedAt >= cfg.noSpeechMs ? 'no-speech' : 'listening';
   return now - st.lastSpeechAt >= cfg.silenceMs ? 'done' : 'listening';
+}
+
+/** How much of the recording to send to Whisper: up to the last real speech plus a short tail (trailing room noise
+ * is where Whisper invents words). Returns a sample count, or the full length when nothing's known. */
+export function keepSamples(total: number, sampleRate: number, st: { startedAt: number; lastSpeechAt: number } | null, startOffsetS: number, tailMs = 350): number {
+  if (!st || st.lastSpeechAt <= st.startedAt) return total;
+  const keepS = startOffsetS + (st.lastSpeechAt - st.startedAt + tailMs) / 1000;
+  return Math.min(total, Math.max(0, Math.ceil(keepS * sampleRate)));
 }
 
 export const rms = (buf: ArrayLike<number>) => {

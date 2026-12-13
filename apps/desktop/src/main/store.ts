@@ -53,7 +53,8 @@ const DEFAULTS: State = {
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 4,
+    layoutVersion: 5,
+    browsersAsked: false,
     googleScopes: '',
     classroomSync: true,
     autoProvider: 'gemini',
@@ -109,6 +110,11 @@ export function loadStore(dir = app.getPath('userData')): State {
           if (state.settings.geminiModels[job] === old) state.settings.geminiModels[job] = GEMINI_DEFAULTS[job];
         }
         state.settings.layoutVersion = 4;
+      }
+      // v5: setup gained an "Account" step after "You". Someone mid-setup stays on the step they were on.
+      if ((state.settings.layoutVersion ?? 4) < 5) {
+        if (!state.settings.onboarded && state.settings.onboardingStep >= 1) state.settings.onboardingStep += 1;
+        state.settings.layoutVersion = 5;
       }
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');

@@ -120,6 +120,7 @@ export default function Home() {
             <a href="#guardrails">Guardrails</a>
             <a href="#install">Install</a>
             <a href="#faq">FAQ</a>
+            <Link href="/app">Tasks &amp; timer</Link>
           </nav>
           <div className="nav-end">
             <Link className="text" href="/support">
