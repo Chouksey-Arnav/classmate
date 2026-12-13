@@ -26,6 +26,12 @@ Firebase: the account is keyed by a **fingerprint of the email, never the email 
 - **Web:** the browser never holds the token. `apps/web/src/app/api/account/[...path]` keeps it in an httpOnly,
   Secure, SameSite=Lax cookie scoped to `/api/account`, and writes need `x-classmate: 1` (CSRF guard).
 
+## Live project
+Supabase project `classmate` (ref `fswtipaajefyxgqdbfop`, us-west-2, org "Classmate AI Agent"). Both migrations
+and the `api` function (v1, JWT verification off) are deployed. API: `https://fswtipaajefyxgqdbfop.supabase.co/functions/v1/api`. It is the
+default in the desktop build and the web proxy; `CLASSMATE_API_URL` overrides it.
+Still needed: the Brevo secrets (step 5). Until then `/auth/start` answers `503 email_not_configured`.
+
 ## Switching it on (one time)
 1. **Create the project** (Supabase dashboard or the MCP connector), any region near your students.
 2. **Apply the migrations** in order (dashboard SQL editor, `supabase db push`, or the MCP `apply_migration`).

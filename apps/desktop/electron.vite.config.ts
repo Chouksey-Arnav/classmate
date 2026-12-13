@@ -18,7 +18,7 @@ export default defineConfig({
       // for installed apps (Google's own docs), but it still lives in an env var so forks don't reuse ours.
       // The Classmate account API (Supabase Edge Function "api", see supabase/README.md). Not a secret: it's a public
       // URL, and every route needs a session token. https only, like the backend above.
-      __CLASSMATE_API__: JSON.stringify(/^https:\/\/[^\s/]+/.test(process.env.CLASSMATE_API_URL ?? '') ? process.env.CLASSMATE_API_URL!.replace(/\/+$/, '') : ''),
+      __CLASSMATE_API__: JSON.stringify(/^https:\/\/[^\s/]+/.test(process.env.CLASSMATE_API_URL ?? '') ? process.env.CLASSMATE_API_URL!.replace(/\/+$/, '') : 'https://fswtipaajefyxgqdbfop.supabase.co/functions/v1/api'),
       __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_ID ?? ''),
       __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.CLASSMATE_GOOGLE_CLIENT_SECRET ?? ''),
     },

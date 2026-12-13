@@ -7,7 +7,8 @@
 // (optional, the same value as the function's secret, so its rate limits see the student's IP and not ours).
 import type { NextRequest } from 'next/server';
 
-const API = (process.env.CLASSMATE_API_URL ?? '').replace(/\/+$/, '');
+// The live account API (not a secret). CLASSMATE_API_URL overrides it, e.g. for a staging project.
+const API = (process.env.CLASSMATE_API_URL || 'https://fswtipaajefyxgqdbfop.supabase.co/functions/v1/api').replace(/\/+$/, '');
 const COOKIE = 'cm_session';
 const MAX_AGE = 90 * 24 * 3600;
 const ALLOWED: [string, RegExp][] = [
