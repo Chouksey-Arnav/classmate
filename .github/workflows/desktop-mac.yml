@@ -114,7 +114,9 @@ jobs:
               const file = `Classmate-mac-${arch}.dmg`, buf = fs.readFileSync(`dist/${file}`);
               mac[arch] = { file, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
             }
-            const notes = `Built from ${process.env.GITHUB_SHA.slice(0, 7)}.`;
+            // What's new = the commit's subject line (a squash-merged PR's title), shown in the app's update button.
+            const subject = require("child_process").execSync("git log -1 --format=%s").toString().trim().slice(0, 200);
+            const notes = subject || `Built from ${process.env.GITHUB_SHA.slice(0, 7)}.`;
             fs.writeFileSync("dist/classmate-update.json", JSON.stringify({ version, notes, mac }, null, 2));
           '
           cat dist/classmate-update.json

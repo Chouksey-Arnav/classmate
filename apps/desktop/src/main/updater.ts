@@ -16,8 +16,12 @@ import { assetUrl, cannotUpdateFrom, isNewer, parseManifest, type UpdateArch } f
 
 const REPO = 'Chouksey-Arnav/classmate';
 const FEED = `https://github.com/${REPO}/releases/latest/download/classmate-update.json`;
-const FIRST_CHECK_MS = 20_000;
-const EVERY_MS = 4 * 60 * 60 * 1000;
+// There is no push channel from GitHub to the app, so "real time" means: check right after launch, every 30 minutes,
+// whenever the Mac wakes up, and whenever the student comes back to the Classmate window (at most every 5 minutes).
+// The feed is a static release file on GitHub's CDN (no API rate limit), so frequent checks cost nothing.
+const FIRST_CHECK_MS = 5_000;
+const EVERY_MS = 30 * 60 * 1000;
+const NUDGE_GAP_MS = 5 * 60 * 1000;
 
 export type UpdateStatus = 'unsupported' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'error';
 export interface UpdateState {
@@ -72,9 +76,11 @@ async function sha256(file: string) {
 export async function checkForUpdates(manual = false): Promise<UpdateState> {
   const reason = whyUnsupported();
   if (reason) return (set({ status: 'unsupported', message: reason }), state);
-  if (busy || installing || state.status === 'ready') return state;
+  if (busy || installing) return state;
   busy = true;
-  set({ status: 'checking', message: undefined });
+  // An update that's already downloaded stays offered while we look for an even newer one.
+  const ready = state.status === 'ready' && readyDmg && existsSync(readyDmg);
+  if (!ready) set({ status: 'checking', message: undefined });
   try {
     const res = await net.fetch(`${FEED}?t=${Date.now()}`, { cache: 'no-store' });
     if (res.status === 404) return (set({ status: 'current', checkedAt: Date.now() }), state); // no release with a feed yet
@@ -82,6 +88,7 @@ export async function checkForUpdates(manual = false): Promise<UpdateState> {
     const manifest = parseManifest(await res.json());
     if (!manifest) throw new Error('update feed was malformed');
     if (!isNewer(manifest.version, state.current)) return (set({ status: 'current', checkedAt: Date.now() }), state);
+    if (ready && manifest.version === state.available) return (set({ checkedAt: Date.now() }), state);
     const arch: UpdateArch = process.arch === 'arm64' ? 'arm64' : 'x64';
     const asset = manifest.mac[arch];
     if (!asset) throw new Error(`no ${arch} build in ${manifest.version}`);
@@ -116,7 +123,9 @@ export async function checkForUpdates(manual = false): Promise<UpdateState> {
     set({ status: 'ready', available: manifest.version, notes: manifest.notes, progress: 1, checkedAt: Date.now() });
   } catch (e) {
     // Quiet for background checks (offline is normal); visible when the student pressed "Check now".
-    set({ status: manual ? 'error' : 'idle', message: e instanceof Error ? e.message : String(e), checkedAt: Date.now() });
+    const message = e instanceof Error ? e.message : String(e);
+    if (ready) set({ checkedAt: Date.now() }); // keep offering what we already have
+    else set({ status: manual ? 'error' : 'idle', message, checkedAt: Date.now() });
   } finally {
     busy = false;
   }
@@ -166,6 +175,18 @@ function handOff(relaunch: boolean): boolean {
   });
   child.unref();
   return true;
+}
+
+/** Look again soon (window focus, wake from sleep), but not more than every few minutes. */
+export function nudgeUpdater() {
+  if (Date.now() - (state.checkedAt ?? 0) > NUDGE_GAP_MS) void checkForUpdates();
+}
+
+/** The one "Update" button: install if it's downloaded, otherwise check + download now and install as soon as it's in. */
+export async function updateNow(beforeQuit: () => void): Promise<UpdateState> {
+  if (state.status !== 'ready') await checkForUpdates(true);
+  if (state.status === 'ready') installNow(beforeQuit);
+  return state;
 }
 
 /** "Restart to update". */
