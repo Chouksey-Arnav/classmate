@@ -1060,6 +1060,10 @@ function AiSettings({ state }: { state: State }) {
             <div><Label>Model for Learn, Auto and on-screen help</Label><Debounced value={s.model} onSave={(v) => setSettings({ model: v.trim() || 'claude-opus-5-5' })} /></div>
             <div><Label>Model for quick questions</Label><Debounced value={s.quickModel} onSave={(v) => setSettings({ quickModel: v.trim() || 'claude-opus-5-5' })} /></div>
           </div>
+          <label className="mt-4 flex items-start gap-2.5 text-[13px]">
+            <input type="checkbox" checked={s.fastReplies} onChange={(e) => void setSettings({ fastReplies: e.target.checked })} className="mt-0.5 accent-[#D85934]" />
+            <span>Faster answers<span className="block text-[11.5px] leading-snug text-ink-muted">Quick questions and Learn use Claude’s fast mode: replies come about twice as fast and cost about twice as much on your Anthropic bill. Works with Claude Opus 5.5.</span></span>
+          </label>
         </Panel>
       )}
       {s.provider === 'gemini' && (

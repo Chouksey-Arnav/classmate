@@ -65,3 +65,30 @@ test('intents: adding tasks by voice', () => {
   assert.equal(p('task').kind, 'tasks');
   assert.equal(p('show my daily to-dos').kind, 'tasks');
 });
+
+test('open any installed app by what they say', async () => {
+  const { matchInstalledApp } = await import('../apps.ts');
+  const apps = [
+    { name: 'GarageBand', path: '/Applications/GarageBand.app' },
+    { name: 'Visual Studio Code', path: '/Applications/Visual Studio Code.app' },
+    { name: 'Adobe Photoshop 2026', path: '/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app' },
+    { name: 'Microsoft Teams', path: 'C:\\...\\Microsoft Teams.lnk' },
+    { name: 'zoom.us', path: '/Applications/zoom.us.app' },
+    { name: 'Minecraft Launcher', path: '/Applications/Minecraft Launcher.app' },
+    { name: 'Minecraft Launcher Helper', path: '/x' },
+    { name: 'Notes', path: '/System/Applications/Notes.app' },
+    { name: 'Logic Pro', path: '/Applications/Logic Pro.app' },
+  ];
+  const m = (t: string) => matchInstalledApp(t, apps)?.name ?? null;
+  assert.equal(m('garage band'), 'GarageBand');
+  assert.equal(m('GarageBand app'), 'GarageBand');
+  assert.equal(m('vs code'), 'Visual Studio Code');
+  assert.equal(m('photoshop'), 'Adobe Photoshop 2026');
+  assert.equal(m('teams'), 'Microsoft Teams');
+  assert.equal(m('minecraft'), 'Minecraft Launcher');
+  assert.equal(m('logic'), 'Logic Pro');
+  assert.equal(m('the notes app'), 'Notes');
+  assert.equal(m('a'), null);
+  assert.equal(m('my homework'), null);
+  assert.equal(m('pro'), null);
+});

@@ -69,6 +69,9 @@ export function Presence() {
   const [card, setCard] = useState<Card | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [cam, setCam] = useState<Cam | null>(null);
+  // Get Claude ready while they're still talking / framing the page (main/ai.ts warmClaude; throttled there).
+  const camOn = !!cam;
+  useEffect(() => void (camOn && invoke('chat:warm', 'learn').catch(() => {})), [camOn]);
   const [wake, setWake] = useState<WakeState>('off');
   const [wakeNote, setWakeNote] = useState<string | undefined>();
   /** Speech ended and Whisper is turning it into text (the waves settle). */
@@ -184,7 +187,10 @@ export function Presence() {
             setWake(e.state!);
             setWakeNote(e.detail);
             if (e.state !== 'capturing') setLevel(0);
-            if (e.state === 'capturing') setTranscribing(false);
+            if (e.state === 'capturing') {
+              setTranscribing(false);
+              void invoke('chat:warm', 'ask').catch(() => {});
+            }
             break;
           case 'wake':
             hush();
@@ -553,6 +559,7 @@ export function Presence() {
     setCam(null);
   };
   const startTyping = () => {
+    void invoke('chat:warm', 'ask').catch(() => {});
     setOpen(true);
     setTyping(true);
     void invoke('presence:focus', { focus: true });
@@ -592,17 +599,27 @@ export function Presence() {
     const r = extractRich(lastAnswer.text);
     return r.visuals.length > 0 || r.choices.length > 0 || !!r.timerMinutes || plainText(r.visible).length > 150;
   })();
+  // Waiting for the first words: say what's happening, and if it's slow, say so (a blank wait reads as "broken").
+  const waitingId = lastAnswer?.streaming && !lastAnswer.text ? lastAnswer.id : null;
+  const waitingOnImage = !!waitingId && !!chat.msgs[chat.msgs.length - 2]?.image;
+  const [slowId, setSlowId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!waitingId) return;
+    const t = window.setTimeout(() => setSlowId(waitingId), 6000);
+    return () => window.clearTimeout(t);
+  }, [waitingId]);
+  const waitLine = waitingId === slowId ? 'Still on it, almost there…' : waitingOnImage ? 'Looking at your page…' : 'Thinking…';
   const caption = useMemo(() => {
     if (hint) return { text: hint, tone: 'hint' as const };
     if (capturing) return { text: '', tone: 'quiet' as const }; // the voice waves say it; never the half-heard words
     if (cam) return { text: cam.reason || (cam.auto ? 'Hold your page up. I’ll snap when it’s steady.' : 'Camera is on.'), tone: 'quiet' as const };
     if (activeRun && hands) return { text: `${activeRun.mode === 'auto' ? 'Auto' : 'Working'} · ${lastStep(activeRun)}`, tone: 'quiet' as const };
     if (toast) return { text: toast, tone: 'quiet' as const };
-    if (lastAnswer?.streaming && !lastAnswer.text) return { text: 'Thinking…', tone: 'quiet' as const };
+    if (waitingId) return { text: waitLine, tone: 'quiet' as const };
     if (lastAnswer) return { text: lastAnswer.error ? lastAnswer.text : plainText(extractRich(lastAnswer.text).visible).replace(/\s+/g, ' '), tone: lastAnswer.error ? ('error' as const) : ('live' as const) };
     if (wake === 'error' && wakeNote) return { text: wakeNote, tone: 'error' as const };
     return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : wake === 'ready' ? 'Click the mic to talk, or here to type' : 'Click here to type a question', tone: 'quiet' as const };
-  }, [activeRun, cam, capturing, hands, hint, lastAnswer, toast, wake, wakeNote]);
+  }, [activeRun, cam, capturing, hands, hint, lastAnswer, toast, waitingId, waitLine, wake, wakeNote]);
 
   if (!settings) return null;
   const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || !!activeRun;

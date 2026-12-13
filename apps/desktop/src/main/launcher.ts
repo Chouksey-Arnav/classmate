@@ -1,7 +1,9 @@
-// "Open X": saved quick links first, then installed apps, then the website.
+// "Open X": saved quick links first, then apps Classmate knows (installed → app, else the website), then any other
+// installed app by name (installedApps.ts), then a web address.
 import { shell } from 'electron';
 import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
-import { asUrl, findDesktopApp, planOpen } from '../shared/apps.ts';
+import { asUrl, findDesktopApp, matchInstalledApp, planOpen } from '../shared/apps.ts';
+import { installedApps } from './installedApps.ts';
 import { getHands } from './hands/index.ts';
 import { getState } from './store.ts';
 
@@ -18,6 +20,18 @@ export async function openTarget(target: string): Promise<string> {
   if (app) {
     const where = await hands.installed({ mac: app.mac, win: app.win }).catch(() => null);
     if (where) found.set(app.name, where);
+  }
+  // Not one Classmate knows by name, or a known one whose app isn't installed: look through everything installed.
+  if (!found.size) {
+    const any = matchInstalledApp(target, installedApps());
+    if (any) {
+      try {
+        await hands.openApp(any.path);
+        return `Opening ${any.name}.`;
+      } catch {
+        /* fall through to the website or "I don't know" */
+      }
+    }
   }
   const plan = planOpen(target, (a) => found.has(a.name));
   if (plan.how === 'app') {

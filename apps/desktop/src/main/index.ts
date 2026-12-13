@@ -12,7 +12,7 @@ import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft
 import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
-import { ClassmateError, complete, streamAnswer, validateAnthropicKey, type Turn } from './ai.ts';
+import { ClassmateError, complete, streamAnswer, validateAnthropicKey, warmClaude, type Turn } from './ai.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
@@ -416,6 +416,7 @@ function registerIpc() {
     }
   });
   handle('chat:cancel', (chatId: string) => chats.get(chatId)?.abort());
+  handle('chat:warm', (mode: string) => warmClaude(mode === 'learn' ? 'learn' : 'ask', buildContext({})));
 
   handle('screen:capture', async () => {
     const shot = await captureScreen(1568);
