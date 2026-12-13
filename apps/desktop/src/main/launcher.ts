@@ -8,6 +8,12 @@ import { getHands } from './hands/index.ts';
 import { getState } from './store.ts';
 
 export async function openTarget(target: string): Promise<string> {
+  // A full web address goes straight to the browser: "https://docs.google.com/document/d/…" is that document, not
+  // "the Google Docs app" (it used to match the app name first and open the wrong page).
+  if (/^https?:\/\/\S+$/i.test(target.trim())) {
+    await shell.openExternal(target.trim());
+    return `Opened ${new URL(target.trim()).hostname}.`;
+  }
   const link = findQuickLink(target, getState().links);
   if (link) {
     await shell.openExternal(link.url);

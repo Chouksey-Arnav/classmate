@@ -8,7 +8,7 @@
 //  - links, searches and calendar events it was asked for happen straight away (shared/actions.ts).
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, ChevronUp, Clock3, Mic, Monitor, Pause, Play, Square, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, ChevronUp, Clock3, ImagePlus, Mic, Monitor, Pause, Play, Square, X } from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
 import { WakeLogoRibbon } from '../brand/components/WakeLogoRibbon.tsx';
 import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
@@ -46,6 +46,31 @@ type Card =
 type Mode = 'learn' | 'ask';
 /** Camera session: who asked (the student, the model, or an Auto run waiting on a photo) and for what. */
 type Cam = { question: string | null; auto: boolean; reqId?: string; reason?: string };
+type Pic = { base64: string; mediaType: 'image/jpeg'; url: string };
+
+/** Any picture the browser can open (JPG, PNG, WebP, GIF, a screenshot) → a JPEG no bigger than the models need.
+ *  A 12-megapixel phone photo is ~6 MB of base64; shrunk to 1600 px it's ~300 KB and answers several seconds sooner. */
+async function toPic(file: Blob): Promise<Pic> {
+  if (!file.type.startsWith('image/')) throw new Error('That isn’t a picture. Drop a photo or a screenshot.');
+  if (file.size > 40 * 1024 * 1024) throw new Error('That picture is too big. Try a smaller one.');
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch {
+    throw new Error(/heic|heif/i.test(file.type) ? 'I can’t open iPhone HEIC photos yet. Export it as a JPG, or take a screenshot of it.' : 'I couldn’t open that picture. Try a JPG or PNG.');
+  }
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * scale));
+  c.height = Math.max(1, Math.round(bmp.height * scale));
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; // transparent PNGs would turn black in a JPEG
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const url = c.toDataURL('image/jpeg', 0.85);
+  return { base64: url.split(',')[1], mediaType: 'image/jpeg', url };
+}
 
 const SNAP_PROMPT = 'Here’s my work. Look at it and help me with the next step.';
 const PILL_W = 368;
@@ -60,6 +85,11 @@ export function Presence() {
   settingsRef.current = settings;
 
   const [input, setInput] = useState('');
+  /** A photo they attached, pasted or dropped, waiting for their question (or sent as is with Enter). */
+  const [pic, setPic] = useState<Pic | null>(null);
+  const picRef = useRef<Pic | null>(null);
+  picRef.current = pic;
+  const fileRef = useRef<HTMLInputElement>(null);
   const [typing, setTyping] = useState(false);
   // Boot moment every launch: the mark opens into a voice wave and settles back into the icon (~2 s).
   const [boot, setBoot] = useState<'off' | 'open' | 'close'>(() => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'open'));
@@ -305,6 +335,7 @@ export function Presence() {
     for (const l of a.links) void invoke<string>('links:add', l).then(() => flash(`Saved link “${l.name}”. Say “open ${l.name}” any time.`)).catch((e) => flash(errorText(e)));
     for (const o of a.open) void (/^https?:\/\//i.test(o) ? invoke('open:url', o) : invoke('open:target', o)).catch(() => {});
     for (const ev of a.events) void invoke<string>('calendar:add', ev).then(flash).catch((e) => flash(errorText(e)));
+    if (a.tasks.length) void invoke<{ say: string }>('tasks:addAndShow', a.tasks).then((r) => flash(r.say)).catch((e) => flash(errorText(e)));
     for (const n of a.notes) void invoke<string>('notes:add', { title: n.title, body: n.body, source: 'classmate' }).then(() => flash(`Saved a note: “${n.title}”. It’s in Notes.`)).catch((e) => flash(errorText(e)));
     if (a.quiz) {
       // What they've been studying in this chat is the quiz's material (the tags stripped, newest last).
@@ -388,7 +419,7 @@ export function Presence() {
       }
       if (card.type === 'briefing-offer') {
         if (yes) void writeNotes(card.runId, 3, null); // no length given: short (students rarely want to read much)
-        else setCard(null);
+        else (void invoke('inbox:answer', { runId: card.runId, yes: false }), setCard(null));
         return true;
       }
       return false;
@@ -399,11 +430,18 @@ export function Presence() {
   const handle = useCallback(
     async (raw: string, voice: boolean) => {
       const text = raw.trim();
-      if (!text) return;
+      const photo = picRef.current;
+      if (!text && !photo) return;
       voiceTurn.current = voice;
       setInput('');
       setTyping(false);
       setOpen(true);
+      // A photo they added: it goes with whatever they typed (or a plain "help me with this").
+      if (photo) {
+        setPic(null);
+        lastUserText.current = text;
+        return ask(text || 'Help me with this.', { image: { base64: photo.base64, mediaType: photo.mediaType }, mode: 'learn' });
+      }
       // "Add to my to-do list" … "What should I add?" … this is the answer.
       if (awaitingTask.current) {
         awaitingTask.current = false;
@@ -417,7 +455,7 @@ export function Presence() {
       if (card?.type === 'briefing-offer') {
         const imp = notesLengthFrom(text);
         if (imp !== null) return void writeNotes(card.runId, imp, text);
-        if (parseDesktopIntent(text).kind === 'no') return void (setCard(null), reply(text, 'Okay, no notes.', false));
+        if (parseDesktopIntent(text).kind === 'no') return void (void invoke('inbox:answer', { runId: card.runId, yes: false }), setCard(null), reply(text, 'Okay, no notes.', false));
       }
       const intent = parseDesktopIntent(text);
       if ((intent.kind === 'yes' || intent.kind === 'no') && (await answerCard(intent.kind === 'yes'))) return;
@@ -612,6 +650,32 @@ export function Presence() {
     window.setTimeout(() => inputRef.current?.focus(), 40);
   };
 
+  // ----- photos: the attach button, paste (⌘V) and drag-and-drop all land here -----
+  const addPic = useCallback(
+    async (file: Blob | null | undefined) => {
+      if (!file) return;
+      try {
+        setPic(await toPic(file));
+        setOpen(true);
+        setTyping(true);
+        void invoke('presence:focus', { focus: true });
+        void invoke('chat:warm', 'learn').catch(() => {});
+        window.setTimeout(() => inputRef.current?.focus(), 40);
+      } catch (e) {
+        flash(errorText(e));
+      }
+    },
+    [flash],
+  );
+  const onPaste = (e: React.ClipboardEvent) => {
+    const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'));
+    if (f) (e.preventDefault(), void addPic(f));
+  };
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    void addPic([...e.dataTransfer.files].find((x) => x.type.startsWith('image/')) ?? e.dataTransfer.files[0]);
+  };
+
   // ----- false wake: nothing was asked, so nothing is said; fold back unless something else is on screen -----
   dismissRef.current = () => {
     if (chat.busy || speaking || card || cam || typing) return;
@@ -673,7 +737,7 @@ export function Presence() {
   const tip = (t: string | null) => () => setHint(t);
 
   return (
-    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} gap-2 p-1.5`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))}>
+    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} gap-2 p-1.5`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <AnimatePresence initial={false}>
         {expanded && (cam || card || (detail && lastAnswer)) && (
           <motion.div
@@ -724,18 +788,24 @@ export function Presence() {
               </div>
             ) : typing ? (
               <form
-                className="no-drag"
+                className="no-drag flex items-center gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void handle(input, false);
                 }}
               >
+                {pic && (
+                  <span className="relative shrink-0">
+                    <img src={pic.url} alt="Your photo" className="h-8 w-8 rounded-md object-cover ring-1 ring-white/20" />
+                    <button type="button" aria-label="Remove photo" onClick={() => setPic(null)} className="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-black/80 text-white"><X size={9} /></button>
+                  </span>
+                )}
                 <input
                   ref={inputRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  onBlur={() => !input && setTyping(false)}
-                  placeholder="Ask Classmate…"
+                  onBlur={() => !input && !pic && setTyping(false)}
+                  placeholder={pic ? 'What do you want to know? (Enter to send)' : 'Ask Classmate…'}
                   aria-label="Ask Classmate"
                   className="w-full bg-transparent text-[14px] text-white placeholder:text-white/40 focus:outline-none"
                 />
@@ -757,6 +827,8 @@ export function Presence() {
               <>
                 <Icon label="Talk" active={capturing} onHover={tip(capturing ? 'Listening · click to stop' : 'Talk to Classmate')} onClick={mic}><Mic size={15} /></Icon>
                 <Icon label="Look at my paper" active={!!cam} onHover={tip('Camera · show Classmate your paper')} onClick={() => (cam ? closeCamera() : lookAtPaper(input.trim() || null, ''))}><Camera size={15} /></Icon>
+                <Icon label="Add a photo" active={!!pic} onHover={tip('Photo · attach, paste or drop a picture')} onClick={() => fileRef.current?.click()}><ImagePlus size={15} /></Icon>
+                <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => (void addPic(e.target.files?.[0]), (e.target.value = ''))} />
                 <Icon label="Look at my screen" onHover={tip('Screen · Classmate looks at what you’re working on')} onClick={() => void snapScreen(input.trim() || 'Look at my screen and help me with what I’m working on.')}><Monitor size={15} /></Icon>
               </>
             )}
@@ -1125,14 +1197,14 @@ function CardView(p: CardProps) {
         'Auto mode finished',
         <>
           <div className="text-[13.5px] text-white/85">{card.text}</div>
-          <div className="mt-2 text-[13px]">Want notes on the key points from this assignment? How long?</div>
+          <div className="mt-2 text-[13px]">Add the main takeaways to your notes? How long?</div>
           <div className={`${row} flex-wrap`}>
             {NOTE_LENGTHS.map((l, i) => (
               <button key={l.label} title={l.hint} className={i === 0 ? primary : ghost} onClick={() => void p.writeNotes(card.runId, l.importance, null)}>
                 {l.label}
               </button>
             ))}
-            <button className={ghost} onClick={close}>No thanks</button>
+            <button className={ghost} onClick={() => (void invoke('inbox:answer', { runId: card.runId, yes: false }), close())}>No thanks</button>
           </div>
         </>,
       );

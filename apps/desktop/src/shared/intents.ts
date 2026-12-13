@@ -73,6 +73,48 @@ export function taskToAdd(text: string): string | null {
   return null;
 }
 
+// Verbs a new task usually starts with: "… and read ch 4" is a second task, "read and annotate ch 4" is one.
+const TASK_VERB = /^(?:read|write|finish|study|do|submit|turn in|email|text|call|review|practice|watch|start|work on|make|prepare|prep|print|buy|pick up|clean|pack|sign|fill out|complete|memorize|revise|edit|outline|draft|research|ask|meet|go to|book|schedule|apply|register|pay|send|bring|return|take|look over|go over|redo|fix|check|update|plan|organize|organise|email|message)\b/i;
+
+/** Commas split tasks only when each side is a task: "read ch 4, 5 and 6" and "math, bio and chem hw" stay whole. */
+function commaTasks(line: string): string[] {
+  const bits = line.split(',').map((b) => b.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < bits.length; i++) {
+    const b = bits[i];
+    const lone = b.split(/\s+/).length < 2 || /^(?:and\s+)?\d/.test(b) || /^(?:and|or)\s+\S+$/i.test(b);
+    if (lone && out.length) out[out.length - 1] += `, ${b}`;
+    else if (lone && i + 1 < bits.length) bits[i + 1] = `${b}, ${bits[i + 1]}`;
+    else out.push(b);
+  }
+  return out.length > 1 && out.slice(1).every((b) => TASK_VERB.test(b.replace(/^and\s+/i, '')) || /\b(?:mon|tue|wed|thu|fri|sat|sun|tmrw|tomorrow|tonight|today)\w*\b/i.test(b)) ? out : [line];
+}
+
+/**
+ * One line said or typed with several tasks in it → each task on its own ("bio essay MON, read ch 4 fri and study
+ * for the math test thurs" → 3). Splits on new lines, bullets, ";", ",", " then ", and on " and " only when what
+ * follows starts like a new task. Each piece keeps its own day or time, which when.ts reads later.
+ */
+export function splitTasks(text: string): string[] {
+  const clean = String(text ?? '').replace(/\s*\n\s*[-*•]?\s*/g, '\n').trim();
+  if (!clean) return [];
+  const parts: string[] = [];
+  for (const line of clean.split(/\n|;|\s+(?:and\s+)?then\s+/i).flatMap(commaTasks)) {
+    let rest = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/^and\s+/i, '').trim();
+    // Peel off " and <verb> …" from the end, one task at a time.
+    const pieces: string[] = [];
+    for (;;) {
+      const m = /^(.+?)\s+and\s+(.+)$/i.exec(rest);
+      if (!m || m[1].split(/\s+/).length < 2 || !TASK_VERB.test(m[2])) break;
+      pieces.push(m[1].trim());
+      rest = m[2].trim();
+    }
+    pieces.push(rest);
+    for (const p of pieces) if (p.replace(/[.!?]+$/, '').trim()) parts.push(p.replace(/[.!?]+$/, '').trim());
+  }
+  return parts.slice(0, 12);
+}
+
 export function parseDesktopIntent(raw: string): DesktopIntent {
   const text = normalize(raw);
   const lower = text.toLowerCase().replace(/[.!?]+$/, '').trim();

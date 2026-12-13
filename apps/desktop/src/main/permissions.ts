@@ -132,5 +132,5 @@ export async function handsMissing(): Promise<string | null> {
   const s = await permissionStatusLive();
   const off = [s.accessibility !== 'granted' && 'Accessibility (so it can click and type)', s.screen !== 'granted' && 'Screen & System Audio Recording (so it can see your screen)'].filter(Boolean);
   if (!off.length) return null;
-  return `Auto mode needs ${off.join(' and ')}. I opened Settings → Permissions: click Turn on, switch Classmate on in System Settings, then ask again.`;
+  return `Auto mode needs ${off.join(' and ')}. I opened Settings → Permissions: click Turn on and switch Classmate on in System Settings. Already on there? Restart Classmate once (Home has a button), and it'll pick it up.`;
 }

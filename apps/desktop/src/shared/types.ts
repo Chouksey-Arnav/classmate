@@ -121,6 +121,9 @@ export type InboxItem = {
   read: boolean;
   /** For reminders: the task; for auto: the run. */
   ref?: string;
+  /** Classmate is asking something here (on Home and in Notifications until answered): "add the takeaways to Notes?" */
+  ask?: 'notes';
+  answered?: 'yes' | 'no';
 };
 export type RunStep = { at: number; kind: 'say' | 'action' | 'blocked' | 'ask' | 'done' | 'error'; text: string };
 export type Run = {
@@ -158,6 +161,8 @@ export type State = {
   /** Newest first, last 20. */
   quizzes: Quiz[];
   school: School | null;
+  /** Today's answers and tokens by tier and model (shared/effort.ts), for Settings → AI. */
+  usage?: import('./effort.ts').UsageDay | null;
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

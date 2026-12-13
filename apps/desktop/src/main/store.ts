@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
-import { cleanPicks, GEMINI_DEFAULTS } from '../shared/geminiModels.ts';
+import { cleanPicks, GEMINI_DEFAULTS, OLD_DEFAULTS, type GeminiJob } from '../shared/geminiModels.ts';
 
 // The Classmate server (apps/web) for the "Classmate account" option. Set at build time with CLASSMATE_BACKEND_URL
 // (electron.vite.config.ts). Empty means no server is deployed yet: that option then says so instead of sending a
@@ -17,7 +17,7 @@ declare const __GOOGLE_CLIENT_ID__: string;
 const DEFAULTS: State = {
   settings: {
     name: '',
-    provider: 'claude',
+    provider: 'gemini',
     model: 'claude-opus-5-5',
     quickModel: 'claude-opus-5-5',
     fastReplies: true,
@@ -53,10 +53,10 @@ const DEFAULTS: State = {
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 3,
+    layoutVersion: 4,
     googleScopes: '',
     classroomSync: true,
-    autoProvider: 'claude',
+    autoProvider: 'gemini',
     geminiModels: { ...GEMINI_DEFAULTS },
   },
   notes: [],
@@ -97,8 +97,19 @@ export function loadStore(dir = app.getPath('userData')): State {
         state.settings.briefingDefault = 'ask';
         state.settings.layoutVersion = 3;
       }
+      // A build made before the Google client ID was set saved it as empty, which then hid this build's ID forever
+      // ("Finish setting up Google Calendar" with nothing to connect to). Empty means "use the build's".
+      if (!state.settings.googleClientId?.trim()) state.settings.googleClientId = DEFAULTS.settings.googleClientId;
       // A job added after this file was saved gets its default model; a bad saved id is dropped.
       state.settings.geminiModels = cleanPicks(raw.settings?.geminiModels);
+      // v4: Gemini 3.5 Flash-Lite is the normal model (fast, cheap); Flash is kept for hard questions, quizzes and
+      // Auto. A job still on the old default moves once; a model the student picked themselves stays.
+      if ((state.settings.layoutVersion ?? 3) < 4) {
+        for (const [job, old] of Object.entries(OLD_DEFAULTS) as [GeminiJob, string][]) {
+          if (state.settings.geminiModels[job] === old) state.settings.geminiModels[job] = GEMINI_DEFAULTS[job];
+        }
+        state.settings.layoutVersion = 4;
+      }
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');
     } catch {
