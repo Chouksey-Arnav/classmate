@@ -1,5 +1,5 @@
 // Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
@@ -16,7 +16,7 @@ import { openTarget, openUrl } from './launcher.ts';
 import { permissionStatus, requestPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
-import { checkForUpdates, installNow, installOnQuit, onUpdateState, startUpdater, updateState } from './updater.ts';
+import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
@@ -307,6 +307,7 @@ function registerIpc() {
   handle('update:get', () => updateState());
   handle('update:check', () => checkForUpdates(true));
   handle('update:install', () => installNow(flush));
+  handle('update:now', () => updateNow(flush));
   handle('app:relaunch', () => {
     flush();
     app.relaunch();
@@ -533,6 +534,11 @@ function refreshTray() {
       { type: 'separator' },
       { label: 'Stop Auto mode', click: () => agents.forEach((a) => a.stop()) },
       { type: 'separator' },
+      u.status === 'downloading'
+        ? { label: `Downloading ${u.available}… ${Math.round((u.progress ?? 0) * 100)}%`, enabled: false }
+        : u.status === 'unsupported'
+          ? { label: `Classmate ${u.current}`, enabled: false }
+          : { label: u.status === 'checking' ? 'Checking for updates…' : `Check for updates (you have ${u.current})`, enabled: u.status !== 'checking', click: () => void checkForUpdates(true) },
       { label: 'Quit Classmate', role: 'quit' },
     ]),
   );
@@ -559,15 +565,19 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
   applyLoginItem();
   let toldAbout = '';
+  let trayKey = '';
   onUpdateState((u) => {
     broadcast('update:state', u);
-    refreshTray();
+    const key = `${u.status}:${u.available}:${Math.floor((u.progress ?? 0) * 10)}`; // rebuild the menu on real changes only
+    if (key !== trayKey) (trayKey = key), refreshTray();
     if (u.status === 'ready' && u.available && toldAbout !== u.available) {
       toldAbout = u.available;
       osNotify(`Classmate ${u.available} is ready`, 'It installs when you quit Classmate. Click to restart now.', () => void installNow(flush));
     }
   });
   startUpdater();
+  powerMonitor.on('resume', nudgeUpdater);
+  app.on('browser-window-focus', nudgeUpdater);
   void upcomingEvents();
   startScheduler({
     reminder: (t) => {

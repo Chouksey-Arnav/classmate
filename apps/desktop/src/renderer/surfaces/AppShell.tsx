@@ -103,6 +103,7 @@ export function AppShell() {
         </div>
         <div className="flex-1" />
         <div className="no-drag space-y-1.5">
+          <UpdateChip />
           <StatusLine state={state} />
           <Tip label="Open the Classmate bar from any app" keys={shortcut} side="right" className="w-full">
             <button onClick={() => void invoke('presence:focus', { focus: true })} className="flex w-full items-center gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-ember/40">
@@ -132,6 +133,49 @@ export function AppShell() {
         </div>
       </main>
     </div>
+  );
+}
+
+/** Sidebar footer: the update button. Always shows the version; turns into "Update" the moment one is downloaded. */
+function UpdateChip() {
+  const u = useUpdate();
+  const [justChecked, setJustChecked] = useState(false);
+  if (!u) return null;
+  if (u.status === 'ready') {
+    return (
+      <Tip label={<>Restarts Classmate with the new version. Takes a few seconds.{u.notes ? <><br />What’s new: {u.notes}</> : null}</>} side="right" className="w-full">
+        <button onClick={() => void invoke('update:install')} className="flex w-full items-center gap-2.5 rounded-[10px] bg-ember px-3 py-2.5 text-left text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:brightness-105">
+          <Download size={14} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-semibold">Update to {u.available}</div>
+            <div className="text-[11px] text-white/80">Restart now · or it installs when you quit</div>
+          </div>
+        </button>
+      </Tip>
+    );
+  }
+  const busy = u.status === 'checking' || u.status === 'downloading';
+  const text =
+    u.status === 'downloading' ? `Downloading ${u.available}… ${Math.round((u.progress ?? 0) * 100)}%`
+    : u.status === 'checking' ? 'Checking for updates…'
+    : u.status === 'error' ? 'Couldn’t check for updates'
+    : justChecked && u.status === 'current' ? 'Up to date'
+    : `Classmate ${u.current}`;
+  const tip =
+    u.status === 'unsupported' ? (u.message ?? 'Updates aren’t available here.')
+    : u.status === 'error' ? `${u.message ?? 'Network problem'}. Click to try again.`
+    : 'Checks for updates automatically every 30 minutes and when you come back. Click to check now.';
+  return (
+    <Tip label={tip} side="right" className="w-full">
+      <button
+        disabled={busy || u.status === 'unsupported'}
+        onClick={() => void invoke('update:check').then(() => (setJustChecked(true), setTimeout(() => setJustChecked(false), 4000)))}
+        className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1 text-left text-[11.5px] text-ink-faint transition hover:text-ink disabled:hover:text-ink-faint"
+      >
+        {u.status === 'downloading' ? <Download size={11} className="text-ember" /> : <RotateCw size={11} className={u.status === 'checking' ? 'animate-spin' : ''} />}
+        <span className={u.status === 'error' ? 'text-danger' : ''}>{text}</span>
+      </button>
+    </Tip>
   );
 }
 
@@ -661,7 +705,7 @@ function UpdateBanner() {
   return (
     <div className="mb-5 flex items-center gap-3 rounded-2xl border border-ember/30 bg-ember-soft px-4 py-3">
       <Download size={16} className="text-ember" />
-      <div className="flex-1 text-[13px]"><b className="font-semibold">Classmate {u.available} is ready.</b> <span className="text-ink-muted">It installs next time you quit, or restart now. Takes a few seconds.</span></div>
+      <div className="flex-1 text-[13px]"><b className="font-semibold">Classmate {u.available} is ready.</b> <span className="text-ink-muted">{u.notes ? `${u.notes.replace(/[.!?]?$/, '.')} ` : ''}It installs next time you quit, or restart now. Takes a few seconds.</span></div>
       <button className={primary} onClick={() => void invoke('update:install')}>Restart to update</button>
     </div>
   );
