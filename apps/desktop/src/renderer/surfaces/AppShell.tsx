@@ -1048,9 +1048,9 @@ function AiSettings({ state }: { state: State }) {
   const refresh = useCallback(async () => setHas({ anthropic: await invoke<boolean>('secret:has', 'anthropic'), gemini: await invoke<boolean>('secret:has', 'gemini') }), []);
   useEffect(() => void refresh(), [refresh]);
   const options = [
-    ['claude', 'Claude', 'Your Anthropic key · needed for Auto mode and on-screen help', 'Recommended'],
+    ['claude', 'Claude', 'Your Anthropic key · questions, Auto mode and on-screen help', 'Recommended'],
     ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this build yet', ''],
-    ['gemini', 'Gemini', 'Your Google key · questions only · 18+', ''],
+    ['gemini', 'Gemini', 'Your Google key · questions and Auto mode · 18+', ''],
   ] as const;
   return (
     <div className="space-y-4">
@@ -1083,6 +1083,22 @@ function AiSettings({ state }: { state: State }) {
           {s.gemini18 && <KeyField name="gemini" placeholder="Gemini API key" has={has.gemini} onSaved={() => void refresh()} />}
         </Panel>
       )}
+      <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it clicks, types and fills in your assignments. Claude is the most careful at it. Gemini uses your own Google key (18+). Either way it stops and asks you before it submits, sends, buys or deletes anything.">
+        <div className="grid grid-cols-2 gap-2">
+          {([['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Add an Anthropic key above first'], ['gemini', 'Gemini', has.gemini && s.gemini18 ? 'Your Gemini key' : 'Needs a Gemini key (18+)']] as const).map(([id, label, sub]) => (
+            <button key={id} onClick={() => void setSettings({ autoProvider: id })} className={`rounded-xl border px-3.5 py-3 text-left transition ${s.autoProvider === id ? 'border-ember bg-ember-soft/40 shadow-[0_0_0_3px_rgba(216,89,52,0.08)]' : 'border-line hover:bg-paper'}`}>
+              <div className="text-[13.5px] font-medium">{label}</div>
+              <div className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">{sub}</div>
+            </button>
+          ))}
+        </div>
+        {s.autoProvider === 'gemini' && s.provider !== 'gemini' && !has.gemini && (
+          <div className="mt-3 border-t border-line pt-3">
+            <label className="mb-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={s.gemini18} onChange={(e) => void setSettings({ gemini18: e.target.checked })} className="accent-[#D85934]" /> I’m 18 or older (Google doesn’t allow the Gemini API for under-18s)</label>
+            {s.gemini18 && <KeyField name="gemini" placeholder="Gemini API key" has={has.gemini} onSaved={() => void refresh()} />}
+          </div>
+        )}
+      </Panel>
       {s.provider === 'classmate' && (
         <Panel title="Classmate server"><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></Panel>
       )}
@@ -1239,7 +1255,7 @@ function CalendarSettings({ state }: { state: State }) {
   if (!status) return null;
   return (
     <div className="space-y-4">
-      <Panel title={<span className="flex items-center gap-2"><CalendarDays size={15} className="text-[#4C8DF6]" />Google Calendar {status.connected && <Badge tone="success"><Check size={10} />Connected</Badge>}</span>} sub="Classmate reads your next 7 days so it can plan around classes and tests, and adds study blocks when you ask. It only gets your calendar events, nothing else in your Google account.">
+      <Panel title={<span className="flex items-center gap-2"><CalendarDays size={15} className="text-[#4C8DF6]" />Google Calendar {status.connected && <Badge tone="success"><Check size={10} />Connected</Badge>}</span>} sub="Classmate reads your next 7 days so it can plan around classes and tests, and adds study blocks when you ask. For Calendar it only gets your calendar events; Classroom (below) is a separate choice.">
         {status.connected ? (
           <>
             <Row title={status.account} desc="Say “what’s on my calendar this week?” or “put a chem study block on my calendar tomorrow at 4”.">

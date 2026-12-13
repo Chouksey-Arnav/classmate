@@ -261,3 +261,53 @@ my tasks" also counts, only when it ends in tasks/to-dos.
 ### The look
 Wispr Flow / Granola as the reference: one calm column, plain rows split by hairlines instead of cards, the system
 serif for page titles, sentence-case labels, the ember accent kept for the brand and for what needs attention.
+
+## Desktop decisions, Dec 13, 2026 (fourth pass): Keychain, drawings, Classroom, Gemini Auto, notes
+
+### No Keychain prompt on every launch
+Ad-hoc signed builds (no paid Apple Developer ID) count as a new app after every update, so macOS asked "Classmate
+wants to access key Classmate Safe Storage" each time. On those builds (and `npm run dev`) API keys and Google tokens
+live in a local AES-256-GCM store (`secrets.local.json` + a random key file, both mode 0600). School passwords stay in
+the Keychain, which is now opened only when Auto mode fills or checks a login, never at startup. Trade-off, said
+plainly: any program running as the student can read the local store, which the Keychain would have stopped. The real
+fix is a Developer ID; signed builds (`npm run dist:mac`) keep everything in the Keychain.
+
+### Drawings
+For anything you can SEE (a plant, a cell, a circuit, forces on a box) Classmate draws a small labelled picture on its
+own: `{"type":"sketch"}` inside `<visual>`, validated in `apps/mobile/src/lib/ai/sketch.ts`. The model writes shapes
+and labels on a 400×260 canvas; the app draws them (outlines first, labels last). No model-written SVG or code is ever
+rendered. "Save to Notes" keeps a still SVG built from the same validated data.
+
+### Google Classroom (read-only, and why not two-way)
+A separate "Connect Google Classroom" button (schools often block Classroom for outside apps, and that must not break
+Calendar). Every 30 minutes: classes, teachers, the unit each class is on (its newest Classroom topic), open
+assignments as tasks with due dates and links, turned in there → checked off here, teacher changes followed,
+deleted → its open task goes, and one "Unit: <class>, <unit>" note per class built from what the teacher posted (no AI).
+Google's Classroom API does not let an outside app turn in work for an assignment it didn't create, so checking a task
+off in Classmate never hands anything in; the task says "Turn in on Classroom". The model gets one line per class
+(teacher, unit, open work, link) so it knows who teaches what and Auto mode goes straight to the right class.
+
+### Auto mode on Gemini
+Settings → AI → "Who runs Auto mode": Claude (default) or Gemini (own key, 18+). `GeminiAgent` extends `Agent`: each
+Gemini call (0-999 grid) becomes the same computer action Claude would send, so the hands-off apps, the "never type a
+saved password" check, the mouse-moved pause and the "that looks final, should I?" gate all apply unchanged.
+
+### Logins in Auto mode
+When a page needs a login no saved one fits, Auto calls `request_login`: Classmate shows its own sign-in card for the
+site that's open (host shown, "only continue if this is really your school's page"). It's saved for that exact site
+and filled by the app. The AI never sees it, and is told never to ask for a password in a question.
+
+### After an assignment: "Want notes on the key points? How long?"
+Short / Medium / Full study sheet / No thanks. A plain "yes" (or no length) means short: students rarely want to read
+much. Notes are no longer written unasked (the old default flipped once, via `layoutVersion` 3).
+
+### Studying and school
+The prompt asks once whether they're prepping for a test, quiz or graded assignment (then keeps one running
+"Study notes: <unit>" note and remembers the date), asks whether the teacher gave them anything, and learns school,
+classes, teachers and units one question at a time.
+
+### Hearing, Esc, the corner
+- Whisper ran and heard no words → "I didn't catch that", never the wake-word model's guess (that guess was how
+  "everything I say is taken for something else" happened).
+- One Esc stops what's happening; two quick presses fold Classmate away.
+- Bottom-right on a Mac drops into the Dock's strip (the Dock is centred, the corner is free), 6 px from the edges.

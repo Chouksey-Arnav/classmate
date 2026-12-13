@@ -133,7 +133,8 @@ export async function initSecrets(): Promise<void> {
     await decryptOs((n) => legacy.includes(n));
     for (const name of legacy) {
       const v = plain.get(name);
-      if (v !== undefined) localBlob[name] = sealLocal(v);
+      if (v === undefined) continue; // Deny or a locked Keychain: leave it there, try again next launch
+      localBlob[name] = sealLocal(v);
       delete osBlob[name];
     }
     writeJson(localPath(), localBlob);

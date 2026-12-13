@@ -31,6 +31,7 @@ type Card =
   | { type: 'reminder'; taskId: string; title: string }
   | { type: 'ask'; runId: string; question: string }
   | { type: 'confirm'; runId: string; question: string }
+  | { type: 'login-request'; runId: string; site: string; reason: string }
   | { type: 'done'; runId: string; text: string }
   | { type: 'briefing-offer'; runId: string; text: string }
   | { type: 'briefing-depth'; runId: string }
@@ -1094,6 +1095,8 @@ function CardView(p: CardProps) {
         </>,
         true,
       );
+    case 'login-request':
+      return <LoginRequest {...p} card={card} />;
     case 'paused':
       return wrap(
         'Auto is paused',
@@ -1136,6 +1139,43 @@ function CardView(p: CardProps) {
     case 'save-link':
       return <SaveLink {...p} card={card} />;
   }
+}
+
+/** Auto mode needs a login for the site that's open. Typed here, in Classmate's own window: saved encrypted for that
+ *  exact site and filled by the app. The AI never sees the username or password. */
+function LoginRequest({ card, close, reply }: CardProps & { card: Extract<Card, { type: 'login-request' }> }) {
+  const [f, setF] = useState({ label: card.site.replace(/^www\./, '').split('.')[0].replace(/^./, (c) => c.toUpperCase()), username: '', password: '' });
+  const [err, setErr] = useState('');
+  const field = 'w-full rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13.5px] focus:outline-none';
+  return (
+    <div className="no-drag rise border-t border-white/[0.07] bg-ember/[0.08] px-4 py-3">
+      <div className="text-[13px] font-semibold">Sign in to {card.site}</div>
+      <div className="mt-1 text-[12.5px] text-white/70">{card.reason} Only continue if {card.site} is really your school’s sign-in page. Classmate saves this for that site and types it in itself; the AI never sees it.</div>
+      <form
+        className="mt-2 space-y-1.5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr('');
+          try {
+            await invoke('agent:login', { runId: card.runId, login: { label: f.label.trim() || card.site, origin: card.site, username: f.username, password: f.password } });
+            close();
+            reply(null, 'Saved. Signing you in.', false);
+          } catch (x) {
+            setErr(errorText(x));
+          }
+        }}
+      >
+        <input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="Name it (e.g. School Google)" className={field} aria-label="Name for this login" />
+        <input autoFocus value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} placeholder="Username or email" autoComplete="off" className={field} aria-label="Username or email" />
+        <input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Password" autoComplete="off" className={field} aria-label="Password" />
+        {err && <div className="text-[12px] text-[#ffb59e]">{err}</div>}
+        <div className="flex gap-2 pt-1">
+          <button disabled={!f.password} className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium disabled:opacity-50">Save and sign in</button>
+          <button type="button" className="rounded-xl px-3 py-1.5 text-[13px] text-white/70 hover:bg-white/10" onClick={() => { void invoke('agent:login', { runId: card.runId, login: null }); close(); }}>I’ll sign in myself</button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 function AskCard({ card, close, reply }: CardProps & { card: Extract<Card, { type: 'ask' }> }) {

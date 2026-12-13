@@ -40,14 +40,24 @@ export type AgentHooks = {
   saveLink(name: string, url: string): string;
   addEvent(title: string, start: string, minutes: number): Promise<string>;
   calendarConnected(): boolean;
+  /** Show the student a sign-in card for this site (Classmate's own form; the model never sees what they type).
+   *  Resolves with the saved login's label, or null if they'd rather sign in themselves. */
+  requestLogin(site: string, reason: string): Promise<string | null>;
 };
 
-const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'fill_login',
     description:
       'Fill a saved login into the page that is open now. Click the username or email field first, then call this with the login’s label. The app types the username, Tab, and the password itself; you never see them. It only works on the site the login was saved for. After it returns, press Return or click the sign-in button.',
     input_schema: { type: 'object', properties: { label: { type: 'string', description: 'The saved login’s label, e.g. "School Google".' } }, required: ['label'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'request_login',
+    description:
+      'The page needs a login and none of the saved logins fits. Classmate shows the student its own sign-in card for the site that is open now; they type their username and password there (you never see them) and it is saved for that exact site. Then call fill_login with the label this returns. Use it once per site; if they decline, ask them to sign in themselves.',
+    input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'One short line for the student, e.g. "To open your Canvas assignments."' } }, required: ['reason'], additionalProperties: false },
     strict: true,
   },
   {
@@ -107,19 +117,20 @@ const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
 
 const SKIPPED = 'Not executed: an earlier computer action in this turn failed.';
 const text = (t: string): Result['content'] => [{ type: 'text', text: t }];
+export type ToolOutcome = { text: string; isError?: boolean; image?: string; finished?: boolean; summary?: string };
 
 export class Agent {
-  private abort = new AbortController();
-  private paused: Promise<void> | null = null;
+  protected abort = new AbortController();
+  protected paused: Promise<void> | null = null;
   private resumeFn: (() => void) | null = null;
-  private lastPointer: Point | null = null;
-  private shot: Shot | null = null;
+  protected lastPointer: Point | null = null;
+  protected shot: Shot | null = null;
 
   constructor(
-    private run: Run,
-    private ctx: DesktopContext,
-    private hooks: AgentHooks,
-    private credentials: () => { id: string; label: string; origin: string; allowInAuto: boolean }[],
+    protected run: Run,
+    protected ctx: DesktopContext,
+    protected hooks: AgentHooks,
+    protected credentials: () => { id: string; label: string; origin: string; allowInAuto: boolean }[],
   ) {}
 
   stop() {
@@ -229,79 +240,16 @@ export class Agent {
           } else results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', content: r.content });
           continue;
         }
-        const input = (u.input ?? {}) as Record<string, string>;
-        let out: string;
-        let isError = false;
-        try {
-          switch (u.name) {
-            case 'fill_login':
-              out = await this.fillLogin(String(input.label ?? ''));
-              break;
-            case 'ask_student': {
-              this.hooks.setStatus('waiting');
-              this.hooks.step({ kind: 'ask', text: input.question });
-              out = await this.hooks.ask(String(input.question ?? ''));
-              this.hooks.setStatus('running');
-              this.lastPointer = null;
-              break;
-            }
-            case 'open':
-              out = await openTarget(String(input.target ?? ''));
-              this.hooks.step({ kind: 'action', text: out });
-              break;
-            case 'search_web': {
-              const q = encodeURIComponent(String(input.query ?? '').slice(0, 300));
-              await openUrl(input.site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
-              out = 'Opened the search in the browser. Take a screenshot to read the results.';
-              this.hooks.step({ kind: 'action', text: `Searched ${input.site === 'youtube' ? 'YouTube' : 'Google'} for “${input.query}”` });
-              this.shot = null;
-              break;
-            }
-            case 'take_photo': {
-              this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
-              this.hooks.setStatus('waiting');
-              const img = await this.hooks.photo(String(input.reason ?? 'Hold your paper up to the camera.'));
-              this.hooks.setStatus('running');
-              this.lastPointer = null;
-              if (!img) {
-                out = 'The student closed the camera without a photo. Carry on without it or ask_student.';
-                break;
-              }
-              this.hooks.step({ kind: 'action', text: 'Took a photo of the page' });
-              results.push({ type: 'tool_result', tool_use_id: u.id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } }, { type: 'text', text: 'Photo of the student’s page.' }] });
-              continue;
-            }
-            case 'save_link':
-              out = this.hooks.saveLink(String(input.name ?? '').slice(0, 60), String(input.url ?? ''));
-              this.hooks.step({ kind: 'action', text: `Saved link “${input.name}”` });
-              break;
-            case 'add_calendar_event':
-              out = await this.hooks.addEvent(String(input.title ?? ''), String(input.start ?? ''), Number(input.minutes ?? 60));
-              this.hooks.step({ kind: 'action', text: out });
-              break;
-            case 'save_note':
-              this.hooks.saveNote(String(input.title ?? 'Note'), String(input.body ?? ''));
-              out = 'Saved to Notes.';
-              this.hooks.step({ kind: 'action', text: `Saved a note: ${input.title}` });
-              break;
-            case 'add_task':
-              out = this.hooks.addTask(String(input.title ?? ''), input.when);
-              this.hooks.step({ kind: 'action', text: out });
-              break;
-            case 'finish':
-              summary = String(input.summary ?? '');
-              finished = true;
-              out = 'OK';
-              break;
-            default:
-              out = `Unknown tool ${u.name}`;
-              isError = true;
-          }
-        } catch (e) {
-          out = (e as Error).message;
-          isError = true;
+        const o = await this.customTool(u.name, (u.input ?? {}) as Record<string, unknown>);
+        if (o.image) {
+          results.push({ type: 'tool_result', tool_use_id: u.id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: o.image } }, { type: 'text', text: o.text }] });
+          continue;
         }
-        results.push({ type: 'tool_result', tool_use_id: u.id, content: text(out), ...(isError ? { is_error: true } : {}) });
+        if (o.finished) {
+          summary = o.summary ?? '';
+          finished = true;
+        }
+        results.push({ type: 'tool_result', tool_use_id: u.id, content: text(o.text), ...(o.isError ? { is_error: true } : {}) });
       }
       if (this.stopped) break;
       messages.push({ role: 'user', content: results });
@@ -310,8 +258,99 @@ export class Agent {
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }
 
+  /** Classmate's own tools (logins, questions, notes, tasks…), shared by the Claude and Gemini loops. */
+  protected async customTool(name: string, raw: Record<string, unknown>): Promise<ToolOutcome> {
+    const input = raw as Record<string, string>;
+    let out: string;
+    let isError = false;
+    try {
+      switch (name) {
+        case 'fill_login':
+          out = await this.fillLogin(String(input.label ?? ''));
+          break;
+        case 'request_login': {
+          const tab = await getHands().browserTab().catch(() => null);
+          let host = '';
+          try {
+            host = tab?.url ? new URL(tab.url).hostname : '';
+          } catch {}
+          if (!host) {
+            out = 'Classmate can’t read which site is open, so it can’t save a login for it. Ask the student to sign in themselves.';
+            break;
+          }
+          this.hooks.setStatus('waiting');
+          this.hooks.step({ kind: 'ask', text: `Asked you to sign in to ${host}` });
+          const label = await this.hooks.requestLogin(host, String(input.reason ?? ''));
+          this.hooks.setStatus('running');
+          this.lastPointer = null;
+          out = label ? `Saved as “${label}”. Click the username or email field, then call fill_login with that label.` : 'The student would rather sign in themselves. Call ask_student to let them know you’re waiting, or carry on with what you can do.';
+          break;
+        }
+        case 'ask_student': {
+          this.hooks.setStatus('waiting');
+          this.hooks.step({ kind: 'ask', text: input.question });
+          out = await this.hooks.ask(String(input.question ?? ''));
+          this.hooks.setStatus('running');
+          this.lastPointer = null;
+          break;
+        }
+        case 'open':
+          out = await openTarget(String(input.target ?? ''));
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'search_web': {
+          const q = encodeURIComponent(String(input.query ?? '').slice(0, 300));
+          await openUrl(input.site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
+          out = 'Opened the search in the browser. Take a screenshot to read the results.';
+          this.hooks.step({ kind: 'action', text: `Searched ${input.site === 'youtube' ? 'YouTube' : 'Google'} for “${input.query}”` });
+          this.shot = null;
+          break;
+        }
+        case 'take_photo': {
+          this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
+          this.hooks.setStatus('waiting');
+          const img = await this.hooks.photo(String(input.reason ?? 'Hold your paper up to the camera.'));
+          this.hooks.setStatus('running');
+          this.lastPointer = null;
+          if (!img) {
+            out = 'The student closed the camera without a photo. Carry on without it or ask_student.';
+            break;
+          }
+          this.hooks.step({ kind: 'action', text: 'Took a photo of the page' });
+          return { text: 'Photo of the student’s page.', image: img };
+        }
+        case 'save_link':
+          out = this.hooks.saveLink(String(input.name ?? '').slice(0, 60), String(input.url ?? ''));
+          this.hooks.step({ kind: 'action', text: `Saved link “${input.name}”` });
+          break;
+        case 'add_calendar_event':
+          out = await this.hooks.addEvent(String(input.title ?? ''), String(input.start ?? ''), Number(input.minutes ?? 60));
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'save_note':
+          this.hooks.saveNote(String(input.title ?? 'Note'), String(input.body ?? ''));
+          out = 'Saved to Notes.';
+          this.hooks.step({ kind: 'action', text: `Saved a note: ${input.title}` });
+          break;
+        case 'add_task':
+          out = this.hooks.addTask(String(input.title ?? ''), input.when);
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'finish':
+          return { text: 'OK', finished: true, summary: String(input.summary ?? '') };
+        default:
+          out = `Unknown tool ${name}`;
+          isError = true;
+      }
+    } catch (e) {
+      out = (e as Error).message;
+      isError = true;
+    }
+    return { text: out, ...(isError ? { isError: true } : {}) };
+  }
+
   /** One computer-toolset action. Returns the tool_result content. */
-  private async computer(u: ToolUse): Promise<{ content: Result['content'] }> {
+  protected async computer(u: { name: string; input?: unknown }): Promise<{ content: Result['content'] }> {
     if (this.paused) await this.paused;
     const hands = getHands();
     const input = (u.input ?? {}) as Record<string, unknown>;

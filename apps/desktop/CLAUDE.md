@@ -25,6 +25,10 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Tags the model writes that become actions (`<note>`, `<event>`, `<open>`, `<auto>`…) | `src/shared/actions.ts`, documented to the model in `src/shared/prompts.ts` |
 | What the model is told (voice, learn, auto, notes rules) | `src/shared/prompts.ts`; context per request in `src/main/context.ts` |
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
+| Auto mode on Gemini | `src/main/geminiAgent.ts` (extends `Agent`); call → computer action mapping `src/shared/geminiActions.ts` |
+| Google Classroom (read-only sync, school profile, unit notes) | rules `src/shared/classroom.ts` (pure); network `src/main/classroom.ts`; scopes `CLASSROOM_SCOPES` in `calendar.ts` |
+| Drawings the model makes (`"type":"sketch"`) | validation `../mobile/src/lib/ai/sketch.ts`; renderer `src/renderer/components/Drawing.tsx` |
+| Where secrets live (Keychain vs local store) | `src/main/secrets.ts` (read its header before touching it) |
 | Cursor / keyboard per OS | `src/main/hands/{mac,win,linux}.ts` |
 | Permissions (one-click "Turn on all", missing list for Home) | `src/main/permissions.ts` |
 | Reminders, Pomodoro, timers | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx`; menu-bar countdown + sidebar `TimerLine` |
@@ -100,5 +104,8 @@ when capture starts, typing starts or the camera opens.
 ## Product lines that are decided (see docs/PRODUCT.md before changing)
 - Auto mode may write homework (Settings: "Finish it" default, or "Set it up, I write it"), but **never on its own** submits,
   sends, buys, deletes, or takes a live quiz/test. The student reviews and hands it in.
-- The model never sees a vault password (`src/shared/vault.ts`).
+- The model never sees a vault password (`src/shared/vault.ts`). Auto asks for a missing login with `request_login`
+  (Classmate's own card), never in a question.
+- On ad-hoc/dev Mac builds, never call `safeStorage` at startup: it's what showed "Classmate wants to access key
+  Classmate Safe Storage" on every launch. Passwords open the Keychain lazily (`unlockVault`).
 - Privacy copy must stay literally true.
