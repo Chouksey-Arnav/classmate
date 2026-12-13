@@ -3,7 +3,7 @@
 // where you were, so macOS's "Quit & Reopen" after granting a permission brings you straight back to that step.
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Inbox as InboxIcon, KeyRound,
+  ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
   Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Play, Plus, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2,
 } from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
@@ -191,6 +191,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void
   return (
     <>
       <PageHeader title={`${hello}${s.name ? `, ${s.name}` : ''}.`} sub={<>Say <b className="font-medium text-ink">“Hey Classmate”</b> from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>. It answers out loud from the corner of your screen.</>} />
+      <UpdateBanner />
       {setup.length > 0 && (
         <div className="mb-5 grid grid-cols-3 gap-3">
           {setup.map((x) => (
@@ -644,6 +645,53 @@ const SECTIONS = [
   ['permissions', 'Permissions'],
   ['memory', 'Memory'],
 ] as const;
+type UpdateInfo = { status: 'unsupported' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'error'; current: string; available?: string; notes?: string; progress?: number; message?: string; checkedAt?: number };
+function useUpdate() {
+  const [u, setU] = useState<UpdateInfo | null>(null);
+  useEffect(() => {
+    void invoke<UpdateInfo>('update:get').then(setU);
+    return on('update:state', (x: UpdateInfo) => setU(x));
+  }, []);
+  return u;
+}
+
+function UpdateBanner() {
+  const u = useUpdate();
+  if (u?.status !== 'ready') return null;
+  return (
+    <div className="mb-5 flex items-center gap-3 rounded-2xl border border-ember/30 bg-ember-soft px-4 py-3">
+      <Download size={16} className="text-ember" />
+      <div className="flex-1 text-[13px]"><b className="font-semibold">Classmate {u.available} is ready.</b> <span className="text-ink-muted">It installs next time you quit, or restart now. Takes a few seconds.</span></div>
+      <button className={primary} onClick={() => void invoke('update:install')}>Restart to update</button>
+    </div>
+  );
+}
+
+function UpdatesPanel() {
+  const u = useUpdate();
+  if (!u) return null;
+  const line = {
+    unsupported: u.message ?? 'Automatic updates aren’t available here.',
+    idle: u.message ? 'Couldn’t check last time. It tries again every few hours.' : 'Checks every few hours, downloads in the background, and installs when you quit.',
+    checking: 'Checking…',
+    current: 'You’re on the latest version.',
+    downloading: `Downloading ${u.available}… ${Math.round((u.progress ?? 0) * 100)}%`,
+    ready: `Version ${u.available} is downloaded. It installs next time you quit Classmate.`,
+    error: `Couldn’t update: ${u.message ?? 'unknown error'}.`,
+  }[u.status];
+  return (
+    <Panel className="mt-4" title={<span className="flex items-center gap-2">Updates <Badge>v{u.current}</Badge>{u.status === 'ready' && <Badge tone="ember">Update ready</Badge>}</span>}>
+      <Row title={line} desc={u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : undefined}>
+        {u.status === 'ready' ? (
+          <button className={primary} onClick={() => void invoke('update:install')}>Restart to update</button>
+        ) : u.status !== 'unsupported' ? (
+          <Tip label="Look for a newer version now"><button className={ghost} disabled={u.status === 'checking' || u.status === 'downloading'} onClick={() => void invoke('update:check')}><RotateCw size={13} />Check now</button></Tip>
+        ) : null}
+      </Row>
+    </Panel>
+  );
+}
+
 function Settings({ state, platform }: { state: State; platform: string }) {
   const s = state.settings;
   const [sec, setSec] = useState<(typeof SECTIONS)[number][0]>('general');
@@ -677,6 +725,7 @@ function Settings({ state, platform }: { state: State; platform: string }) {
           <Row title="How you write" desc="Classmate matches this in notes and briefings."><Debounced area value={s.writingStyle} onSave={(v) => setSettings({ writingStyle: v })} placeholder="e.g. short sentences, casual" className="w-72" /></Row>
         </Panel>
       )}
+      {sec === 'general' && <UpdatesPanel />}
       {sec === 'voice' && <VoiceSettings state={state} />}
       {sec === 'ai' && <AiSettings state={state} />}
       {sec === 'integrations' && <CalendarSettings state={state} />}

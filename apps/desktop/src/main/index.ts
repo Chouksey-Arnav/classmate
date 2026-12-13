@@ -16,6 +16,7 @@ import { openTarget, openUrl } from './launcher.ts';
 import { permissionStatus, requestPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
+import { checkForUpdates, installNow, installOnQuit, onUpdateState, startUpdater, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
@@ -303,6 +304,9 @@ function registerIpc() {
     const q = encodeURIComponent(String(query).slice(0, 300));
     void shell.openExternal(site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
   });
+  handle('update:get', () => updateState());
+  handle('update:check', () => checkForUpdates(true));
+  handle('update:install', () => installNow(flush));
   handle('app:relaunch', () => {
     flush();
     app.relaunch();
@@ -512,8 +516,15 @@ function createTray() {
       : nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')).resize({ width: 16, height: 16 });
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.setToolTip('Classmate');
+  refreshTray();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const u = updateState();
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(u.status === 'ready' ? [{ label: `Restart to update (${u.available})`, click: () => void installNow(flush) }, { type: 'separator' as const }] : []),
       { label: 'Hey Classmate', accelerator: getState().settings.summonShortcut, click: () => summon('shortcut') },
       { label: 'Tasks', click: () => tasksWindow().show() },
       { label: 'Open Classmate', click: () => appWindow().show() },
@@ -547,6 +558,16 @@ app.whenReady().then(async () => {
   createTray();
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
   applyLoginItem();
+  let toldAbout = '';
+  onUpdateState((u) => {
+    broadcast('update:state', u);
+    refreshTray();
+    if (u.status === 'ready' && u.available && toldAbout !== u.available) {
+      toldAbout = u.available;
+      osNotify(`Classmate ${u.available} is ready`, 'It installs when you quit Classmate. Click to restart now.', () => void installNow(flush));
+    }
+  });
+  startUpdater();
   void upcomingEvents();
   startScheduler({
     reminder: (t) => {
@@ -567,6 +588,7 @@ app.on('window-all-closed', () => {
   /* stays in the menu bar / tray */
 });
 app.on('will-quit', () => {
+  installOnQuit(); // a downloaded update goes in on the way out; no-op otherwise
   globalShortcut.unregisterAll();
   for (const a of agents.values()) a.stop();
   getHands().dispose();
