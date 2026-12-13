@@ -3,6 +3,9 @@
 //  hardenedRuntime false   ad-hoc code has no Team ID, so the hardened runtime's library validation would refuse to
 //                          load Electron's own framework and the app would crash on launch.
 //  notarize false          notarizing needs a paid Developer ID.
+//  classmateSigning        stamped into the packaged package.json so src/main/secrets.ts knows the Keychain would ask
+//                          "Classmate wants to access key Classmate Safe Storage" after every update, and keeps API keys
+//                          out of it (passwords stay in it, opened only when a login is filled).
 //  afterSign               an ad-hoc signature's "designated requirement" is its exact hash, and macOS keys the
 //                          Microphone / Camera / Screen Recording / Accessibility grants to it. Every update would then
 //                          silently revoke all of them. Re-sealing the outer bundle with an identifier-based requirement
@@ -15,6 +18,7 @@ const { build } = pkg;
 
 module.exports = {
   ...build,
+  extraMetadata: { ...(build.extraMetadata ?? {}), classmateSigning: 'adhoc' },
   mac: { ...build.mac, identity: '-', hardenedRuntime: false, notarize: false },
   afterSign: async (context) => {
     if (context.electronPlatformName !== 'darwin') return;

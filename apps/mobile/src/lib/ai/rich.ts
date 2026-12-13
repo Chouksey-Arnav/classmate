@@ -3,6 +3,8 @@
 // writes DATA in a small, validated schema; the app draws it natively. Invalid visuals are dropped silently,
 // so a bad block never breaks the answer. PURE MODULE (unit-tested).
 
+import { toSketch, type Sketch } from './sketch.ts';
+
 export type Visual =
   | { type: 'flow'; title?: string; steps: string[]; cycle?: boolean }
   | { type: 'steps'; title?: string; items: { text: string; minutes?: number }[] }
@@ -11,7 +13,8 @@ export type Visual =
   | { type: 'mindmap'; title?: string; center: string; branches: { text: string; items?: string[] }[] }
   | { type: 'bars'; title?: string; unit?: string; bars: { label: string; value: number }[] }
   | { type: 'math'; title?: string; steps: { eq: string; note?: string }[] }
-  | { type: 'quiz'; title?: string; questions: { q: string; options: string[]; answer: number; explain?: string }[] };
+  | { type: 'quiz'; title?: string; questions: { q: string; options: string[]; answer: number; explain?: string }[] }
+  | Sketch;
 
 const TAGS = ['remember', 'visual', 'choices', 'timer'] as const;
 /** Invisible marker left in `visible` where a diagram goes; see segments(). */
@@ -110,6 +113,9 @@ export function toVisual(raw: unknown): Visual | null {
         .slice(0, 10);
       return questions.length >= 1 ? { type: 'quiz', title, questions } : null;
     }
+    case 'sketch':
+    case 'drawing':
+      return toSketch({ ...o, title });
     default:
       return null;
   }

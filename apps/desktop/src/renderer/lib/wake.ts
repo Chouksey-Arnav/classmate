@@ -20,7 +20,8 @@ export type WakeState = 'off' | 'loading' | 'armed' | 'ready' | 'capturing' | 'e
 export type WakeHandlers = {
   onState: (s: WakeState, detail?: string) => void;
   onWake: () => void;
-  onCommand: (text: string) => void;
+  /** missed: they talked, Whisper heard no real words (not a cancel or a silent turn). */
+  onCommand: (text: string, missed?: boolean) => void;
   /** Key 1 passed but Whisper didn't hear "Hey Classmate": fold away quietly. */
   onDismiss: () => void;
   onLevel: (level: number, bins: number[]) => void;
@@ -299,13 +300,16 @@ export class WakeListener {
     this.chunks = [];
     this.ep = null;
     let text = '';
+    let missed = false;
     let dismiss = fromWake && reason !== 'done' && reason !== 'max'; // woke, then nobody said anything
     if (reason === 'done' || reason === 'max') {
       this.h.onTranscribing();
       let whisper = '';
+      let whisperRan = false;
       if (this.h.transcribe) {
         try {
           whisper = await this.h.transcribe(to16k(audio, rate));
+          whisperRan = true;
         } catch {
           whisper = '';
         }
@@ -316,6 +320,13 @@ export class WakeListener {
         else dismiss = true;
       } else if (whisper) {
         text = hasWakeWord(whisper) ? afterWakeWord(whisper) : whisper;
+      } else if (whisperRan) {
+        // Whisper listened and heard no real words (noise, a cough, a hallucination it filtered out). Don't fall back
+        // to the tiny wake-word model's guess: acting on that is how "everything I say is taken for something else"
+        // happened. Say "didn't catch that" instead.
+        text = '';
+        if (fromWake) dismiss = true; // and no "Hey Classmate" in it either: key 2 failed
+        else missed = true;
       } else {
         text = this.voskFinal || this.lastPartial; // Whisper missing or failed: Vosk's best guess
         if (hasWakeWord(text)) text = afterWakeWord(text);
@@ -332,7 +343,7 @@ export class WakeListener {
     this.set(this.idle);
     this.finishing = false;
     if (dismiss) this.h.onDismiss();
-    else this.h.onCommand(text);
+    else this.h.onCommand(text, missed);
   }
 
   private bins = new Uint8Array(32);

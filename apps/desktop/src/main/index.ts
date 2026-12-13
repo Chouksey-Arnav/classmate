@@ -9,6 +9,8 @@ import { briefingInstruction, clampImportance } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
 import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
+import { GeminiAgent } from './geminiAgent.ts';
+import { connectClassroom, startClassroomSync, syncClassroom } from './classroom.ts';
 import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
@@ -19,7 +21,7 @@ import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { missingPermissions, permissionStatus, requestAll, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
-import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
+import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
@@ -81,6 +83,7 @@ function takePhoto(reason: string): Promise<string | null> {
 }
 const pendingAsk = new Map<string, (answer: string) => void>();
 const pendingConfirm = new Map<string, (ok: boolean) => void>();
+const pendingLogin = new Map<string, (label: string | null) => void>();
 
 function patchRun(runId: string, fn: (r: Run) => void) {
   update((s) => {
@@ -89,10 +92,22 @@ function patchRun(runId: string, fn: (r: Run) => void) {
   });
 }
 
+/** Who runs Auto mode: the student's pick, or Gemini when that's the only key they have. */
+function autoOnGemini(): boolean {
+  const s = getState().settings;
+  if (s.autoProvider === 'gemini') return true;
+  return s.provider === 'gemini' && !hasSecret('anthropic') && hasSecret('gemini');
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
-  if (getState().settings.provider !== 'claude' || !hasSecret('anthropic')) {
-    throw new ClassmateError('Auto mode and on-screen help need Claude. Add your Anthropic key in Settings → AI.');
+  const onGemini = autoOnGemini();
+  if (onGemini) {
+    if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
+  } else if (!hasSecret('anthropic')) {
+    throw new ClassmateError('Auto mode and on-screen help need Claude or Gemini. Add your Anthropic key in Settings → AI, or a Gemini key and pick Gemini for Auto mode.');
   }
+  // Saved school passwords: open the Keychain now, while the student is here to answer its prompt, not mid-run.
+  if (getState().credentials.length) await unlockVault();
   for (const a of agents.values()) a.stop(); // one pair of hands at a time
   const run: Run = { id: id(), mode, task, status: 'running', startedAt: Date.now(), steps: [] };
   update((s) => {
@@ -100,7 +115,7 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
     s.runs = s.runs.slice(0, 50);
   });
   const step = (st: Omit<Run['steps'][number], 'at'>) => patchRun(run.id, (r) => r.steps.push({ ...st, at: Date.now() }));
-  const agent = new Agent(
+  const agent = new (onGemini ? GeminiAgent : Agent)(
     run,
     buildContext(),
     {
@@ -130,6 +145,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
           cue('guardrail');
           summon('auto', { type: 'confirm', runId: run.id, question });
           osNotify('Classmate needs a yes or no', question, () => summon('auto', { type: 'confirm', runId: run.id, question }));
+        }),
+      requestLogin: (site, reason) =>
+        new Promise((resolve) => {
+          handsBusy(false);
+          pendingLogin.set(run.id, (label) => (resolve(label), agents.size && handsBusy(true)));
+          cue('guardrail');
+          const card = { type: 'login-request', runId: run.id, site, reason };
+          summon('auto', card);
+          osNotify('Classmate needs you to sign in', `${site}: ${reason}`, () => summon('auto', card));
         }),
       saveNote: (title, body) => addNote(title, body, 'briefing'),
       photo: takePhoto,
@@ -179,9 +203,9 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
         return;
       }
       const card = { type: 'briefing-offer', runId: run.id, text: summary };
-      osNotify('Auto mode finished ✓', `${summary}\nWant a briefing with the key learning points?`, () => summon('auto', card));
+      osNotify('Auto mode finished ✓', `${summary}\nWant notes on the key points?`, () => summon('auto', card));
       summon('auto', card);
-      say(`Auto mode is done. ${summary} Want a briefing with the key learning points?`);
+      say(`Auto mode is done. ${summary} Want notes on the key points? Short, medium, or a full study sheet?`);
     })
     .catch((e: Error) => {
       patchRun(run.id, (r) => {
@@ -378,6 +402,13 @@ function registerIpc() {
     // A different account later must not try to edit this one's events.
     update((s) => s.tasks.forEach((t) => ((t.calendarEventId = undefined), (t.calendarSynced = undefined))));
   });
+  handle('classroom:connect', async () => {
+    const said = await connectClassroom();
+    appWindow().show();
+    void pushAllPending().then(pullTasks);
+    return said;
+  });
+  handle('classroom:sync', () => syncClassroom());
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
   handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
@@ -541,7 +572,19 @@ function registerIpc() {
   });
   handle('memory:remove', (memId: string) => update((s) => void (s.memories = s.memories.filter((m) => m.id !== memId))) && true);
 
-  handle('vault:add', async ({ label, origin, username, password, allowInAuto }: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => {
+  handle('vault:add', (c: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => saveCredential(c));
+  handle('agent:login', async ({ runId, login }: { runId: string; login: { label: string; origin: string; username: string; password: string } | null }) => {
+    const done = pendingLogin.get(runId);
+    if (!done) return null;
+    if (!login) {
+      pendingLogin.delete(runId);
+      return void done(null);
+    }
+    await saveCredential({ ...login, allowInAuto: true }); // throws to the card (bad site, no password): it stays open
+    pendingLogin.delete(runId);
+    done(login.label.trim());
+  });
+  async function saveCredential({ label, origin, username, password, allowInAuto }: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) {
     const host = normaliseOrigin(origin);
     if (!host) throw new Error('Enter the site as it appears in the address bar, like canvas.myschool.org (https only).');
     if (!label.trim() || !password) throw new Error('A login needs a name and a password.');
@@ -551,7 +594,7 @@ function registerIpc() {
     await setSecret(`vault:${cid}:password`, password);
     update((s) => s.credentials.unshift({ id: cid, label: label.trim(), origin: host, username: username ? `${username.slice(0, 2)}•••` : '', allowInAuto }));
     return cid;
-  });
+  }
   handle('vault:update', ({ credId, allowInAuto }: { credId: string; allowInAuto: boolean }) =>
     update((s) => {
       const c = s.credentials.find((x) => x.id === credId);
@@ -563,14 +606,23 @@ function registerIpc() {
     await setSecret(`vault:${credId}:password`, null);
     update((s) => void (s.credentials = s.credentials.filter((c) => c.id !== credId)));
   });
-  handle('vault:copyUsername', (credId: string) => {
+  handle('vault:copyUsername', async (credId: string) => {
+    await unlockVault();
     const u = getSecret(`vault:${credId}:username`);
     if (u) clipboard.writeText(u);
   });
 
   handle('agent:start', ({ mode, task }: { mode: 'auto' | 'act'; task: string }) => startRun(mode, task));
   handle('agent:stop', (runId?: string) => {
-    for (const [rid, a] of agents) if (!runId || rid === runId) a.stop();
+    for (const [rid, a] of agents) {
+      if (runId && rid !== runId) continue;
+      a.stop();
+      // A run waiting on the student must not hang forever after Stop.
+      pendingAsk.get(rid)?.('The student stopped the run.');
+      pendingConfirm.get(rid)?.(false);
+      pendingLogin.get(rid)?.(null);
+      for (const m of [pendingAsk, pendingConfirm, pendingLogin]) m.delete(rid);
+    }
     cue('dismiss');
   });
   handle('agent:pause', (runId: string) => agents.get(runId)?.pause('Paused. Say “keep going” or press Resume.'));
@@ -779,6 +831,8 @@ app.whenReady().then(async () => {
   setTimeout(pull, 8_000);
   setInterval(pull, 120_000);
   powerMonitor.on('resume', pull);
+  // Classes, teachers, units and assignments from Google Classroom: every 30 minutes and on wake.
+  powerMonitor.on('resume', startClassroomSync());
   let lastFocusPull = 0;
   app.on('browser-window-focus', () => Date.now() - lastFocusPull > 20_000 && ((lastFocusPull = Date.now()), pull()));
   // A running timer counts down in the menu bar (macOS) / tray tooltip, so it's visible even when nothing else is.

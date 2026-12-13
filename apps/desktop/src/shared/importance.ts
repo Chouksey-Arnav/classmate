@@ -35,3 +35,20 @@ export function briefingInstruction(importance: number, title: string): string {
   parts.push('No intro sentence, no sign-off, no repeating yourself.');
   return parts.join('\n');
 }
+
+/** "How long do you want your notes?" Short, medium or a full study sheet, as an importance (3 / 6 / 9).
+ *  Students rarely want to read much, so a plain "yes" (or anything without a length) means short. null = not an answer. */
+export const NOTE_LENGTHS = [
+  { label: 'Short', importance: 3, hint: 'what got done and 2 key points' },
+  { label: 'Medium', importance: 6, hint: 'the key points, plus flashcards' },
+  { label: 'Full study sheet', importance: 9, hint: 'key points, flashcards and practice' },
+] as const;
+
+export function notesLengthFrom(text: string): number | null {
+  const t = text.toLowerCase();
+  if (/\b(no|nope|nah|don'?t|do not|skip|not now|no thanks)\b/.test(t)) return null;
+  if (/\b(full|long|longer|detailed|everything|study sheet|in depth|in-depth|all of it|thorough|big)\b/.test(t)) return 9;
+  if (/\b(medium|middle|normal|regular|some|moderate|mid)\b/.test(t)) return 6;
+  if (/\b(short|quick|brief|small|tiny|little|summary|yes|yeah|yep|sure|ok|okay|please|go ahead|do it)\b/.test(t)) return 3;
+  return null;
+}

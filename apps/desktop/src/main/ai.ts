@@ -122,8 +122,8 @@ export function explainClaude(e: unknown): Error {
   return new ClassmateError('Something went wrong. Try again.');
 }
 
-const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
-const GEMINI_SAFETY = [
+export const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_SAFETY = [
   { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
   { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' },
   { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_LOW_AND_ABOVE' },

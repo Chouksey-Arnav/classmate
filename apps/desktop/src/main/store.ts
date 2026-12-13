@@ -46,13 +46,16 @@ const DEFAULTS: State = {
     calendarAccount: '',
     orbPlacement: 'bottom-right',
     pomodoroFloat: 'ask',
-    autoNotes: true,
+    autoNotes: false,
     autoScope: 'finish',
     doneDays: 1,
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 2,
+    layoutVersion: 3,
+    googleScopes: '',
+    classroomSync: true,
+    autoProvider: 'claude',
   },
   notes: [],
   tasks: [],
@@ -63,6 +66,7 @@ const DEFAULTS: State = {
   runs: [],
   pomodoro: null,
   quizzes: [],
+  school: null,
 };
 
 let state: State = structuredClone(DEFAULTS);
@@ -83,6 +87,13 @@ export function loadStore(dir = app.getPath('userData')): State {
       if ((raw.settings?.layoutVersion ?? 1) < 2) {
         state.settings.orbPlacement = 'bottom-right';
         state.settings.layoutVersion = 2;
+      }
+      // v3: after an assignment, Classmate asks "Want notes on the key points? How long?" instead of writing them
+      // unasked (students said they don't read long notes they didn't ask for). Flips the old default once.
+      if ((state.settings.layoutVersion ?? 2) < 3) {
+        state.settings.autoNotes = false;
+        state.settings.briefingDefault = 'ask';
+        state.settings.layoutVersion = 3;
       }
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');
