@@ -15,6 +15,18 @@ import { getState, update } from './store.ts';
 declare const __GOOGLE_CLIENT_SECRET__: string;
 
 const SCOPES = ['https://www.googleapis.com/auth/calendar.events', 'openid', 'email'];
+/** Read-only Classroom: classes, teachers, units (topics), assignments + the student's own submission state, posts
+ *  and materials. Asked only when the student connects Classroom (a separate button): school Google accounts often
+ *  block Classroom access for outside apps, and that must never take Calendar down with it. */
+export const CLASSROOM_SCOPES = [
+  'https://www.googleapis.com/auth/classroom.courses.readonly',
+  'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+  'https://www.googleapis.com/auth/classroom.rosters.readonly',
+  'https://www.googleapis.com/auth/classroom.announcements.readonly',
+  'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+  'https://www.googleapis.com/auth/classroom.topics.readonly',
+];
+export const classroomGranted = () => calendarConnected() && getState().settings.googleScopes.includes('classroom.coursework.me.readonly');
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com/calendar/v3';
@@ -35,7 +47,7 @@ export const calendarConfigured = () => !!clientId();
 export const calendarConnected = () => !!getSecret(REFRESH);
 
 /** Opens Google's sign-in in the browser and waits (up to 3 minutes) for the student to finish. */
-export async function connectCalendar(): Promise<string> {
+export async function connectCalendar(withClassroom = false): Promise<string> {
   if (!clientId()) throw new Error('Google Calendar isn’t set up in this build yet. Add a Google OAuth client ID in Settings → Integrations.');
   pending?.close();
   const verifier = b64url(randomBytes(48));
@@ -47,11 +59,11 @@ export async function connectCalendar(): Promise<string> {
       const u = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (u.pathname !== '/callback') return void res.writeHead(404).end();
       const ok = u.searchParams.get('state') === state && u.searchParams.get('code');
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page(ok ? 'Calendar connected. You can close this tab and go back to Classmate.' : 'That didn’t work. Go back to Classmate and try again.'));
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page(ok ? `${withClassroom ? 'Google Classroom' : 'Calendar'} connected. You can close this tab and go back to Classmate.` : 'That didn’t work. Go back to Classmate and try again.'));
       server.close();
       pending = null;
       if (ok) resolve({ code: u.searchParams.get('code')!, redirect: `http://127.0.0.1:${(server.address() as AddressInfo | null)?.port ?? port}/callback` });
-      else reject(new Error(u.searchParams.get('error') === 'access_denied' ? 'You didn’t allow Calendar access.' : 'Google sign-in didn’t finish.'));
+      else reject(new Error(u.searchParams.get('error') === 'access_denied' ? (withClassroom ? 'Classroom access wasn’t allowed. If you allowed it, your school may block outside apps from Classroom: ask your school’s IT team to allow Classmate.' : 'You didn’t allow Calendar access.') : 'Google sign-in didn’t finish.'));
     });
     let port = 0;
     server.listen(0, '127.0.0.1', () => {
@@ -61,7 +73,8 @@ export async function connectCalendar(): Promise<string> {
         client_id: clientId(),
         redirect_uri: `http://127.0.0.1:${port}/callback`,
         response_type: 'code',
-        scope: SCOPES.join(' '),
+        scope: (withClassroom ? [...SCOPES, ...CLASSROOM_SCOPES] : SCOPES).join(' '),
+        include_granted_scopes: 'true',
         code_challenge: challenge,
         code_challenge_method: 'S256',
         state,
@@ -85,7 +98,10 @@ export async function connectCalendar(): Promise<string> {
   await setSecret(REFRESH, tok.refresh_token);
   access = { token: tok.access_token, until: Date.now() + (tok.expires_in - 60) * 1000 };
   const email = emailFromIdToken(tok.id_token) ?? 'Google account';
-  update((s) => void (s.settings.calendarAccount = email));
+  update((s) => {
+    s.settings.calendarAccount = email;
+    s.settings.googleScopes = tok.scope ?? SCOPES.join(' ');
+  });
   cache = null;
   return email;
 }
@@ -96,7 +112,10 @@ export async function disconnectCalendar() {
   await setSecret(REFRESH, null);
   access = null;
   cache = null;
-  update((s) => void (s.settings.calendarAccount = ''));
+  update((s) => {
+    s.settings.calendarAccount = '';
+    s.settings.googleScopes = '';
+  });
 }
 
 export async function setGoogleClient(id: string, secret: string | null) {
@@ -104,7 +123,7 @@ export async function setGoogleClient(id: string, secret: string | null) {
   if (secret !== null) await setSecret(CLIENT_SECRET, secret.trim() || null);
 }
 
-async function tokenRequest(body: Record<string, string>): Promise<{ access_token: string; expires_in: number; refresh_token?: string; id_token?: string }> {
+async function tokenRequest(body: Record<string, string>): Promise<{ access_token: string; expires_in: number; refresh_token?: string; id_token?: string; scope?: string }> {
   const params = new URLSearchParams({ client_id: clientId(), ...body });
   const sec = clientSecret();
   if (sec) params.set('client_secret', sec);
@@ -122,7 +141,8 @@ async function tokenRequest(body: Record<string, string>): Promise<{ access_toke
   return json as never;
 }
 
-async function token(): Promise<string> {
+/** A fresh Google access token (Calendar, and Classroom when granted). */
+export async function googleToken(): Promise<string> {
   if (access && access.until > Date.now()) return access.token;
   const rt = getSecret(REFRESH);
   if (!rt) throw new Error('Google Calendar isn’t connected. Connect it in Settings → Integrations.');
@@ -138,7 +158,7 @@ export class CalendarHttpError extends Error {
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<any> {
-  const res = await fetch(`${API}${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await token()}`, 'content-type': 'application/json' } }).catch(() => null);
+  const res = await fetch(`${API}${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await googleToken()}`, 'content-type': 'application/json' } }).catch(() => null);
   if (!res) throw new Error('Can’t reach Google Calendar. Are you online?');
   if (res.status === 401) access = null;
   if (!res.ok) throw new CalendarHttpError(res.status);

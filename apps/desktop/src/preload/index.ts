@@ -14,7 +14,7 @@ const INVOKE = new Set([
   'voice:transcribe',
   'voice:warm',
   'chat:warm', 'tasks:show',
-  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add',
+  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
   'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'permissions:missing', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);

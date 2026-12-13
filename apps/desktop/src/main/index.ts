@@ -9,6 +9,7 @@ import { briefingInstruction, clampImportance } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
 import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
+import { connectClassroom, startClassroomSync, syncClassroom } from './classroom.ts';
 import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
@@ -19,7 +20,7 @@ import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { missingPermissions, permissionStatus, requestAll, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
-import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
+import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
@@ -179,9 +180,9 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
         return;
       }
       const card = { type: 'briefing-offer', runId: run.id, text: summary };
-      osNotify('Auto mode finished ✓', `${summary}\nWant a briefing with the key learning points?`, () => summon('auto', card));
+      osNotify('Auto mode finished ✓', `${summary}\nWant notes on the key points?`, () => summon('auto', card));
       summon('auto', card);
-      say(`Auto mode is done. ${summary} Want a briefing with the key learning points?`);
+      say(`Auto mode is done. ${summary} Want notes on the key points? Short, medium, or a full study sheet?`);
     })
     .catch((e: Error) => {
       patchRun(run.id, (r) => {
@@ -378,6 +379,13 @@ function registerIpc() {
     // A different account later must not try to edit this one's events.
     update((s) => s.tasks.forEach((t) => ((t.calendarEventId = undefined), (t.calendarSynced = undefined))));
   });
+  handle('classroom:connect', async () => {
+    const said = await connectClassroom();
+    appWindow().show();
+    void pushAllPending().then(pullTasks);
+    return said;
+  });
+  handle('classroom:sync', () => syncClassroom());
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
   handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
@@ -563,7 +571,8 @@ function registerIpc() {
     await setSecret(`vault:${credId}:password`, null);
     update((s) => void (s.credentials = s.credentials.filter((c) => c.id !== credId)));
   });
-  handle('vault:copyUsername', (credId: string) => {
+  handle('vault:copyUsername', async (credId: string) => {
+    await unlockVault();
     const u = getSecret(`vault:${credId}:username`);
     if (u) clipboard.writeText(u);
   });
@@ -779,6 +788,8 @@ app.whenReady().then(async () => {
   setTimeout(pull, 8_000);
   setInterval(pull, 120_000);
   powerMonitor.on('resume', pull);
+  // Classes, teachers, units and assignments from Google Classroom: every 30 minutes and on wake.
+  powerMonitor.on('resume', startClassroomSync());
   let lastFocusPull = 0;
   app.on('browser-window-focus', () => Date.now() - lastFocusPull > 20_000 && ((lastFocusPull = Date.now()), pull()));
   // A running timer counts down in the menu bar (macOS) / tray tooltip, so it's visible even when nothing else is.

@@ -19,7 +19,7 @@ import { claude, explainClaude } from './ai.ts';
 import { getHands, type Point } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
-import { allVaultPasswords, getSecret } from './secrets.ts';
+import { allVaultPasswords, getSecret, unlockVault } from './secrets.ts';
 import { getState } from './store.ts';
 
 type Block = Anthropic.Beta.BetaContentBlock;
@@ -339,6 +339,7 @@ export class Agent {
     }
 
     const front = await hands.frontApp().catch(() => null);
+    if (this.credentials().length) await unlockVault(); // saved passwords are checked against what's typed
     const typed = name === 'type' || name === 'key' || name === 'hold_key' ? String(input.text ?? '') : undefined;
     const check = checkAction({ kind: name, text: typed, frontApp: front, knownSecrets: allVaultPasswords(this.credentials().map((c) => c.id)) });
     if (!check.ok) throw new Error(check.reason);
@@ -427,6 +428,7 @@ export class Agent {
       const ok = await this.hooks.confirm(`Sign in to ${cred.origin} with “${cred.label}”?`);
       if (!ok) return 'The student said no.';
     }
+    await unlockVault();
     const user = getSecret(`vault:${cred.id}:username`) ?? '';
     const pass = getSecret(`vault:${cred.id}:password`) ?? '';
     const hands = getHands();

@@ -69,6 +69,12 @@ export type Settings = {
   launchAnimation: boolean;
   /** Put tasks that have a day or time on Google Calendar and keep both sides in step (two-way). */
   calendarTasks: boolean;
+  /** Google scopes granted at the last sign-in (space-separated). Classroom is on when its scopes are in here. */
+  googleScopes: string;
+  /** Pull classes, teachers, units and assignments from Google Classroom. */
+  classroomSync: boolean;
+  /** Which AI runs Auto mode: Claude (computer use) or Gemini (the student's own key, 18+). */
+  autoProvider: 'claude' | 'gemini';
   /** Bumped when a default changes for everyone (e.g. the pill moved to bottom-right). */
   layoutVersion: number;
 };
@@ -86,7 +92,16 @@ export type Task = {
   doneAt?: number;
   createdAt: number;
   remindedAt?: number;
-  source: 'you' | 'classmate' | 'auto';
+  source: 'you' | 'classmate' | 'auto' | 'classroom';
+  /** Google Classroom assignment this task mirrors: `${courseId}/${courseWorkId}` (shared/classroom.ts). */
+  classroomKey?: string;
+  classroomLink?: string;
+  classroomState?: string;
+  /** What Classroom last said, so a teacher's change is followed but the student's own edit isn't undone. */
+  classroomTitle?: string;
+  classroomDue?: number | null;
+  /** Checked off because it was turned in on Classroom (so unsubmitting there reopens it). */
+  doneBy?: 'classroom';
   /** The Google Calendar event this task is mirrored to (two-way sync, shared/taskSync.ts). */
   calendarEventId?: string;
   /** The event's `updated` time when Classmate last pushed or pulled it: newer means it changed in Calendar. */
@@ -119,6 +134,13 @@ export type Run = {
   briefingNoteId?: string;
   question?: string;
 };
+/** What Classmate knows about their school from Google Classroom (refreshed every sync). */
+export type School = {
+  courses: import('./classroom.ts').ClassCourse[];
+  works: import('./classroom.ts').ClassWork[];
+  syncedAt: number;
+  error?: string;
+};
 export type PomodoroState = { work: number; rest: number; rounds: number; startedAt: number; pausedAt?: number; label?: string; /** Show the tiny clock top-left. */ float?: boolean };
 
 export type State = {
@@ -133,6 +155,7 @@ export type State = {
   pomodoro: PomodoroState | null;
   /** Newest first, last 20. */
   quizzes: Quiz[];
+  school: School | null;
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

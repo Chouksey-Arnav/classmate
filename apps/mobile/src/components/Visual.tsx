@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Reveal } from './motion';
 import type { Visual as V } from '@/lib/ai/rich';
+import { sketchLabels } from '@/lib/ai/sketch';
 import { colors, fonts, radius, shadow, space } from '@/lib/theme';
 
 const TINTS = ['#FBE9E3', '#E6F0EC', '#E8EEF8', '#F6EFD9', '#EFE8F6', '#E5F2F5'];
@@ -163,6 +164,15 @@ function body(v: V) {
       );
     case 'quiz':
       return <Quiz v={v} />;
+    case 'sketch':
+      // Drawings are made for the Mac/PC app; the phone lists what the picture labels.
+      return (
+        <View>
+          {sketchLabels(v).map((t, i) => (
+            <Text key={i} style={s.sketchLabel}>• {t}</Text>
+          ))}
+        </View>
+      );
   }
 }
 
@@ -248,10 +258,13 @@ function describe(v: V): string {
       return `${head}Quiz with ${v.questions.length} questions.`;
     case 'bars':
       return `${head}Bar chart: ${v.bars.map((b) => `${b.label} ${b.value}${v.unit ? ` ${v.unit}` : ''}`).join(', ')}.`;
+    case 'sketch':
+      return `${head}Drawing labelled: ${sketchLabels(v).join(', ')}.`;
   }
 }
 
 const s = StyleSheet.create({
+  sketchLabel: { fontFamily: fonts.regular, fontSize: 14, color: colors.ink, lineHeight: 20 },
   card: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: space(4), ...shadow.card },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
   titleDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.ember },

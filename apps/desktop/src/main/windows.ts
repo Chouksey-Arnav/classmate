@@ -72,6 +72,8 @@ export function earsWindow(): BrowserWindow {
 }
 
 const MARGIN = 10;
+/** Gap to the screen edges in the bottom-right corner. */
+const CORNER = 6;
 /** Which screen the hub lives on: the one you're working on when it's summoned. */
 let presenceDisplay: Electron.Display | null = null;
 export type Placement = 'bottom-center' | 'bottom-right';
@@ -85,10 +87,16 @@ export const setPlacement = (p: Placement) => {
   }
 };
 
-/** Where a w×h hub sits: centred just above the Dock / taskbar (like Wispr Flow), or bottom-right. */
-function anchor(a: Electron.Rectangle, w: number, h: number) {
-  const x = placement === 'bottom-center' ? a.x + (a.width - w) / 2 : a.x + a.width - w - MARGIN;
-  return { x: Math.round(x), y: Math.round(a.y + a.height - h - MARGIN) };
+/** Where a w×h hub sits: centred just above the Dock / taskbar (like Wispr Flow), or tucked into the bottom-right
+ *  corner. On a Mac the Dock is centred, so the corner beside it is free: bottom-right drops into the Dock's strip
+ *  instead of floating above it (students said it "hovered"). Not on Windows/Linux, whose taskbars span the width. */
+function anchor(d: Electron.Display, w: number, h: number) {
+  const a = d.workArea;
+  if (placement === 'bottom-center') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + a.height - h - MARGIN) };
+  const x = a.x + a.width - w - CORNER;
+  const dockStrip = d.bounds.y + d.bounds.height - (a.y + a.height); // 0 when the Dock is hidden or on a side
+  const bottom = process.platform === 'darwin' && dockStrip > 0 && dockStrip <= 110 ? d.bounds.y + d.bounds.height - CORNER : a.y + a.height - CORNER;
+  return { x: Math.round(x), y: Math.round(bottom - h) };
 }
 
 /** On the screen you're on, every OS (above the Dock / taskbar: workArea excludes them). */
@@ -96,17 +104,18 @@ export function placePresence() {
   const win = presence();
   presenceDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const [w, h] = win.getSize();
-  const p = anchor(presenceDisplay.workArea, w, h);
+  const p = anchor(presenceDisplay, w, h);
   win.setPosition(p.x, p.y);
 }
 
 /** Resize to the content, keeping it anchored at the bottom. */
 export function sizePresence(width: number, height: number, force = false) {
   const win = presence();
-  const a = (presenceDisplay ?? screen.getDisplayMatching(win.getBounds())).workArea;
+  const d = presenceDisplay ?? screen.getDisplayMatching(win.getBounds());
+  const a = d.workArea;
   const w = Math.max(48, Math.min(a.width - 2 * MARGIN, Math.round(width)));
   const h = Math.max(48, Math.min(a.height - 2 * MARGIN, Math.round(height)));
-  const next = { ...anchor(a, w, h), width: w, height: h };
+  const next = { ...anchor(d, w, h), width: w, height: h };
   const b = win.getBounds();
   if (!force && b.x === next.x && b.y === next.y && b.width === w && b.height === h) return;
   // Some platforms ignore size changes on non-resizable windows, so allow it just for this call.

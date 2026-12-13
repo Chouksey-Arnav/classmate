@@ -133,6 +133,9 @@ export function TasksPanel() {
                   <div key={t.id} className="flex items-center gap-3 rounded-[12px] px-2 py-1.5 text-[13px] text-ink-faint">
                     <button aria-label={`Uncheck ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-success text-white"><Check size={11} strokeWidth={3} /></button>
                     <span className="truncate line-through">{t.title}</span>
+                    {t.classroomKey && t.doneBy !== 'classroom' && t.classroomState !== 'TURNED_IN' && t.classroomState !== 'RETURNED' && (
+                      <button onClick={() => t.classroomLink && void invoke('open:external', t.classroomLink)} className="ml-auto shrink-0 text-[11px] font-medium text-[#1E8E3E] hover:underline" title="Checking it off here doesn’t hand it in. Turn it in on Classroom.">Turn in on Classroom</button>
+                    )}
                   </div>
                 ))}
             </section>

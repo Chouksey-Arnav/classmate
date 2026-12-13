@@ -3,11 +3,13 @@ import { formatWhen } from '../../../mobile/src/lib/plan/when.ts';
 import type { DesktopContext } from '../shared/prompts.ts';
 import { describeForModel } from '../shared/vault.ts';
 import { cachedEventLines, calendarConnected } from './calendar.ts';
+import { schoolContext } from './classroom.ts';
 import { getState } from './store.ts';
 
 export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContext {
   const s = getState();
   const now = new Date();
+  const school = schoolContext();
   return {
     name: s.settings.name || undefined,
     os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux',
@@ -19,7 +21,8 @@ export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContex
       .slice(0, 8)
       .map((t) => (t.at ? `${formatWhen(t.at, now)} · ${t.title}` : t.title)),
     links: s.links.map((l) => l.name),
-    schoolLinks: s.links.filter((l) => l.school).map((l) => `${l.name} — ${l.url}`),
+    schoolLinks: [...s.links.filter((l) => l.school).map((l) => `${l.name} — ${l.url}`), ...school.links],
+    classes: school.lines.length ? school.lines : undefined,
     logins: describeForModel(s.credentials),
     writingStyle: s.settings.writingStyle || undefined,
     autoScope: s.settings.autoScope ?? 'finish',

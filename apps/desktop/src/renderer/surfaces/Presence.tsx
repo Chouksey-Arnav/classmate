@@ -15,7 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
-import { depthFor } from '../../shared/importance.ts';
+import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
 import { visionNeed } from '../../shared/vision.ts';
 import type { Cue, Run, State } from '../../shared/types.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
@@ -49,6 +49,8 @@ type Cam = { question: string | null; auto: boolean; reqId?: string; reason?: st
 const SNAP_PROMPT = 'Here’s my work. Look at it and help me with the next step.';
 const PILL_W = 368;
 const LINGER_MS = 7000;
+/** Two Esc presses this close together fold Classmate away. */
+const ESC_TWICE_MS = 700;
 
 export function Presence() {
   const state = useAppState();
@@ -209,6 +211,9 @@ export function Presence() {
             if (e.text) {
               cue('listen-commit');
               handleRef.current(e.text, true);
+            } else if ((e as { missed?: boolean }).missed) {
+              cue('retry');
+              flash('I didn’t catch that. Try again, a little closer to the mic.');
             }
             break;
           case 'dismiss':
@@ -341,6 +346,21 @@ export function Presence() {
     return () => window.clearTimeout(t);
   }, [listenForTask, speaking, wake]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const writeNotes = useCallback(
+    async (runId: string, importance: number, said: string | null) => {
+      setCard(null);
+      const len = NOTE_LENGTHS.find((l) => l.importance === importance)?.label.toLowerCase() ?? 'short';
+      reply(said, `Writing your ${len} notes.`, false);
+      try {
+        await invoke('briefing:write', { runId, importance });
+        reply(null, 'Your notes are in Notes.', false);
+        void invoke('window:open', 'notes');
+      } catch (e) {
+        reply(null, errorText(e), false);
+      }
+    },
+    [reply],
+  );
   const answerCard = useCallback(
     async (yes: boolean): Promise<boolean> => {
       if (!card) return false;
@@ -360,7 +380,8 @@ export function Presence() {
         return true;
       }
       if (card.type === 'briefing-offer') {
-        setCard(yes ? { type: 'briefing-depth', runId: card.runId } : null);
+        if (yes) void writeNotes(card.runId, 3, null); // no length given: short (students rarely want to read much)
+        else setCard(null);
         return true;
       }
       return false;
@@ -384,6 +405,12 @@ export function Presence() {
           const r = await invoke<{ say: string }>('tasks:addAndShow', text.replace(/[.!?]+$/, ''));
           return reply(text, r.say);
         }
+      }
+      // "Want notes on the key points? How long?" A length, a yes (= short) or a no, said out loud.
+      if (card?.type === 'briefing-offer') {
+        const imp = notesLengthFrom(text);
+        if (imp !== null) return void writeNotes(card.runId, imp, text);
+        if (parseDesktopIntent(text).kind === 'no') return void (setCard(null), reply(text, 'Okay, no notes.', false));
       }
       const intent = parseDesktopIntent(text);
       if ((intent.kind === 'yes' || intent.kind === 'no') && (await answerCard(intent.kind === 'yes'))) return;
@@ -506,7 +533,7 @@ export function Presence() {
         }
       }
     },
-    [answerCard, ask, cam, card, chat, cue, lookAtPaper, offerAuto, reply, runAgent, snapScreen, state], // eslint-disable-line react-hooks/exhaustive-deps
+    [answerCard, ask, cam, card, chat, cue, lookAtPaper, offerAuto, reply, runAgent, snapScreen, state, writeNotes], // eslint-disable-line react-hooks/exhaustive-deps
   );
   handleRef.current = (t, v) => void handle(t, v);
 
@@ -534,15 +561,27 @@ export function Presence() {
   }, [open, busyish]);
 
   // ----- keyboard -----
+  const lastEsc = useRef(0);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // One Esc stops what's happening (an answer, speech, the camera, a card). Folding Classmate away takes two
+      // quick presses, so a stray Esc meant for another app never hides it mid-thought.
       if (chat.busy || isSpeaking()) {
         chat.cancel();
         hush();
       } else if (cam) closeCamera();
       else if (card) setCard(null);
-      else collapse();
+      else if (Date.now() - lastEsc.current < ESC_TWICE_MS) {
+        lastEsc.current = 0;
+        collapse();
+        return;
+      } else {
+        lastEsc.current = Date.now();
+        flash('Press Esc again to fold me away');
+        return;
+      }
+      lastEsc.current = 0;
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
@@ -651,7 +690,7 @@ export function Presence() {
                 }}
               />
             )}
-            {card && <CardView card={card} state={state} close={() => setCard(null)} setCard={setCard} reply={reply} ask={ask} runAgent={runAgent} cue={cue} />}
+            {card && <CardView card={card} state={state} close={() => setCard(null)} setCard={setCard} reply={reply} ask={ask} runAgent={runAgent} cue={cue} writeNotes={writeNotes} />}
             {detail && lastAnswer && !card && !cam && (
               <div className="no-drag max-h-[52vh] overflow-y-auto px-4 py-3 text-white/95">
                 <Answer m={lastAnswer} tone="dark" onToast={flash} onChoice={(c) => void handle(c, false)} />
@@ -993,6 +1032,7 @@ type CardProps = {
   ask: (t: string, o?: { mode?: Mode }) => void;
   runAgent: (m: 'auto' | 'act', task: string) => Promise<void>;
   cue: (c: Cue) => void;
+  writeNotes: (runId: string, importance: number, said: string | null) => Promise<void>;
 };
 
 function CardView(p: CardProps) {
@@ -1076,9 +1116,13 @@ function CardView(p: CardProps) {
         'Auto mode finished',
         <>
           <div className="text-[13.5px] text-white/85">{card.text}</div>
-          <div className="mt-2 text-[13px]">Want a briefing of what’s done and the key learning points?</div>
-          <div className={row}>
-            <button className={primary} onClick={() => p.setCard({ type: 'briefing-depth', runId: card.runId })}>Yes</button>
+          <div className="mt-2 text-[13px]">Want notes on the key points from this assignment? How long?</div>
+          <div className={`${row} flex-wrap`}>
+            {NOTE_LENGTHS.map((l, i) => (
+              <button key={l.label} title={l.hint} className={i === 0 ? primary : ghost} onClick={() => void p.writeNotes(card.runId, l.importance, null)}>
+                {l.label}
+              </button>
+            ))}
             <button className={ghost} onClick={close}>No thanks</button>
           </div>
         </>,

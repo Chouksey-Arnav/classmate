@@ -1,4 +1,4 @@
-// Diagrams Classmate draws in answers: flow/cycle, steps, timeline, table, mind map, bars, worked math and quizzes.
+// Diagrams Classmate draws in answers: labelled drawings (Drawing.tsx), flow/cycle, steps, timeline, table, mind map, bars, worked math and quizzes.
 // Each one builds itself in piece by piece (so a student can follow the order), can be pinned on top of any app, and
 // saved to Notes. Shapes come from the phone app's validated Visual type (mobile/src/lib/ai/rich.ts).
 import { motion } from 'motion/react';
@@ -7,6 +7,8 @@ import { Check, ListPlus, NotebookPen, Pin, RotateCcw, X } from 'lucide-react';
 import type { Visual as V } from '../../../../mobile/src/lib/ai/rich.ts';
 import { stepsToBlocks } from '../../../../mobile/src/lib/ai/rich.ts';
 import { invoke } from '../lib/api.ts';
+import { Drawing } from './Drawing.tsx';
+import { sketchLabels, sketchToSvg } from '../../../../mobile/src/lib/ai/sketch.ts';
 
 const rise = (i: number) => ({ initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.08 + i * 0.11, duration: 0.36, ease: [0.2, 0.8, 0.2, 1] as const } });
 
@@ -20,6 +22,7 @@ export function visualToMarkdown(v: V): string {
     case 'mindmap': return t + `**${v.center}**\n\n` + v.branches.map((b) => `- ${b.text}${b.items?.length ? `: ${b.items.join('; ')}` : ''}`).join('\n');
     case 'bars': return t + v.bars.map((b) => `- ${b.label}: ${b.value}${v.unit ?? ''}`).join('\n');
     case 'math': return t + v.steps.map((s) => `- \`${s.eq}\`${s.note ? ` (${s.note})` : ''}`).join('\n');
+    case 'sketch': return t + `Drawing, labelled:\n${sketchLabels(v).map((l) => `- ${l}`).join('\n')}`;
     case 'quiz': return t + v.questions.map((q, i) => `${i + 1}. ${q.q}\n${q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}. ${o}`).join('\n')}\n   → ${String.fromCharCode(65 + q.answer)}${q.explain ? `: ${q.explain}` : ''}`).join('\n\n');
   }
 }
@@ -38,7 +41,7 @@ export function Visual({ v, tone = 'light', actions = true, onSaved }: { v: V; t
           <div className="flex items-center gap-1 opacity-70 hover:opacity-100">
             <IconBtn title="Replay" dark={dark} onClick={() => setReplay((n) => n + 1)}><RotateCcw size={14} /></IconBtn>
             <IconBtn title="Pin on top of everything" dark={dark} onClick={() => void invoke('window:pin', JSON.stringify(v))}><Pin size={14} /></IconBtn>
-            <IconBtn title="Save to Notes" dark={dark} onClick={() => void invoke('notes:add', { title: v.title ?? label(v), body: visualToMarkdown(v) }).then(() => onSaved?.('Saved to Notes.'))}><NotebookPen size={14} /></IconBtn>
+            <IconBtn title="Save to Notes" dark={dark} onClick={() => void invoke('notes:add', { title: v.title ?? label(v), body: visualToMarkdown(v), ...(v.type === 'sketch' ? { image: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(sketchToSvg(v))))}` } : {}) }).then(() => onSaved?.('Saved to Notes.'))}><NotebookPen size={14} /></IconBtn>
             {blocks.length > 0 && (
               <IconBtn
                 title="Add as focus blocks to Tasks"
@@ -67,7 +70,7 @@ function IconBtn({ children, title, onClick, dark }: { children: React.ReactNode
   );
 }
 
-const label = (v: V) => ({ flow: v.type === 'flow' && v.cycle ? 'Cycle' : 'Flow', steps: 'Plan', timeline: 'Timeline', table: 'Compare', mindmap: 'Mind map', bars: 'Chart', math: 'Worked steps', quiz: 'Quick check' })[v.type];
+const label = (v: V) => ({ flow: v.type === 'flow' && v.cycle ? 'Cycle' : 'Flow', steps: 'Plan', timeline: 'Timeline', table: 'Compare', mindmap: 'Mind map', bars: 'Chart', math: 'Worked steps', quiz: 'Quick check', sketch: 'Drawing' })[v.type];
 
 function Body({ v, dark }: { v: V; dark: boolean }) {
   const muted = dark ? 'text-white/60' : 'text-ink-muted';
@@ -160,6 +163,8 @@ function Body({ v, dark }: { v: V; dark: boolean }) {
       );
     case 'quiz':
       return <Quiz questions={v.questions} dark={dark} />;
+    case 'sketch':
+      return <Drawing v={v} dark={dark} />;
   }
 }
 

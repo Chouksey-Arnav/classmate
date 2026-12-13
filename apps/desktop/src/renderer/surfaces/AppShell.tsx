@@ -598,7 +598,9 @@ function Tasks({ state }: { state: State }) {
                   <div className="text-[14px]">{t.title}</div>
                   {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
                 </div>
-                {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
+                {t.classroomLink ? (
+                  <Tip label="Open it on Google Classroom"><button onClick={() => void invoke('open:external', t.classroomLink)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-[#1E8E3E] hover:bg-[#1E8E3E]/10"><GraduationCap size={12} />Classroom</button></Tip>
+                ) : t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
                 <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
               </div>
               ))}
@@ -1063,7 +1065,7 @@ function AiSettings({ state }: { state: State }) {
         </div>
       </Panel>
       {s.provider === 'claude' && (
-        <Panel title={<span className="flex items-center gap-2">Anthropic API key {has.anthropic && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Get one at console.anthropic.com → API keys. Stored encrypted with your computer’s keychain.">
+        <Panel title={<span className="flex items-center gap-2">Anthropic API key {has.anthropic && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Get one at console.anthropic.com → API keys. Stored encrypted on this computer.">
           <KeyField name="anthropic" placeholder="sk-ant-…" has={has.anthropic} onSaved={() => void refresh()} />
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div><Label>Model for Learn, Auto and on-screen help</Label><Debounced value={s.model} onSave={(v) => setSettings({ model: v.trim() || 'claude-opus-5-5' })} /></div>
@@ -1265,6 +1267,7 @@ function CalendarSettings({ state }: { state: State }) {
           </div>
         )}
       </Panel>
+      <ClassroomPanel state={state} configured={status.configured} onChange={refresh} />
       {!status.configured && (
         <Panel title="One-time setup: your own Google sign-in" sub="This copy of Classmate doesn’t have a built-in Google sign-in yet, so you make a free one in Google Cloud. About 5 minutes, no card needed. Use the same Google account as your calendar.">
           <ol className="space-y-3">
@@ -1294,9 +1297,70 @@ function CalendarSettings({ state }: { state: State }) {
   );
 }
 
+function ClassroomPanel({ state, configured, onChange }: { state: State; configured: boolean; onChange: () => void }) {
+  const s = state.settings;
+  const on = s.googleScopes?.includes('classroom.coursework.me.readonly') && !!s.calendarAccount;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const school = state.school;
+  const run = async (channel: 'classroom:connect' | 'classroom:sync') => {
+    setBusy(true);
+    setMsg(channel === 'classroom:connect' ? 'Finish signing in in your browser…' : 'Syncing…');
+    try {
+      setMsg(await invoke<string>(channel));
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  };
+  return (
+    <Panel
+      title={<span className="flex items-center gap-2"><GraduationCap size={15} className="text-[#1E8E3E]" />Google Classroom {on && <Badge tone="success"><Check size={10} />Connected</Badge>}</span>}
+      sub="Classmate learns your classes, your teachers and the unit each class is on, and puts every open assignment in Tasks with its due date. Turn something in on Classroom and it’s checked off here. Read-only: Google doesn’t let outside apps turn work in, so checking a task off here never hands anything in."
+    >
+      {on ? (
+        <>
+          <Row title="Keep my classes in sync" desc={school ? `Last synced ${new Date(school.syncedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Every 30 minutes while Classmate is open.` : 'Every 30 minutes while Classmate is open.'}>
+            <div className="flex items-center gap-2">
+              <button className={ghost} disabled={busy} onClick={() => void run('classroom:sync')}>{busy ? 'Syncing…' : 'Sync now'}</button>
+              <Toggle on={s.classroomSync !== false} set={(v) => void setSettings({ classroomSync: v })} label="Keep my classes in sync" />
+            </div>
+          </Row>
+          {school?.courses.length ? (
+            <div className="mt-1 divide-y divide-line border-t border-line">
+              {school.courses.map((c) => {
+                const open = school.works.filter((w) => w.courseId === c.id && w.state !== 'TURNED_IN' && w.state !== 'RETURNED' && (w.due === null || w.due > Date.now() - 86_400_000)).length;
+                return (
+                  <div key={c.id} className="flex items-center gap-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-medium">{c.name}</div>
+                      <div className="truncate text-[12px] text-ink-muted">{[c.teachers.join(', '), c.unit ? `Unit: ${c.unit}` : '', open ? `${open} open` : ''].filter(Boolean).join(' · ')}</div>
+                    </div>
+                    <button className={`${ghost} shrink-0 !px-2.5 !py-1.5 text-[12px]`} onClick={() => void invoke('open:external', c.link)}><ExternalLink size={12} />Open</button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          {school?.error && <div className="mt-2 text-[12.5px] text-danger">{school.error}</div>}
+        </>
+      ) : (
+        <div className="flex items-center gap-3">
+          <button className={primary} disabled={!configured || busy} onClick={() => void run('classroom:connect')}>{busy ? 'Waiting for Google…' : 'Connect Google Classroom'}</button>
+          <span className="text-[12.5px] text-ink-muted">{msg || 'Use your school Google account. Some schools block outside apps from Classroom; if yours does, ask IT to allow Classmate.'}</span>
+        </div>
+      )}
+      {on && msg && <div className="mt-2 text-[12.5px] text-ink-muted">{msg}</div>}
+    </Panel>
+  );
+}
+
 const GCAL_STEPS: [string, string, string | null][] = [
   ['Create a project', 'Name it “Classmate” and click Create. Wait for the bell notification to say it’s done.', 'https://console.cloud.google.com/projectcreate'],
   ['Turn on the Google Calendar API', 'Make sure your new project is picked at the top, then click Enable.', 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com'],
+  ['Turn on the Google Classroom API (for Classroom)', 'Same project, click Enable. Skip this if you only want Calendar.', 'https://console.cloud.google.com/apis/library/classroom.googleapis.com'],
   ['Set up the sign-in screen', 'Click Get started. App name: Classmate. Support email: yours. Audience: External. Contact email: yours. Agree and click Create.', 'https://console.cloud.google.com/auth/branding'],
   ['Add yourself as a test user', 'Under Test users click Add users, type your Google email, and Save.', 'https://console.cloud.google.com/auth/audience'],
   ['Create the sign-in client', 'Application type: Desktop app. Name: Classmate. Click Create, then copy the Client ID and Client secret it shows.', 'https://console.cloud.google.com/auth/clients/create'],
