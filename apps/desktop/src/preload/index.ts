@@ -8,7 +8,7 @@ const INVOKE = new Set([
   'links:add', 'links:remove', 'memory:add', 'memory:remove',
   'vault:add', 'vault:update', 'vault:remove', 'vault:copyUsername',
   'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:confirm', 'agent:login', 'briefing:write',
-  'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear',
+  'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear', 'inbox:answer',
   'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
   'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command', 'tasks:addAndShow',
   'voice:transcribe',

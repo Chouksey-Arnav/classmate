@@ -13,7 +13,8 @@ import { formatWhen, parseWhen } from '../../../../mobile/src/lib/plan/when.ts';
 import { LaunchSequenceOverlay } from '../brand/components/LaunchSequenceOverlay.tsx';
 import { soundscape } from '../brand/animation/soundscape.ts';
 import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice/fish.ts';
-import type { Note, Run, State, Task } from '../../shared/types.ts';
+import type { InboxItem, Note, Run, State, Task } from '../../shared/types.ts';
+import { NOTE_LENGTHS } from '../../shared/importance.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
@@ -31,7 +32,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
     group: '',
     items: [
       { id: 'home', label: 'Home', icon: <Sparkles size={15} />, tip: 'Today at a glance: what’s next, your calendar and recent notes' },
-      { id: 'inbox', label: 'Inbox', icon: <InboxIcon size={15} />, tip: 'What Classmate finished, and anything it needs from you' },
+      { id: 'inbox', label: 'Notifications', icon: <Bell size={15} />, tip: 'What Classmate finished, and anything it needs from you' },
     ],
   },
   {
@@ -349,6 +350,7 @@ function PermissionBanner({ go }: { go: Go }) {
   if (missing.length === 0) return null;
   const names = missing.map((k) => PERM_TEXT[k].label.toLowerCase());
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  const settingsOnes = missing.filter((k): k is 'screen' | 'accessibility' => k === 'screen' || k === 'accessibility');
   return (
     <div className="mb-5 flex items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4 shadow-[0_1px_2px_rgba(16,18,20,0.04)]">
       <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-ember-soft text-ember"><ShieldCheck size={17} /></div>
@@ -356,9 +358,41 @@ function PermissionBanner({ go }: { go: Go }) {
         <div className="text-[13.5px] font-semibold">Classmate needs {missing.length === 1 ? 'one permission' : `${missing.length} permissions`} to help fully</div>
         <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. They’re only used when you ask, or while Auto mode runs. We don’t see, store or sell any of your information.</div>
       </div>
-      <button className={ghost} onClick={() => go('settings', 'permissions')}>Details</button>
-      <button className={accent} disabled={busy} onClick={async () => { setBusy(true); try { await invoke('permissions:requestAll'); } finally { setBusy(false); refresh(); } }}>{busy ? 'Asking…' : 'Turn on all'}</button>
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex gap-2">
+          <button className={ghost} onClick={() => go('settings', 'permissions')}>Details</button>
+          <button className={accent} disabled={busy} onClick={async () => { setBusy(true); try { await invoke('permissions:requestAll'); } finally { setBusy(false); refresh(); } }}>{busy ? 'Asking…' : 'Turn on all'}</button>
+        </div>
+        {settingsOnes.length > 0 && <SwitchedOnFix kinds={settingsOnes} />}
+      </div>
     </div>
+  );
+}
+
+/**
+ * "It's on in System Settings but Classmate still asks." Two real causes, in order: macOS applies Screen Recording
+ * only after the app restarts, and a switch flipped for an older build stays tied to that build's signature
+ * (permissions.ts resetPermission). First offer the restart; if it's still off right after one, offer the reset.
+ */
+function SwitchedOnFix({ kinds }: { kinds: ('screen' | 'accessibility')[] }) {
+  const KEY = 'classmate:permRestartAt';
+  const restarted = Date.now() - Number(localStorage.getItem(KEY) ?? 0) < 15 * 60_000;
+  const [msg, setMsg] = useState('');
+  const restart = () => {
+    localStorage.setItem(KEY, String(Date.now()));
+    void invoke('app:relaunch');
+  };
+  const fix = async () => {
+    localStorage.removeItem(KEY);
+    let ok = true;
+    for (const k of kinds) ok = (await invoke<boolean>('permissions:reset', k).catch(() => false)) && ok;
+    setMsg(ok ? 'Cleared. Switch Classmate on again in System Settings, then restart.' : 'Couldn’t clear it here. In System Settings, select Classmate, press “−”, then turn it on again.');
+  };
+  if (msg) return <div className="max-w-[260px] text-right text-[11.5px] leading-snug text-ink-muted">{msg}</div>;
+  return restarted ? (
+    <button className="text-[12px] text-ember hover:underline" onClick={() => void fix()}>Still off after restarting? Fix it</button>
+  ) : (
+    <button className="text-[12px] text-ink-muted hover:text-ink" onClick={restart}>Already switched on? Restart Classmate</button>
   );
 }
 
@@ -401,6 +435,59 @@ function QuickCapture({ openNote }: { openNote: (id: string) => void }) {
   );
 }
 
+/** "Auto mode finished. Add the main takeaways to your notes?" Answered here, in Notifications, or in the pill. */
+function NotesAsk({ item, openNote }: { item: InboxItem; openNote: (id: string) => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [err, setErr] = useState('');
+  const answer = async (importance: number | null) => {
+    setErr('');
+    setBusy(importance ?? 0);
+    try {
+      const noteId = await invoke<string | null>('inbox:answer', { itemId: item.id, yes: importance !== null, importance: importance ?? undefined });
+      if (noteId) openNote(noteId);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="mt-2">
+      <div className="text-[13px] text-ink">Add the main takeaways to your notes? You’ll keep what it learned without redoing the work.</div>
+      <div className="mt-2 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+        {NOTE_LENGTHS.map((l, i) => (
+          <Tip key={l.label} label={l.hint}>
+            <button className={i === 0 ? accent : ghost} disabled={busy !== null} onClick={() => void answer(l.importance)}>{busy === l.importance ? 'Writing…' : l.label}</button>
+          </Tip>
+        ))}
+        <button className={ghost} disabled={busy !== null} onClick={() => void answer(null)}>No thanks</button>
+      </div>
+      {err && <div className="mt-1.5 text-[12px] text-ember">{err}</div>}
+    </div>
+  );
+}
+
+/** What Classmate is waiting on the student for, shown at the top of Home until answered (newest 3). */
+function Asks({ state, openNote, go }: { state: State; openNote: (id: string) => void; go: Go }) {
+  const asks = state.inbox.filter((i) => i.ask && !i.answered).slice(0, 3);
+  if (!asks.length) return null;
+  return (
+    <div className="mb-5 space-y-2">
+      {asks.map((i) => (
+        <div key={i.id} className="rounded-2xl border border-ember/30 bg-surface px-5 py-4 shadow-[0_1px_2px_rgba(16,18,20,0.04)]">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[13.5px] font-semibold">{i.title}</span>
+            <span className="text-[11.5px] text-ink-faint">{ago(i.at)}</span>
+            <button className="ml-auto text-[12px] text-ink-muted hover:text-ink" onClick={() => go('auto')}>See what it did</button>
+          </div>
+          <div className="mt-0.5 line-clamp-2 text-[12.5px] text-ink-muted">{i.body}</div>
+          <NotesAsk item={i} openNote={openNote} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (id: string) => void; mac: boolean }) {
   const hour = new Date().getHours();
   const hello = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -427,6 +514,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
       <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>.</p>
       <UpdateBanner />
       <PermissionBanner go={go} />
+      <Asks state={state} openNote={openNote} go={go} />
       <QuickCapture openNote={openNote} />
       {setup.length > 0 && (
         <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-ink/[0.03] px-4 py-2.5 text-[12.5px]">
@@ -904,12 +992,14 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
   }, []);
   return (
     <>
-      <PageHeader title="Inbox" sub="What Classmate did, and what it needs from you." actions={state.inbox.length > 0 && <button className={ghost} onClick={() => void invoke('inbox:clear')}>Clear all</button>} />
-      {state.inbox.length === 0 ? <Empty icon={<InboxIcon size={18} />} title="All caught up" /> : (
+      <PageHeader title="Notifications" sub="What Classmate did, and what it needs from you." actions={state.inbox.length > 0 && <button className={ghost} onClick={() => void invoke('inbox:clear')}>Clear all</button>} />
+      {state.inbox.length === 0 ? <Empty icon={<Bell size={18} />} title="All caught up" /> : (
         <div className="space-y-2">
           {state.inbox.map((i) => (
-            <button
+            <div
               key={i.id}
+              role="button"
+              tabIndex={0}
               onClick={() => (i.kind === 'briefing' && i.ref ? openNote(i.ref) : i.kind === 'auto-done' || i.kind === 'needs-you' ? go('auto') : i.kind === 'reminder' ? go('tasks') : undefined)}
               className={`flex w-full gap-3 rounded-2xl border bg-surface px-4 py-3 text-left transition hover:shadow-[0_1px_3px_rgba(0,0,0,0.06)] ${i.read ? 'border-line' : 'border-ember/40'}`}
             >
@@ -917,8 +1007,10 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2"><span className="text-[14px] font-medium">{i.title}</span><span className="text-[11.5px] text-ink-faint">{ago(i.at)}</span></div>
                 <div className="line-clamp-3 text-[13px] text-ink-muted">{i.body}</div>
+                {i.ask === 'notes' && !i.answered && <NotesAsk item={i} openNote={openNote} />}
+                {i.ask === 'notes' && i.answered && <div className="mt-1 text-[12px] text-ink-faint">{i.answered === 'yes' ? 'Takeaways saved to Notes.' : 'No notes for this one.'}</div>}
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}
@@ -1107,9 +1199,9 @@ function AiSettings({ state }: { state: State }) {
   const refresh = useCallback(async () => setHas({ anthropic: await invoke<boolean>('secret:has', 'anthropic'), gemini: await invoke<boolean>('secret:has', 'gemini') }), []);
   useEffect(() => void refresh(), [refresh]);
   const options = [
-    ['claude', 'Claude', 'Your Anthropic key · questions, Auto mode and on-screen help', 'Recommended'],
+    ['gemini', 'Gemini', 'Your Google key · Gemini 3.5 Flash-Lite for fast answers, Flash for hard ones · 18+', 'Default'],
+    ['claude', 'Claude', 'Your Anthropic key · questions, Auto mode and on-screen help', ''],
     ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this build yet', ''],
-    ['gemini', 'Gemini', 'Your Google key · questions and Auto mode · 18+', ''],
   ] as const;
   return (
     <div className="space-y-4">
@@ -1123,6 +1215,7 @@ function AiSettings({ state }: { state: State }) {
           ))}
         </div>
       </Panel>
+      <UsageToday state={state} />
       {s.provider === 'claude' && (
         <Panel title={<span className="flex items-center gap-2">Anthropic API key {has.anthropic && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Get one at console.anthropic.com → API keys. Stored encrypted on this computer.">
           <KeyField name="anthropic" placeholder="sk-ant-…" has={has.anthropic} onSaved={() => void refresh()} />
@@ -1163,6 +1256,25 @@ function AiSettings({ state }: { state: State }) {
         <Panel title="Classmate server"><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></Panel>
       )}
     </div>
+  );
+}
+
+/** What today's answers cost, by how hard they were (shared/effort.ts grades each one before it's sent). */
+function UsageToday({ state }: { state: State }) {
+  const u = state.usage;
+  const today = new Date();
+  const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const live = u && u.day === key ? u : null;
+  const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
+  return (
+    <Panel title="How Classmate spends your credits" sub="Each question is sorted before it’s sent. Quick ones (facts, definitions, small maths) get the fast model, a short prompt and almost no thinking, so they come back in a second or two. Only hard ones (step-by-step, essays, long pasted text) use the stronger model.">
+      {live ? (
+        <div className="text-[13px] text-ink">
+          Today: <b className="font-medium">{live.answers}</b> {live.answers === 1 ? 'answer' : 'answers'}, {live.byGrade.light} quick, {live.byGrade.standard} normal, {live.byGrade.heavy} hard · about {k(live.tokens)} tokens
+          <div className="mt-1 text-[12px] text-ink-muted">{Object.entries(live.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, t]) => `${m}: ${k(t)}`).join(' · ')}</div>
+        </div>
+      ) : <div className="text-[13px] text-ink-faint">Nothing asked yet today.</div>}
+    </Panel>
   );
 }
 

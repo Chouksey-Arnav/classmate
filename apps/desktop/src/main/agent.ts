@@ -297,6 +297,10 @@ export class Agent {
         case 'open':
           out = await openTarget(String(input.target ?? ''));
           this.hooks.step({ kind: 'action', text: out });
+          // Give the app or page a moment to come to the front, then look again instead of acting on the old screen.
+          await new Promise((r) => setTimeout(r, 1200));
+          this.shot = null;
+          out += ' Take a screenshot to see it before you act.';
           break;
         case 'search_web': {
           const q = encodeURIComponent(String(input.query ?? '').slice(0, 300));

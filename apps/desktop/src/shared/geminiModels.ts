@@ -6,32 +6,41 @@
 
 import type { DesktopMode } from './prompts.ts';
 
-export type GeminiJob = 'quick' | 'learn' | 'vision' | 'writing' | 'auto';
+export type GeminiJob = 'quick' | 'learn' | 'vision' | 'deep' | 'writing' | 'auto';
 
 export const GEMINI_JOBS: { job: GeminiJob; label: string; desc: string }[] = [
   { job: 'quick', label: 'Quick questions', desc: 'Short spoken answers. Pick a fast, cheap model.' },
   { job: 'learn', label: 'Explaining', desc: 'Walking you through a problem step by step.' },
   { job: 'vision', label: 'Photos and your screen', desc: 'When it looks at your paper or your screen.' },
+  { job: 'deep', label: 'Hard questions', desc: 'Step-by-step work, essays, proofs, long pasted text. Only these use it.' },
   { job: 'writing', label: 'Quizzes and notes', desc: 'Writing quizzes and notes after Auto mode.' },
   { job: 'auto', label: 'Auto mode', desc: 'Clicking and typing on your screen. Use your strongest model.' },
 ];
 
-/** Good defaults: the light model for quick answers (fast, and the free allowance lasts longest), Flash elsewhere. */
+/** The light model is the normal one: it answers everyday questions, explanations and photos (fast, and the free
+ *  allowance lasts longest). Flash only does what needs it: hard questions (graded in shared/effort.ts), quizzes and
+ *  notes (a wrong fact there costs the student), and Auto mode (clicking needs the strongest model). */
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_DEFAULTS: Record<GeminiJob, string> = {
-  quick: 'gemini-3.5-flash-lite',
-  learn: 'gemini-3.8-flash',
-  vision: 'gemini-3.8-flash',
+  quick: GEMINI_DEFAULT_MODEL,
+  learn: GEMINI_DEFAULT_MODEL,
+  vision: GEMINI_DEFAULT_MODEL,
+  deep: 'gemini-3.8-flash',
   writing: 'gemini-3.8-flash',
   auto: 'gemini-3.8-flash',
 };
+/** What earlier versions saved as defaults for the jobs that now default to the light model (store.ts moves them once). */
+export const OLD_DEFAULTS: Partial<Record<GeminiJob, string>> = { learn: 'gemini-3.8-flash', vision: 'gemini-3.8-flash' };
 /** Where a request goes when the model picked for it is at its limit, in order. */
 export const GEMINI_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
-/** Which job a request is. A photo or screenshot is always a vision job, whatever the mode. */
-export function jobFor(mode: DesktopMode, hasImage = false): GeminiJob {
+/** Which job a request is. A photo or screenshot is a vision job unless it's a hard one; a heavy grade
+ *  (shared/effort.ts) goes to the hard-questions model. */
+export function jobFor(mode: DesktopMode, hasImage = false, heavy = false): GeminiJob {
   if (mode === 'auto' || mode === 'act') return 'auto';
-  if (hasImage) return 'vision';
   if (mode === 'quiz' || mode === 'briefing') return 'writing';
+  if (heavy) return 'deep';
+  if (hasImage) return 'vision';
   return mode === 'learn' ? 'learn' : 'quick';
 }
 

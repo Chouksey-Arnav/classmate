@@ -26,7 +26,12 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | What the model is told (voice, learn, auto, notes rules) | `src/shared/prompts.ts`; context per request in `src/main/context.ts` |
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
 | Auto mode on Gemini | `src/main/geminiAgent.ts` (extends `Agent`); call → computer action mapping `src/shared/geminiActions.ts` |
-| Gemini model per job (quick / learn / vision / writing / auto), live model list, move-on-limit | rules `src/shared/geminiModels.ts` (pure, tested); calls `geminiFetch` + `geminiCatalog` in `src/main/ai.ts`; picker `GeminiModels` in AppShell; setting `geminiModels` |
+| How much model a question gets (light / standard / heavy → model, prompt size, thinking, token cap) + today's usage | `src/shared/effort.ts` (pure, tested); applied in `streamAnswer` in `src/main/ai.ts` (also the no-words watchdog); shown by `UsageToday` in AppShell |
+| Notes the model can read on each question | `src/shared/notes.ts` (`notesForModel`), called from `buildContext(extra, question)` |
+| Several tasks in one line / `<task>` tags | `splitTasks` in `src/shared/intents.ts`; IPC `tasks:add` and `tasks:addAndShow` (also takes a list) |
+| Photos in the pill (attach / paste / drop → 1600 px JPEG) | `toPic` + `addPic` in `Presence.tsx`; size/type checked again in `chat:start` |
+| "Add the takeaways to your notes?" on Home + Notifications | `InboxItem.ask`; IPC `inbox:answer`; `Asks` / `NotesAsk` in AppShell |
+| Gemini model per job (quick / learn / vision / deep / writing / auto), live model list, move-on-limit | rules `src/shared/geminiModels.ts` (pure, tested); calls `geminiFetch` + `geminiCatalog` in `src/main/ai.ts`; picker `GeminiModels` in AppShell; setting `geminiModels` |
 | Google Classroom (read-only sync, school profile, unit notes) | rules `src/shared/classroom.ts` (pure); network `src/main/classroom.ts`; scopes `CLASSROOM_SCOPES` in `calendar.ts` |
 | Drawings the model makes (`"type":"sketch"`) | validation `../mobile/src/lib/ai/sketch.ts`; renderer `src/renderer/components/Drawing.tsx` |
 | Where secrets live (Keychain vs local store) | `src/main/secrets.ts` (read its header before touching it) |
@@ -118,3 +123,6 @@ when capture starts, typing starts or the camera opens.
 - On ad-hoc/dev Mac builds, never call `safeStorage` at startup: it's what showed "Classmate wants to access key
   Classmate Safe Storage" on every launch. Passwords open the Keychain lazily (`unlockVault`).
 - Privacy copy must stay literally true.
+- Gemini 3.5 Flash-Lite is the normal model; Flash only for hard questions, quizzes/notes and Auto (`GEMINI_DEFAULTS`).
+- No window navigates away from its own page (`web-contents-created` guard in index.ts). Don't remove it: a dropped
+  file used to replace the pill.

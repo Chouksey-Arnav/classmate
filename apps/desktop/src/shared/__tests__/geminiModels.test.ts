@@ -44,11 +44,13 @@ test('gemini models: Google’s list keeps only chat models, newest first', () =
 
 test('gemini models: the chain is your pick, then the fallbacks, never twice', () => {
   const picks = { ...GEMINI_DEFAULTS, learn: 'gemini-3.1-pro-preview' };
-  assert.deepEqual(modelChain('learn', picks), ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  // Learn defaults to the light model now, so it comes right after the pick.
+  assert.deepEqual(modelChain('learn', picks), ['gemini-3.1-pro-preview', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']);
   assert.deepEqual(modelChain('quick', picks), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
   // A fallback the key doesn't have is skipped; the student's own pick is always tried.
   assert.deepEqual(modelChain('learn', picks, ['gemini-3.8-flash']), ['gemini-3.1-pro-preview', 'gemini-3.8-flash']);
-  assert.deepEqual(modelChain('learn', { learn: 'bad id!' }), ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(modelChain('learn', { learn: 'bad id!' }), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.deepEqual(modelChain('deep', {}), ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
 });
 
 test('gemini models: a limit moves the request on, then the model comes back', () => {

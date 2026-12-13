@@ -311,3 +311,39 @@ classes, teachers and units one question at a time.
   "everything I say is taken for something else" happened).
 - One Esc stops what's happening; two quick presses fold Classmate away.
 - Bottom-right on a Mac drops into the Dock's strip (the Dock is centred, the corner is free), 6 px from the edges.
+
+### Speed and credits: every question is graded first (Dec 13 2026)
+- Students are lazy in the best way: most questions are a fact, a word or a bit of maths, and they want the answer in
+  a second or two. `shared/effort.ts` grades each request by its words (no extra model call, so grading is free):
+  **light** (small talk, lookups, arithmetic, ≤ 8 words) gets the fast model, a prompt a third the size, "minimal"
+  thinking and a small token cap; **standard** gets the normal model with low thinking; **heavy** (step-by-step,
+  essays, proofs, compare/analyse, study guides, > 80 words, a photo with a hard ask) gets the stronger model.
+  Same idea as Jarvis's job routing (read for ideas, not copied: Jarvis is AGPL).
+- Gemini 3.5 Flash-Lite is the normal model for quick questions, explaining and photos. Flash stays on the three
+  jobs where a mistake costs the student: hard questions (new "Hard questions" job), quizzes/notes, and Auto mode.
+  Picks still on the old defaults move once (store.ts v4); a model the student chose stays. New installs start on Gemini.
+- Settings → AI shows today's answers by grade and tokens by model, so the spend is visible.
+- Never a silent pill: no words for 20 s (light) / 35 s / 90 s (heavy), or 30 s between words, aborts with a plain
+  message; a Gemini stream that ends with nothing (all thinking, cut short) is retried once with less thinking; a model
+  that refuses a thinking level is asked again without it.
+
+### Photos in the pill
+- Attach button, paste (⌘V) and drag-and-drop. Every picture is shrunk to a 1600 px JPEG first (a phone photo went
+  from ~6 MB to ~300 KB, and answers sooner). HEIC says plainly what to do instead.
+- No window may navigate away from Classmate's own page: a dropped file used to replace the pill with the picture.
+
+### Tasks and notes the model can use
+- One line can hold several tasks ("essay MON and read ch 4 fri"): `splitTasks` splits on lines, ";", "then",
+  commas between real tasks, and "and" only before a task verb ("read and annotate ch 4" stays one).
+- The model adds tasks with `<task>Title|when</task>`, one per task, verb first, short. It never merges two jobs.
+- On each question the model sees the notes that match its words (with text) and the newest titles
+  (`shared/notes.ts`), so "quiz me on my bio notes" works. Auto mode doesn't get them.
+
+### "Add the takeaways to your notes?" waits until answered
+- After Auto mode (and after an on-screen job of 6+ steps), the question lives on Home and in Notifications
+  (renamed from Inbox) until answered, not only in the pill card that goes away. Short / Medium / Full study sheet /
+  No thanks; answering anywhere answers it everywhere.
+
+### "On in System Settings, still off in Classmate"
+- Home offers "Already switched on? Restart Classmate" (macOS applies Screen Recording after a restart); if it's still
+  off within 15 minutes of that restart, "Fix it" clears the stale grant (tccutil) so the switch can be turned on again.

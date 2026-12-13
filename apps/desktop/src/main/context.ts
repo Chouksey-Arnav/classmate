@@ -2,11 +2,12 @@
 import { formatWhen } from '../../../mobile/src/lib/plan/when.ts';
 import type { DesktopContext } from '../shared/prompts.ts';
 import { describeForModel } from '../shared/vault.ts';
+import { notesForModel } from '../shared/notes.ts';
 import { cachedEventLines, calendarConnected } from './calendar.ts';
 import { schoolContext } from './classroom.ts';
 import { getState } from './store.ts';
 
-export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContext {
+export function buildContext(extra: Partial<DesktopContext> = {}, query = ''): DesktopContext {
   const s = getState();
   const now = new Date();
   const school = schoolContext();
@@ -27,6 +28,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContex
     writingStyle: s.settings.writingStyle || undefined,
     autoScope: s.settings.autoScope ?? 'finish',
     calendar: calendarConnected() ? cachedEventLines() : undefined,
+    notes: notesForModel(s.notes, query),
     ...extra,
   };
 }

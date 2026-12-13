@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
+import { splitTasks } from '../shared/intents.ts';
 import { briefingInstruction, clampImportance } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
 import { quizRequest } from '../shared/prompts.ts';
@@ -189,15 +190,19 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       });
       cue('think-stop');
       if (stopped) return;
+      // Classmate writes its own notes on what it did (Settings → General → "Write notes after Auto mode").
+      const pref = getState().settings.autoNotes ? 'always' : getState().settings.briefingDefault;
       if (mode === 'act') {
         cue('answer-handoff');
         summon('ask', { type: 'done', runId: run.id, text: summary });
+        // A real piece of work (not "scroll down"): offer the takeaways on Home and in Notifications, quietly.
+        const steps = getState().runs.find((r) => r.id === run.id)?.steps.length ?? 0;
+        if (pref === 'ask' && steps >= 6) update((s) => s.inbox.unshift({ id: id(), kind: 'auto-done', title: 'Done on your screen', body: summary, at: Date.now(), read: false, ref: run.id, ask: 'notes' }));
         return;
       }
       cue('seal');
-      update((s) => s.inbox.unshift({ id: id(), kind: 'auto-done', title: 'Auto mode finished', body: summary, at: Date.now(), read: false, ref: run.id }));
-      // Classmate writes its own notes on what it did (Settings → General → "Write notes after Auto mode").
-      const pref = getState().settings.autoNotes ? 'always' : getState().settings.briefingDefault;
+      // Until it's answered, the question also waits on Home and in Notifications (the pill card goes away).
+      update((s) => s.inbox.unshift({ id: id(), kind: 'auto-done', title: 'Auto mode finished', body: summary, at: Date.now(), read: false, ref: run.id, ask: pref === 'ask' ? 'notes' : undefined }));
       if (pref === 'never') {
         osNotify('Auto mode finished', summary, () => summon('auto', { type: 'done', runId: run.id, text: summary }));
         return;
@@ -246,7 +251,10 @@ async function writeBriefing(runId: string, importanceRaw: number): Promise<stri
     r.importance = importance;
     r.briefingNoteId = noteId;
   });
-  update((s) => s.inbox.unshift({ id: id(), kind: 'briefing', title: 'Notes saved', body: run.task, at: Date.now(), read: false, ref: noteId }));
+  update((s) => {
+    for (const i of s.inbox) if (i.ask && i.ref === runId && !i.answered) (i.answered = 'yes'), (i.read = true);
+    s.inbox.unshift({ id: id(), kind: 'briefing', title: 'Notes saved', body: run.task, at: Date.now(), read: false, ref: noteId });
+  });
   cue('seal');
   return noteId;
 }
@@ -464,7 +472,14 @@ function registerIpc() {
     const ac = new AbortController();
     chats.set(chatId, ac);
     try {
-      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }), signal: ac.signal })) sender.send('chat:delta', { chatId, text: d });
+      // A picture must be one the models read, and small enough to send (the pill shrinks photos before this).
+      for (const t of history) {
+        if (!t.imageBase64) continue;
+        if (!['image/jpeg', 'image/png'].includes(String(t.imageType ?? 'image/jpeg'))) throw new ClassmateError('I can read JPG and PNG pictures. Save it as one of those and try again.');
+        if (typeof t.imageBase64 !== 'string' || t.imageBase64.length > 14_000_000) throw new ClassmateError('That picture is too big to send. Try a smaller one or a screenshot of the part you need.');
+      }
+      const question = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
+      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) sender.send('chat:delta', { chatId, text: d });
       sender.send('chat:done', { chatId });
     } catch (e) {
       if (!ac.signal.aborted) sender.send('chat:error', { chatId, error: e instanceof ClassmateError ? e.message : 'Something went wrong. Try again.' });
@@ -498,16 +513,24 @@ function registerIpc() {
   );
   handle('notes:remove', (noteId: string) => update((s) => void (s.notes = s.notes.filter((n) => n.id !== noteId))) && true);
 
-  handle('tasks:add', (text: string) => addTask(text));
+  handle('tasks:add', (text: string) => {
+    const items = splitTasks(String(text ?? ''));
+    if (items.length <= 1) return addTask(String(text ?? ''));
+    const added = items.map((t) => addTask(t));
+    return { task: added[0].task, say: `Added ${added.length} tasks: ${added.map((a) => a.task.title).join(', ')}.` };
+  });
   // "Add X to my tasks" by voice: add it, slide the sidebar in without stealing focus, and point at the new task.
-  handle('tasks:addAndShow', (text: string) => {
-    const r = addTask(text);
+  handle('tasks:addAndShow', (input: string | { title: string; when?: string }[]) => {
+    // One line can hold several tasks ("essay MON and read ch 4 fri"); the model sends a clean list (<task> tags).
+    const items = Array.isArray(input) ? input.slice(0, 12).map((t) => `${String(t.title ?? '').slice(0, 120)} ${String(t.when ?? '').slice(0, 40)}`.trim()).filter(Boolean) : splitTasks(String(input ?? ''));
+    if (!items.length) throw new Error('What should I add?');
+    const added = items.map((t) => addTask(t));
     const w = tasksWindow({ focus: false });
-    const send = () => !w.isDestroyed() && w.webContents.send('tasks:highlight', r.task.id);
+    const send = () => !w.isDestroyed() && w.webContents.send('tasks:highlight', added[0].task.id);
     if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
     else send();
     cue('seal');
-    return r;
+    return added.length === 1 ? added[0] : { task: added[0].task, say: `Added ${added.length} tasks: ${added.map((a) => a.task.title).join(', ')}.` };
   });
   handle('tasks:show', () => void tasksWindow({ focus: false }));
   handle('tasks:toggle', (taskId: string) => {
@@ -692,6 +715,17 @@ function registerIpc() {
 
   handle('inbox:read', (itemId?: string) => update((s) => s.inbox.forEach((i) => (!itemId || i.id === itemId) && (i.read = true))) && true);
   handle('inbox:clear', () => update((s) => void (s.inbox = [])) && true);
+  // "Add the takeaways to your notes?" answered from Home, Notifications or the pill. Yes writes them (length from
+  // the button), no just closes the question. Answering twice does nothing.
+  handle('inbox:answer', async ({ itemId, runId, yes, importance }: { itemId?: string; runId?: string; yes: boolean; importance?: number }) => {
+    const item = getState().inbox.find((i) => i.ask && !i.answered && ((itemId && i.id === itemId) || (runId && i.ref === runId)));
+    const ref = item?.ref ?? runId;
+    if (!yes || !ref) {
+      update((s) => s.inbox.forEach((i) => i.ask && !i.answered && ((itemId && i.id === itemId) || (runId && i.ref === runId)) && ((i.answered = 'no'), (i.read = true))));
+      return null;
+    }
+    return writeBriefing(ref, typeof importance === 'number' ? importance : 3);
+  });
 
   handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto' | 'voice' | 'calendar' | 'permissions' | 'pomodoro') => {
     if (name === 'tasks') return void tasksWindow();
@@ -820,6 +854,20 @@ function refreshTray() {
 // ---------- lifecycle ----------
 app.on('second-instance', () => appWindow().show());
 app.on('activate', () => appWindow().show()); // Dock icon click
+// A file dropped on a window, or a link clicked inside an answer, must never replace Classmate's own page: Electron
+// navigates the window to it by default, which turned the pill into a blank picture ("I dropped a photo and it
+// stopped responding"). Pages handle drops themselves; web links open in the student's browser.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-navigate', (ev, url) => {
+    ev.preventDefault();
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+  });
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+});
+
 app.whenReady().then(async () => {
   loadStore();
   await initSecrets();
