@@ -20,7 +20,8 @@ import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../li
 import { IntroFilm } from '../components/IntroFilm.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Visual } from '../components/Visual.tsx';
-import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
+import { groupTasks } from './TasksPanel.tsx';
+import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 
 type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings';
@@ -108,7 +109,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-full bg-paper text-ink">
-      <nav className={`drag flex w-[228px] shrink-0 flex-col border-r border-line bg-[#F5F5F2] px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
+      <nav className={`drag flex w-[224px] shrink-0 flex-col border-r border-line bg-[#F3F2EE] px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <ClassmateMarkSeal progress={1} size={22} />
           <span className="text-[15px] font-semibold tracking-[-0.01em]">Classmate</span>
@@ -116,11 +117,11 @@ export function AppShell() {
         <div className="no-drag space-y-4">
           {NAV.map((g) => (
             <div key={g.group || 'top'}>
-              {g.group && <div className="mb-1 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-faint">{g.group}</div>}
+              {g.group && <div className="mb-1 px-2.5 text-[11.5px] font-medium text-ink-faint">{g.group}</div>}
               <div className="space-y-px">
                 {g.items.map((t) => (
                   <Tip key={t.id} label={t.tip} side="right" className="w-full">
-                    <button onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === t.id ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
+                    <button onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === t.id ? 'bg-ink/[0.065] font-medium text-ink' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
                       <span className={tab === t.id ? 'text-ember' : ''}>{t.icon}</span>
                       <span className="flex-1 text-left">{t.label}</span>
                       {t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
@@ -137,15 +138,13 @@ export function AppShell() {
           <UpdateChip />
           <StatusLine state={state} />
           <Tip label="Open the Classmate bar from any app" keys={shortcut} side="right" className="w-full">
-            <button onClick={() => void invoke('presence:focus', { focus: true })} className="flex w-full items-center gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-ember/40">
-              <Mic size={14} className="text-ember" />
-              <div className="min-w-0 flex-1">
-                <div className="text-[12.5px] font-medium">Hey Classmate</div>
-                <div className="text-[11px] text-ink-faint">or {shortcut}</div>
-              </div>
+            <button onClick={() => void invoke('presence:focus', { focus: true })} className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-[13px] text-ink-muted transition hover:bg-ink/[0.04] hover:text-ink">
+              <Mic size={15} className="shrink-0 text-ember" />
+              <span className="flex-1 whitespace-nowrap">Hey Classmate</span>
+              <span className="whitespace-nowrap text-[10.5px] text-ink-faint">{mac ? shortcut : 'Alt+Shift+Space'}</span>
             </button>
           </Tip>
-          <button onClick={() => setTab('settings')} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === 'settings' ? 'bg-surface font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
+          <button onClick={() => setTab('settings')} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === 'settings' ? 'bg-ink/[0.065] font-medium text-ink' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
             <Cog size={15} className={tab === 'settings' ? 'text-ember' : ''} /> Settings
           </button>
         </div>
@@ -329,16 +328,16 @@ function QuickCapture({ openNote }: { openNote: (id: string) => void }) {
   };
   return (
     <div className="mb-6">
-      <form className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 pl-4 shadow-[0_1px_2px_rgba(16,18,20,0.04)] focus-within:border-ember/50" onSubmit={(e) => (e.preventDefault(), void submit())}>
+      <form className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-2 pl-4 shadow-[0_1px_0_rgba(16,18,20,0.03),0_8px_24px_-16px_rgba(16,18,20,0.18)] transition focus-within:border-ember/50" onSubmit={(e) => (e.preventDefault(), void submit())}>
         {asNote ? <NotebookPen size={15} className="shrink-0 text-ink-faint" /> : <ListChecks size={15} className="shrink-0 text-ink-faint" />}
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === 'task' ? 'Add a task: “bio essay MON”, “read ch 4 fri 7pm”' : 'Write a quick note'} className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] placeholder:text-ink-faint focus:outline-none" aria-label="Quick capture" />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === 'task' ? 'Add a task: “bio essay MON”, “read ch 4 fri 7pm”' : 'Write a quick note'} className="min-w-0 flex-1 bg-transparent py-2 text-[15px] placeholder:text-ink-faint focus:outline-none" aria-label="Quick capture" />
         {preview?.at && <span className="shrink-0 rounded-full bg-ember-soft px-2.5 py-1 text-[11.5px] font-medium text-ember"><Bell size={10} className="-mt-px mr-1 inline" />{dueLabel(preview, new Date())}</span>}
         <div className="flex shrink-0 rounded-[10px] bg-paper p-0.5 text-[12px]">
           {(['task', 'note'] as const).map((k) => <button type="button" key={k} onClick={() => setKind(k)} className={`rounded-[8px] px-2.5 py-1 capitalize transition ${kind === k ? 'bg-surface font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-ink-muted hover:text-ink'}`}>{k}</button>)}
         </div>
         <button className={primary} disabled={!text.trim()}><Plus size={14} />Add</button>
       </form>
-      <div className="mt-1.5 h-4 px-4 text-[12px] text-ink-muted">{msg || (kind === 'task' && !text ? 'Put a day or time anywhere, like MON, tmrw, fri 3pm or in 20 min, and Classmate reminds you.' : '')}</div>
+      <div className="mt-2 h-4 px-4 text-[12px] text-ink-faint">{msg || (kind === 'task' && !text ? 'Put a day or time anywhere (MON, tmrw, fri 3pm, in 20 min) and Classmate reminds you.' : '')}</div>
     </div>
   );
 }
@@ -354,84 +353,90 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
   useEffect(() => void invoke<boolean>('secret:has', 'fish').then(setFish), []);
   const s = state.settings;
   const setup = [
-    !fish && { key: 'voice', sec: 'voice' as Sec, icon: <AudioLines size={16} />, title: 'Give Classmate a natural voice', body: 'Fish Audio is free and sounds human. Takes two minutes.', cta: 'Get your free key' },
-    !s.wakeWord && { key: 'wake', sec: 'voice' as Sec, icon: <Mic size={16} />, title: 'Turn on “Hey Classmate”', body: 'Talk to it from any app, hands-free.', cta: 'Turn on' },
-    !cal.connected && { key: 'cal', sec: 'integrations' as Sec, icon: <CalendarDays size={16} />, title: 'Connect Google Calendar', body: 'So it knows what’s due and can add study blocks.', cta: 'Connect' },
+    !fish && { key: 'voice', sec: 'voice' as Sec, icon: <AudioLines size={14} />, title: 'Natural voice', body: 'Fish Audio is free and sounds human. Takes two minutes.', cta: 'Get your free key' },
+    !s.wakeWord && { key: 'wake', sec: 'voice' as Sec, icon: <Mic size={14} />, title: '“Hey Classmate”', body: 'Talk to it from any app, hands-free.', cta: 'Turn on' },
+    !cal.connected && { key: 'cal', sec: 'integrations' as Sec, icon: <CalendarDays size={14} />, title: 'Google Calendar', body: 'So it knows what’s due and can add study blocks.', cta: 'Connect' },
   ].filter(Boolean) as { key: string; sec: Sec; icon: React.ReactNode; title: string; body: string; cta: string }[];
   const dateLine = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  const link = 'text-[12px] text-ink-muted transition hover:text-ink';
+  const quizzes = state.quizzes.filter((q) => q.status === 'ready').slice(0, 4);
+  // Granola-style: one calm column, plain rows split by hairlines, no card grid. Empty sections say what to do.
   return (
-    <>
-      <div className="mb-1 text-[12.5px] font-medium text-ink-faint">{dateLine}</div>
-      <PageHeader title={`${hello}${s.name ? `, ${s.name}` : ''}.`} sub={<>Say <b className="font-medium text-ink">“Hey Classmate”</b> from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>.</>} />
+    <div className="mx-auto max-w-[680px]">
+      <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
+      <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>.</p>
       <UpdateBanner />
       <PermissionBanner go={go} />
       <QuickCapture openNote={openNote} />
       {setup.length > 0 && (
-        <div className={`mb-6 grid gap-3 ${setup.length === 1 ? 'grid-cols-1' : setup.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+        <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-ink/[0.03] px-4 py-2.5 text-[12.5px]">
+          <span className="text-ink-muted">Finish setting up</span>
           {setup.map((x) => (
-            <button key={x.key} onClick={() => go('settings', x.sec)} className="group rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,18,20,0.04)] transition hover:border-ember/40">
-              <div className="mb-3 grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember">{x.icon}</div>
-              <div className="text-[13.5px] font-semibold">{x.title}</div>
-              <div className="mt-0.5 text-[12.5px] text-ink-muted">{x.body}</div>
-              <div className="mt-3 flex items-center gap-1 text-[12.5px] font-medium text-ember">{x.cta}<ArrowRight size={13} className="transition group-hover:translate-x-0.5" /></div>
+            <button key={x.key} onClick={() => go('settings', x.sec)} className="flex items-center gap-1.5 font-medium text-ink transition hover:text-ember">
+              <span className="text-ember">{x.icon}</span>
+              {x.title}
             </button>
           ))}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4">
-        <Panel title="Up next" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('tasks')}>All tasks</button>}>
-          {upcoming.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing due. Add one above.</div> : upcoming.map((t) => (
-            <div key={t.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
-              <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-4 w-4 rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
+      <div className="space-y-8">
+        <Section title="Up next" action={<button className={link} onClick={() => go('tasks')}>All tasks</button>}>
+          {upcoming.length === 0 ? <div className="py-3 text-[13px] text-ink-faint">Nothing due. Type one above, or say “add read chapter 5 to my tasks”.</div> : upcoming.map((t) => (
+            <div key={t.id} className="group flex items-center gap-3 py-2.5 text-[14px]">
+              <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[17px] w-[17px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
               <span className="flex-1 truncate">{t.title}</span>
-              {t.at && <span className={`text-[11.5px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}>{dueLabel(t, now)}</span>}
+              {t.at && <span className={`text-[12px] tabular-nums ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}>{dueLabel(t, now)}</span>}
             </div>
           ))}
-        </Panel>
-        <Panel title="This week" sub={cal.connected ? state.settings.calendarAccount : undefined} action={!cal.connected ? <button className="text-[12px] text-ember hover:underline" onClick={() => go('settings', 'integrations')}>Connect calendar</button> : undefined}>
-          {!cal.connected ? <div className="text-[13px] text-ink-faint">Connect Google Calendar and your classes, tests and study blocks show up here, and Classmate plans around them.</div> : cal.events.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing on your calendar this week.</div> : cal.events.slice(0, 6).map((e) => (
-            <div key={e.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
-              <span className="h-4 w-1 rounded-full bg-[#4C8DF6]" />
+        </Section>
+        <Section title="This week" action={cal.connected ? <span className="text-[12px] text-ink-faint">{state.settings.calendarAccount}</span> : <button className="text-[12px] text-ember hover:underline" onClick={() => go('settings', 'integrations')}>Connect Google Calendar</button>}>
+          {!cal.connected ? <div className="py-3 text-[13px] text-ink-faint">Your classes, tests and study blocks show up here once your calendar is connected.</div> : cal.events.length === 0 ? <div className="py-3 text-[13px] text-ink-faint">Nothing on your calendar this week.</div> : cal.events.slice(0, 6).map((e) => (
+            <div key={e.id} className="flex items-center gap-3 py-2.5 text-[14px]">
+              <span className="h-4 w-[3px] rounded-full bg-[#4C8DF6]" />
               <span className="flex-1 truncate">{e.title}</span>
-              <span className="text-[11.5px] text-ink-faint">{e.allDay ? new Date(e.start).toLocaleDateString([], { weekday: 'short' }) : formatWhen(e.start, now)}</span>
+              <span className="text-[12px] tabular-nums text-ink-faint">{e.allDay ? new Date(e.start).toLocaleDateString([], { weekday: 'short' }) : formatWhen(e.start, now)}</span>
             </div>
           ))}
-        </Panel>
-        <Panel title="Recent notes" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('notes')}>All notes</button>}>
-          {state.notes.length === 0 ? <div className="text-[13px] text-ink-faint">Your notes, plus the ones Classmate writes after Auto mode and when you say “make a note…”.</div> : state.notes.slice(0, 5).map((n) => (
-            <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-2 py-1.5 text-left text-[13.5px] hover:text-ember">
-              {n.source !== 'you' && <Sparkles size={11} className="shrink-0 text-ember" />}
+        </Section>
+        <Section title="Notes" action={<button className={link} onClick={() => go('notes')}>All notes</button>}>
+          {state.notes.length === 0 ? <div className="py-3 text-[13px] text-ink-faint">Say “make a note…” and it lands here, along with the notes Classmate writes after Auto mode.</div> : state.notes.slice(0, 5).map((n) => (
+            <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] transition hover:text-ember">
+              <NotebookPen size={14} className={`shrink-0 ${n.source !== 'you' ? 'text-ember' : 'text-ink-faint'}`} />
               <span className="flex-1 truncate">{n.title}</span>
-              <span className="text-[11.5px] text-ink-faint">{ago(n.updatedAt)}</span>
+              <span className="text-[12px] text-ink-faint">{ago(n.updatedAt)}</span>
             </button>
           ))}
-        </Panel>
-        <Panel title="Last Auto run" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('auto')}>Auto mode</button>}>
-          {!run ? <div className="text-[13px] text-ink-faint">Nothing yet. Hand it a job, like “write my history reflection from the doc I have open”. It asks before it starts.</div> : (
-            <>
-              <div className="flex items-center gap-2"><StatusBadge status={run.status} /><span className="text-[11.5px] text-ink-faint">{ago(run.startedAt)}</span></div>
-              <div className="mt-1.5 line-clamp-2 text-[13.5px]">{run.task}</div>
-              {run.summary && <div className="mt-1 line-clamp-2 text-[12.5px] text-ink-muted">{run.summary}</div>}
-            </>
-          )}
-        </Panel>
-        {state.quizzes.some((q) => q.status === 'ready') && (
-          <Panel title="Recent quizzes" className="col-span-2">
-            {state.quizzes.filter((q) => q.status === 'ready').slice(0, 4).map((q) => {
+        </Section>
+        {quizzes.length > 0 && (
+          <Section title="Quizzes">
+            {quizzes.map((q) => {
               const sc = quizScore(q);
               return (
-                <button key={q.id} onClick={() => void invoke('quiz:open', q.id)} className="flex w-full items-center gap-2.5 py-1.5 text-left text-[13.5px] hover:text-ember">
-                  <GraduationCap size={13} className="shrink-0 text-ember" />
+                <button key={q.id} onClick={() => void invoke('quiz:open', q.id)} className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] transition hover:text-ember">
+                  <GraduationCap size={14} className="shrink-0 text-ember" />
                   <span className="flex-1 truncate">{q.title}</span>
-                  <span className="text-[11.5px] tabular-nums text-ink-faint">{sc.answered === sc.total ? `${sc.right}/${sc.total}` : `${sc.answered}/${sc.total} answered`} · {ago(q.createdAt)}</span>
+                  <span className="text-[12px] tabular-nums text-ink-faint">{sc.answered === sc.total ? `${sc.right} of ${sc.total} right` : `${sc.answered} of ${sc.total} answered`}</span>
                 </button>
               );
             })}
-          </Panel>
+          </Section>
+        )}
+        {run && (
+          <Section title="Auto mode" action={<button className={link} onClick={() => go('auto')}>All runs</button>}>
+            <button onClick={() => go('auto')} className="flex w-full items-start gap-3 py-2.5 text-left">
+              <StatusBadge status={run.status} />
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-1 text-[14px]">{run.task}</span>
+                {run.summary && <span className="mt-0.5 line-clamp-2 block text-[12.5px] text-ink-muted">{run.summary}</span>}
+              </span>
+              <span className="text-[12px] text-ink-faint">{ago(run.startedAt)}</span>
+            </button>
+          </Section>
         )}
       </div>
-      <div className="mt-6 text-center text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, or just move your mouse.</div>
-    </>
+      <div className="mt-10 text-[12px] text-ink-faint">To stop anything Classmate is doing on screen, press <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd> or move your mouse.</div>
+    </div>
   );
 }
 
@@ -562,7 +567,7 @@ function Tasks({ state }: { state: State }) {
         <div className="flex gap-2">
           {calOn && <Tip label="Put today’s tasks on Google Calendar. Ones with no time go on as all-day."><button type="button" disabled={busy} className={ghost} onClick={() => void toCalendar()}><CalendarDays size={14} className="text-[#4C8DF6]" />Add today to Calendar</button></Tip>}
           {calOn && state.settings.calendarTasks && <Tip label="Pull changes from Google Calendar now (it also checks every 2 minutes)"><button type="button" aria-label="Sync with Google Calendar" disabled={busy} className={iconBtn} onClick={() => void syncNow()}><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /></button></Tip>}
-          <Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>
+          <Tip label="Your tasks down the left side of the screen, over any app" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Show in sidebar</button></Tip>
         </div>
       } />
       <form
@@ -583,24 +588,28 @@ function Tasks({ state }: { state: State }) {
       </form>
       <div className="mb-4 h-4 text-[12.5px] text-ink-muted">{msg || (preview?.at ? `Will be saved as “${preview.title || text.trim()}”` : '')}</div>
       {open.length === 0 ? <Empty icon={<ListChecks size={18} />} title="All clear">Nothing open. Add one above or just say it.</Empty> : (
-        <Panel className="p-0">
-          {open.map((t) => (
-            <div key={t.id} className="group flex items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
-              <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
-              <div className="flex-1">
-                <div className="text-[14px]">{t.title}</div>
-                {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
+        <div className="space-y-7">
+          {groupTasks(open, now).map((g) => (
+            <Section key={g.key} title={<span className={g.tone === 'ember' ? 'text-ember' : ''}>{g.label}<span className="ml-2 font-normal text-ink-faint">{g.tasks.length}</span></span>}>
+              {g.tasks.map((t) => (
+              <div key={t.id} className="group flex items-center gap-3 py-2.5">
+                <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
+                <div className="flex-1">
+                  <div className="text-[14px]">{t.title}</div>
+                  {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
+                </div>
+                {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
+                <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
               </div>
-              {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
-              <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
-            </div>
+              ))}
+            </Section>
           ))}
-        </Panel>
+        </div>
       )}
       {calOn && state.settings.calendarTasks && <div className="mt-2 text-[12px] text-ink-faint">Tasks with a day or time go on your Google Calendar. Checked off in Classmate, they get a ✓ there. Done in Calendar? Put ✓ at the start of the event’s name and it’s checked off here.</div>}
       <div className="mt-7">
         <div className="mb-2 flex items-center gap-2">
-          <div className="flex-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Done {days === 1 ? 'today' : `· last ${days} days`}{done.length > 0 && ` · ${done.length}`}</div>
+          <div className="flex-1 text-[13px] font-semibold text-ink">Done {days === 1 ? 'today' : `in the last ${days} days`}{done.length > 0 && <span className="ml-2 font-normal text-ink-faint">{done.length}</span>}</div>
           <select aria-label="How many days of done tasks to show" className="rounded-[8px] border border-line bg-surface px-2 py-1 text-[12px] text-ink-muted" value={days} onChange={(e) => void setSettings({ doneDays: Number(e.target.value) })}>
             {[1, 2, 3, 4, 5, 6, 7].map((d) => <option key={d} value={d}>{d === 1 ? 'Today' : `Last ${d} days`}</option>)}
           </select>
@@ -1091,7 +1100,8 @@ function VoiceSettings({ state }: { state: State }) {
   const [asrErr, setAsrErr] = useState('');
   const refreshFish = useCallback(() => void invoke<boolean>('secret:has', 'fish').then(setHasFish), []);
   useEffect(() => void invoke<{ ready: boolean }>('wake:status').then((r) => setReady(r.ready)), []);
-  useEffect(() => void invoke<{ ready: boolean }>('voice:status').then((r) => setAsr(r.ready)), []);
+  const [asrInfo, setAsrInfo] = useState<{ upgrade: boolean; mb: number }>({ upgrade: false, mb: 250 });
+  useEffect(() => void invoke<{ ready: boolean; upgrade: boolean; mb: number }>('voice:status').then((r) => (setAsr(r.ready), setAsrInfo({ upgrade: r.upgrade, mb: r.mb }))), [asrPct === 100]);
   useEffect(() => on('wake:progress', (p: number) => setPct(p)), []);
   useEffect(() => on('voice:progress', (p: number) => setAsrPct(p)), []);
   const enableAsr = async (v: boolean) => {
@@ -1141,11 +1151,17 @@ function VoiceSettings({ state }: { state: State }) {
         </Row>
         {pct !== null && !ready && <div className="mb-2 h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${pct}%` }} /></div>}
         {err && <div className="mb-2 text-[12.5px] text-danger">{err}</div>}
-        <Row title={<span className="flex items-center gap-2">Accurate hearing <Badge tone="ember">Recommended</Badge></span>} desc="Understands full questions, names and science words much better, waits while you pause to think, and works in noisy rooms. Runs on this computer (one-time ~77 MB download); your voice never leaves it.">
+        <Row title={<span className="flex items-center gap-2">Accurate hearing <Badge tone="ember">Recommended</Badge></span>} desc="Understands full questions, names and science words much better, waits while you pause to think, and works in noisy rooms. Runs on this computer (one-time ~{asrInfo.mb} MB download); your voice never leaves it.">
           <Toggle on={s.accurateVoice && !!asr} set={(v) => void enableAsr(v)} label="Accurate hearing" />
         </Row>
         {asrPct !== null && !asr && <div className="mb-2 flex items-center gap-2"><div className="h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${asrPct}%` }} /></div><span className="text-[11.5px] tabular-nums text-ink-faint">{Math.round(asrPct)}%</span></div>}
         {asrErr && <div className="mb-2 text-[12.5px] text-danger">{asrErr}</div>}
+        {asr && asrInfo.upgrade && s.accurateVoice && (
+          <div className="mb-2 flex items-center gap-3 rounded-xl bg-ink/[0.03] px-3.5 py-2.5 text-[12.5px] text-ink-muted">
+            <span className="flex-1">Sharper hearing is available: it gets about half as many words wrong. Classmate fetches it in the background, or now ({asrInfo.mb} MB).</span>
+            {asrPct !== null && asrPct < 100 ? <span className="tabular-nums">{Math.round(asrPct)}%</span> : <button className={ghost} onClick={async () => { setAsrErr(''); setAsrPct(0); try { await invoke('voice:download'); } catch (e) { setAsrErr(errorText(e)); } setAsrPct(100); }}>Get it now</button>}
+          </div>
+        )}
         <Row title="Speak typed answers too" desc="When you talk to Classmate it always answers out loud. This makes typed questions spoken as well.">
           <Toggle on={s.speakReplies} set={(v) => void setSettings({ speakReplies: v })} label="Speak answers" />
         </Row>

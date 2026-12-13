@@ -76,7 +76,7 @@ export function TasksPanel() {
             <ClassmateMarkSeal progress={1} darkMode size={20} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Tasks</div>
+            <div className="font-display text-[20px] leading-tight text-ink">Tasks</div>
             <div className="truncate text-[12px] text-ink-faint">{dateLine}</div>
           </div>
           <button aria-label="Close tasks" title="Close · Esc" onClick={() => void invoke('window:hide')} className="no-drag grid h-8 w-8 place-items-center rounded-[10px] text-ink-faint transition hover:bg-ink/5 hover:text-ink">
@@ -110,7 +110,7 @@ export function TasksPanel() {
           )}
           {groups.map((g) => (
             <section key={g.key} className="mt-3 first:mt-1">
-              <div className={`flex items-center gap-2 px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] ${g.tone === 'ember' ? 'text-ember' : 'text-ink-faint'}`}>
+              <div className={`flex items-center gap-2 px-2 pb-1 text-[12px] font-semibold ${g.tone === 'ember' ? 'text-ember' : 'text-ink-muted'}`}>
                 {g.label}
                 <span className="font-medium tabular-nums opacity-70">{g.tasks.length}</span>
               </div>
@@ -124,7 +124,7 @@ export function TasksPanel() {
 
           {doneToday.length > 0 && (
             <section className="mt-4">
-              <button onClick={() => setShowDone((s) => !s)} className="flex items-center gap-2 px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint hover:text-ink">
+              <button onClick={() => setShowDone((s) => !s)} className="flex items-center gap-2 px-2 pb-1 text-[12px] font-semibold text-ink-muted hover:text-ink">
                 Done today <span className="font-medium tabular-nums opacity-70">{doneToday.length}</span>
                 <span className="font-normal normal-case tracking-normal">· {showDone ? 'hide' : 'show'}</span>
               </button>
