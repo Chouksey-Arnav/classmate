@@ -10,14 +10,16 @@ const INVOKE = new Set([
   'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:confirm', 'briefing:write',
   'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear',
   'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
-  'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command',
+  'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command', 'tasks:addAndShow',
+  'voice:transcribe',
+  'voice:warm', 'tasks:show',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
   'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'permissions:missing', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
-  'app:tab', 'tasks:blur', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'update:state', 'voice:progress',
+  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'update:state', 'voice:progress',
 ]);
 
 contextBridge.exposeInMainWorld('classmate', {

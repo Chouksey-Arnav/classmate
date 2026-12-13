@@ -3,7 +3,7 @@
 //            grows into a one-line pill while it listens, thinks and talks, then folds back. The window is always
 //            exactly the size of what it shows, anchored there, so it never blocks clicks on anything around it.
 //  app:      the home base: notes, tasks, links, logins, Auto runs, inbox, settings.
-//  tasks:    the minimalist task list, top-right of the screen you're on.
+//  tasks:    the task list, a full-height sidebar on the left of the screen you're on.
 //  sketch:   a transparent pen layer over the whole screen.
 //  pin:      a diagram pinned beside your work.
 //  timer:    the tiny floating Pomodoro clock, top-left, when the student chose "keep it on screen".
@@ -136,17 +136,24 @@ export function appWindow(): BrowserWindow {
   return win;
 }
 
-export function tasksWindow(): BrowserWindow {
-  const existing = wins.get('tasks');
-  if (existing && !existing.isDestroyed()) return existing;
+/** The task list as a sidebar down the left edge of the screen you're on, over every app, full height so every
+ *  task is visible. `focus: false` (added by voice) shows it without taking the keyboard from what you're doing. */
+export function tasksWindow(opts: { focus?: boolean } = {}): BrowserWindow {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const width = 340;
-  const height = 520;
-  const win = new BrowserWindow({ ...base, ...floating, width, height, x: d.workArea.x + d.workArea.width - width - 14, y: d.workArea.y + 14, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false });
+  const width = 360;
+  const bounds = { x: d.workArea.x + 12, y: d.workArea.y + 12, width, height: d.workArea.height - 24 };
+  const reveal = (w: BrowserWindow) => (opts.focus === false ? w.showInactive() : (w.show(), w.focus()));
+  const existing = wins.get('tasks');
+  if (existing && !existing.isDestroyed()) {
+    existing.setBounds(bounds);
+    reveal(existing);
+    return existing;
+  }
+  const win = new BrowserWindow({ ...base, ...floating, ...bounds, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false });
   float(win, 'floating');
   win.setContentProtection(true);
   load(win, 'tasks');
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => reveal(win));
   win.on('blur', () => !win.isDestroyed() && win.webContents.send('tasks:blur'));
   wins.set('tasks', win);
   return win;

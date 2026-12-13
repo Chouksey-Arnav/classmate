@@ -1,0 +1,67 @@
+// Tests for the wake word (two keys), camera keywords and voice task adding.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { acceptWake, commandFromWakeTurn, confirmsWake, loudEnough, type WakeEvidence } from '../wakePhrase.ts';
+import { isSnapWord, keywordGrammar, matchKeyword, SNAP_WORDS, CLOSE_CAMERA_WORDS } from '../keywords.ts';
+import { parseDesktopIntent as p, taskToAdd } from '../intents.ts';
+
+const ev = (o: Partial<WakeEvidence>): WakeEvidence => ({ grammar: 'hey classmate', final: true, stable: 0, minConf: 0.95, freeHeard: '', loud: true, ...o });
+
+test('wake: needs the phrase, said loud, and sure or backed by the open recognizer', () => {
+  assert.equal(acceptWake(ev({})), true); // confident final
+  assert.equal(acceptWake(ev({ loud: false })), false); // TV across the room
+  assert.equal(acceptWake(ev({ grammar: 'hey' })), false);
+  assert.equal(acceptWake(ev({ minConf: 0.6 })), false); // unsure and the open recognizer heard nothing name-like
+  assert.equal(acceptWake(ev({ minConf: 0.6, freeHeard: 'hey class mate' })), true);
+  assert.equal(acceptWake(ev({ minConf: 0.3, freeHeard: 'hey classmate' })), false);
+  // A single partial is never enough (the old false-wake bug); two stable partials plus the name are.
+  assert.equal(acceptWake(ev({ final: false, stable: 1, freeHeard: 'classmate' })), false);
+  assert.equal(acceptWake(ev({ final: false, stable: 2, freeHeard: 'classmate' })), true);
+  assert.equal(acceptWake(ev({ final: false, stable: 5, freeHeard: 'the cat sat' })), false);
+});
+
+test('wake: loudness is relative to the room', () => {
+  assert.equal(loudEnough(0.02, 0.001), true);
+  assert.equal(loudEnough(0.01, 0.001), false);
+  assert.equal(loudEnough(0.03, 0.01), false); // noisy room: needs 4x the noise floor
+});
+
+test('wake: Whisper must confirm the phrase', () => {
+  for (const t of ['Hey Classmate, what is mitosis?', 'hey class mate', 'Hey, glass made. Explain this.', 'Classmate, help', 'okay classmates']) assert.equal(confirmsWake(t), true, t);
+  for (const t of ['They passed the class', 'my classmate said hi', 'hey there', 'Thank you.', '']) assert.equal(confirmsWake(t), false, t);
+  assert.equal(commandFromWakeTurn('Hey Classmate, what is mitosis?'), 'what is mitosis?');
+  assert.equal(commandFromWakeTurn('Hey, glass made. Explain this.'), 'Explain this.');
+});
+
+test('camera keywords: longest phrase wins, grammar is deduped', () => {
+  const all = [...SNAP_WORDS, ...CLOSE_CAMERA_WORDS];
+  assert.equal(matchKeyword('take a picture', all), 'take a picture');
+  assert.equal(matchKeyword('ok snap it now', all), 'snap it');
+  assert.equal(matchKeyword('close the camera', all), 'close the camera');
+  assert.equal(matchKeyword('the [unk]', all), null);
+  assert.equal(isSnapWord('cheese'), true);
+  assert.equal(isSnapWord('cancel'), false);
+  const g = JSON.parse(keywordGrammar(['Snap', 'snap', 'take it'])) as string[];
+  assert.deepEqual(g, ['snap', 'take it', '[unk]']);
+});
+
+test('intents: camera and snap', () => {
+  for (const t of ['pull up the camera', 'open camera', 'camera', 'let me show you my worksheet', 'can you see my paper', 'look at my worksheet']) assert.equal(p(t).kind, 'camera', t);
+  for (const t of ['snap', 'take the picture', 'take a photo', 'capture']) assert.equal(p(t).kind, 'capture', t);
+});
+
+test('intents: adding tasks by voice', () => {
+  assert.deepEqual(p('add finish the chem lab to my tasks'), { kind: 'addTask', text: 'finish the chem lab' });
+  assert.deepEqual(p('Add to my daily to-dos, read chapter 5.'), { kind: 'addTask', text: 'read chapter 5' });
+  assert.deepEqual(p('add to my to do list'), { kind: 'addTask', text: '' });
+  assert.equal(p('todo: lab report thursday').kind, 'addTask');
+  assert.equal(p('put essay draft on my to-do list for friday').kind, 'addTask');
+  // What Whisper actually heard for "Add finish the chemistry lab report to my tasks for Thursday at 7".
+  assert.equal(taskToAdd('I had finished the chemistry lab report to my tasks for Thursday at 7.'), 'finish the chemistry lab report for Thursday at 7');
+  // Not tasks.
+  assert.equal(p('add salt to the water').kind, 'ask');
+  assert.equal(p('add 5 and 7').kind, 'ask');
+  assert.equal(p('I had a sandwich').kind, 'ask');
+  assert.equal(p('task').kind, 'tasks');
+  assert.equal(p('show my daily to-dos').kind, 'tasks');
+});

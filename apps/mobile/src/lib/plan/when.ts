@@ -12,7 +12,7 @@ export type Parsed = {
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const DAY_RE = /\b(?:on\s+|this\s+|next\s+)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday|rsday)?\b/i;
 const IN_RE = /\bin\s+(\d+(?:\.\d+)?|an?|half an?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i;
-const WORD_TIME: Record<string, [number, number]> = { noon: [12, 0], midnight: [23, 59], tonight: [20, 0], morning: [8, 0], afternoon: [15, 0], evening: [19, 0] };
+const WORD_TIME: Record<string, [number, number]> = { noon: [12, 0], midnight: [23, 59], morning: [8, 0], afternoon: [15, 0], evening: [19, 0] };
 const DAY_ONLY_HOUR = 8; // "bio test friday" → 8am that day
 
 const atClock = (base: Date, h: number, m: number) => {
@@ -47,10 +47,16 @@ export function parseWhen(input: string, now: Date): Parsed {
     return { title: tidyTitle(strip(rest, IN_RE)), at, dayOnly: false };
   }
 
-  // 2) Day: today / tomorrow / tonight / weekday.
+  // 2) Day: today / tomorrow / tonight / weekday. "Tonight" is today, 8pm unless a time is said ("by 9 tonight").
   let day: Date | null = null;
   let explicitDay = false;
-  if (/\btomorrow\b|\btmrw\b|\btmr\b/i.test(rest)) {
+  let tonight = false;
+  if (/\btonight\b/i.test(rest)) {
+    day = new Date(now);
+    explicitDay = true;
+    tonight = true;
+    rest = strip(rest, /\b(?:by\s+|at\s+)?tonight\b/gi);
+  } else if (/\btomorrow\b|\btmrw\b|\btmr\b/i.test(rest)) {
     day = new Date(now);
     day.setDate(day.getDate() + 1);
     explicitDay = true;
@@ -100,6 +106,8 @@ export function parseWhen(input: string, now: Date): Parsed {
     }
   }
 
+  if (!hm && tonight) [hm, ampm] = [[20, 0], 'fixed'];
+  if (hm && tonight && !ampm && hm[0] >= 1 && hm[0] < 12) ampm = 'pm';
   if (!hm && !day) return { title: tidyTitle(rest), at: null, dayOnly: false };
 
   const base = day ?? new Date(now);

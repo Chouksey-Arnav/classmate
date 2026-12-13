@@ -1,34 +1,44 @@
-// Classmate's ears. Two jobs, two models, both on this computer:
+// Classmate's ears. Three jobs, all on this computer:
 //  1. "Hey Classmate" (optional): the small Vosk model (~40 MB) with a tiny grammar listens for the phrase only.
-//     Fast and hard to fool; a bare "classmate" in conversation never wakes it.
+//     It must pass two keys before anything happens (shared/wakePhrase.ts acceptWake + confirmsWake): a stable,
+//     loud, name-confirmed guess from Vosk, then Whisper hearing "Hey Classmate" in the recording. A false wake is
+//     dropped silently (onDismiss), so random speech, videos and "my classmate said…" never reach the AI.
 //  2. What you SAY to Classmate: recorded, ended when you actually stop talking (shared/vad.ts), then transcribed by
-//     Whisper (lib/transcribe.ts), which is far more accurate than Vosk on real questions, accents and noisy rooms.
-//     If Whisper isn't downloaded, Vosk's own transcript is used instead.
-// The mic is only open all the time when "Hey Classmate" is on. Otherwise it opens when you press the mic and closes
-// when you finish. Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
+//     Whisper (lib/transcribe.ts). If Whisper isn't downloaded, Vosk's own transcript is used instead.
+//  3. Keywords (camera open): "snap", "take a picture"… heard by a second tiny grammar, no wake word needed, so the
+//     photo is taken the instant they say it.
+// Audio is captured at 16 kHz (what both models want; Chromium's resampler is far cleaner than ours).
+// The mic is only open all the time when "Hey Classmate" is on, or while the camera listens for "snap".
+// Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
-import { afterWakeWord, clean, commandAfter, hasWakeWord, isGrammarWake, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
+import { acceptWake, afterWakeWord, clean, commandAfter, commandFromWakeTurn, confirmsWake, hasWakeWord, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
 import { DEFAULT_ENDPOINT, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
+import { keywordGrammar, matchKeyword } from '../../shared/keywords.ts';
 
 /** armed = listening for "Hey Classmate"; ready = push-to-talk only (wake word off). */
 export type WakeState = 'off' | 'loading' | 'armed' | 'ready' | 'capturing' | 'error';
 export type WakeHandlers = {
   onState: (s: WakeState, detail?: string) => void;
   onWake: () => void;
-  onPartial: (text: string) => void;
   onCommand: (text: string) => void;
+  /** Key 1 passed but Whisper didn't hear "Hey Classmate": fold away quietly. */
+  onDismiss: () => void;
   onLevel: (level: number, bins: number[]) => void;
   /** Speech ended; Whisper is turning it into text. */
   onTranscribing: () => void;
+  /** A listened-for keyword was said ("snap"). */
+  onKeyword: (kw: string) => void;
   /** True while Classmate itself is talking, so it can't wake itself up. */
   muted: () => boolean;
   /** Whisper, when it's downloaded and turned on. Null = use Vosk's text. */
   transcribe: ((pcm16k: Float32Array) => Promise<string>) | null;
 };
-export type ListenerOptions = { wakeWord: boolean };
+export type ListenerOptions = { wakeWord: boolean; /** The Vosk model is downloaded (needed for keywords). */ vosk: boolean };
 
 const MODEL_URL = 'classmate-model://vosk/model.tar.gz';
-const PREROLL_S = 1.2;
+const PREROLL_S = 2.0;
+const FREE_MEMORY_MS = 2500;
+const LOUD_WINDOW_MS = 1500;
 
 export class WakeListener {
   private model: Model | null = null;
@@ -38,14 +48,23 @@ export class WakeListener {
   private analyser: AnalyserNode | null = null;
   private wake: KaldiRecognizer | null = null;
   private free: KaldiRecognizer | null = null;
+  private kw: KaldiRecognizer | null = null;
+  private keywords: string[] | null = null;
   private state: WakeState = 'off';
   private stopped = false;
-  private lastPartial = '';
   private freeFed = 0;
   private wakeAt = 0;
   private heardSince = 0;
   private voskFinal = '';
-  /** Audio of the current turn, and the last ~1 s before it (so words right after "Hey Classmate" aren't lost). */
+  private lastPartial = '';
+  private fromWake = false;
+  /** Grammar partials in a row that said "hey classmate". */
+  private stable = 0;
+  /** What the open-vocabulary recognizer heard lately (for key 1), with when. */
+  private freeHeard: { text: string; at: number }[] = [];
+  /** Recent chunk loudness, for "is someone actually talking right here". */
+  private loud: { r: number; at: number }[] = [];
+  /** Audio of the current turn, and the last ~2 s before it (so "Hey Classmate" itself is in the recording). */
   private chunks: Float32Array[] = [];
   private preroll: Float32Array[] = [];
   private ep: EndpointState | null = null;
@@ -71,10 +90,7 @@ export class WakeListener {
     this.set('loading');
     try {
       await this.openMic();
-      if (!this.model) {
-        const { createModel } = await import('vosk-browser'); // ~6 MB of WebAssembly, loaded only here
-        this.model = await createModel(MODEL_URL, -1);
-      }
+      await this.loadModel();
       if (this.stopped) return this.stop();
       this.armWake();
       this.armFree();
@@ -85,19 +101,35 @@ export class WakeListener {
     }
   }
 
+  private async loadModel() {
+    if (this.model) return;
+    const { createModel } = await import('vosk-browser'); // ~6 MB of WebAssembly, loaded only here
+    this.model = await createModel(MODEL_URL, -1);
+  }
+
   private async openMic() {
     if (this.stream && this.ctx) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       video: false,
     });
-    this.ctx = new AudioContext();
-    const src = this.ctx.createMediaStreamSource(this.stream);
+    let src: MediaStreamAudioSourceNode;
+    try {
+      this.ctx = new AudioContext({ sampleRate: 16000 });
+      src = this.ctx.createMediaStreamSource(this.stream);
+    } catch {
+      // Some audio stacks refuse a 16 kHz graph: use the device rate; to16k() resamples for Whisper.
+      void this.ctx?.close().catch(() => {});
+      this.ctx = new AudioContext();
+      src = this.ctx.createMediaStreamSource(this.stream);
+    }
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 64;
     this.analyser.smoothingTimeConstant = 0.7;
     // ScriptProcessor is deprecated but is what vosk-browser's recognizer expects (AudioBuffer chunks).
-    this.node = this.ctx.createScriptProcessor(4096, 1, 1);
+    // ~128 ms chunks: quick enough for the wake word and the end-of-speech timer.
+    const size = this.ctx.sampleRate <= 16000 ? 2048 : 4096;
+    this.node = this.ctx.createScriptProcessor(size, 1, 1);
     this.node.onaudioprocess = (ev) => this.feed(ev.inputBuffer);
     src.connect(this.analyser);
     src.connect(this.node);
@@ -111,17 +143,42 @@ export class WakeListener {
     this.stream = null;
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
+    this.wake?.remove();
+    this.free?.remove();
+    this.kw?.remove();
+    this.wake = this.free = this.kw = null; // recognizers are tied to the old context's sample rate
+  }
+
+  /** Mic still needed after a turn or a keyword session ends? */
+  private get micWanted() {
+    return this.opts.wakeWord || !!this.keywords;
+  }
+
+  private recentFree(now = performance.now()) {
+    this.freeHeard = this.freeHeard.filter((f) => now - f.at < FREE_MEMORY_MS);
+    return this.freeHeard.map((f) => f.text).join(' ');
+  }
+  private recentlyLoud(now = performance.now()) {
+    this.loud = this.loud.filter((l) => now - l.at < LOUD_WINDOW_MS);
+    return loudEnough(this.loud.reduce((m, l) => Math.max(m, l.r), 0), this.noise);
   }
 
   private armWake() {
     if (!this.model || !this.ctx) return;
     this.wake?.remove();
     const r = new this.model.KaldiRecognizer(this.ctx.sampleRate, WAKE_GRAMMAR);
-    const hit = (text: string) => {
-      if (this.state === 'armed' && !this.h.muted() && isGrammarWake(text)) this.beginCapture(true);
+    r.setWords(true);
+    this.stable = 0;
+    const consider = (text: string, final: boolean, words: { conf?: number }[]) => {
+      if (this.state !== 'armed' || this.h.muted()) return;
+      if (!final) this.stable = isGrammarWake(text) ? this.stable + 1 : 0;
+      const confs = words.map((w) => w.conf).filter((c): c is number => typeof c === 'number');
+      const ok = acceptWake({ grammar: text, final, stable: this.stable, minConf: confs.length ? Math.min(...confs) : null, freeHeard: this.recentFree(), loud: this.recentlyLoud() });
+      if (ok) this.beginCapture(true);
+      if (final) this.stable = 0;
     };
-    r.on('partialresult', (m: any) => hit(m.result?.partial ?? ''));
-    r.on('result', (m: any) => hit(m.result?.text ?? ''));
+    r.on('partialresult', (m: any) => consider(m.result?.partial ?? '', false, []));
+    r.on('result', (m: any) => consider(m.result?.text ?? '', true, Array.isArray(m.result?.result) ? m.result.result : []));
     this.wake = r;
   }
 
@@ -132,22 +189,21 @@ export class WakeListener {
     r.setWords(true);
     this.freeFed = 0;
     this.wakeAt = 0;
-    // Vosk's text is only the live caption (and the fallback when Whisper isn't there). It never ends the turn:
-    // silence does. Its first pause used to cut students off mid-question.
+    // Vosk's free text is evidence for key 1 and the fallback transcript when Whisper isn't there. It never ends
+    // the turn (silence does), and it is never shown: while you talk, the pill only shows your voice moving.
     r.on('partialresult', (m: any) => {
-      if (this.state !== 'capturing') return;
       const raw = String(m.result?.partial ?? '');
+      if (raw.trim()) this.freeHeard.push({ text: raw, at: performance.now() });
+      if (this.state !== 'capturing') return;
       const p = hasWakeWord(raw) ? afterWakeWord(raw) : this.heardSince ? clean(raw) : '';
       const shown = [this.voskFinal, p].filter(Boolean).join(' ');
-      if (shown && shown !== this.lastPartial) {
-        this.lastPartial = shown;
-        this.h.onPartial(shown);
-      }
+      if (shown) this.lastPartial = shown;
     });
     r.on('result', (m: any) => {
       const raw = String(m.result?.text ?? '');
       if (!raw.trim() || this.h.muted()) return;
-      if (this.state === 'armed' && hasWakeWord(raw)) return this.beginCapture(true); // the grammar model missed it
+      this.freeHeard.push({ text: raw, at: performance.now() });
+      if (this.state === 'armed' && hasWakeWord(raw) && this.recentlyLoud()) return this.beginCapture(true); // the grammar missed it
       if (this.state !== 'capturing') return;
       const words: { word: string; start: number }[] = Array.isArray(m.result?.result) ? m.result.result : [];
       const part = hasWakeWord(raw) ? afterWakeWord(raw) : (commandAfter(words, this.wakeAt) ?? clean(raw));
@@ -157,12 +213,54 @@ export class WakeListener {
     this.free = r;
   }
 
+  private armKeywords() {
+    this.kw?.remove();
+    this.kw = null;
+    if (!this.model || !this.ctx || !this.keywords) return;
+    const r = new this.model.KaldiRecognizer(this.ctx.sampleRate, keywordGrammar(this.keywords));
+    let lastHit = 0;
+    const hit = (text: string) => {
+      if (!this.keywords || this.h.muted() || this.state === 'capturing') return;
+      const kw = matchKeyword(text, this.keywords);
+      if (!kw || performance.now() - lastHit < 1500) return;
+      lastHit = performance.now();
+      this.h.onKeyword(kw);
+    };
+    r.on('partialresult', (m: any) => hit(m.result?.partial ?? ''));
+    r.on('result', (m: any) => hit(m.result?.text ?? ''));
+    this.kw = r;
+  }
+
+  /** Listen for these words (no wake word) until cleared with null. False if there's no on-device model for it. */
+  async listenFor(words: string[] | null): Promise<boolean> {
+    this.keywords = words?.length ? words : null;
+    if (!this.keywords) {
+      this.kw?.remove();
+      this.kw = null;
+      if (!this.micWanted && this.state !== 'capturing') this.closeMic();
+      return true;
+    }
+    if (!this.opts.vosk) return false;
+    try {
+      await this.openMic();
+      await this.loadModel();
+      if (!this.keywords) return true; // cleared while loading
+      if (!this.free) (this.armWake(), this.armFree());
+      this.armKeywords();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private beginCapture(fromWake: boolean) {
     if (fromWake) this.h.onWake();
+    this.fromWake = fromWake;
     this.wakeAt = Math.max(0, this.freeFed - 0.3);
     this.heardSince = fromWake ? 0 : Date.now();
     this.lastPartial = '';
     this.voskFinal = '';
+    this.stable = 0;
     this.chunks = fromWake ? [...this.preroll] : [];
     this.ep = newEndpoint(performance.now(), this.noise);
     if (fromWake) this.ep.heardSpeech = true; // they just said the name: a pause now means "I'm done"... after the command
@@ -174,11 +272,12 @@ export class WakeListener {
   /** The mic button: listen for one question now. */
   capture(): boolean {
     if (this.state === 'off' || this.state === 'error' || this.state === 'loading' || this.state === 'capturing') return this.state === 'capturing';
-    if (!this.h.transcribe && !this.model) return false; // no recognizer at all: the hub explains how to set voice up
+    if (!this.h.transcribe && !this.model && !this.opts.vosk) return false; // no recognizer at all: the hub explains how to set voice up
     void (async () => {
       try {
         await this.openMic();
-        if (this.model && !this.free) (this.armWake(), this.armFree());
+        if (!this.h.transcribe && !this.model) await this.loadModel();
+        if (this.model && !this.free) (this.armWake(), this.armFree(), this.armKeywords());
         this.beginCapture(false);
       } catch (e) {
         this.set('error', micError(e));
@@ -195,30 +294,45 @@ export class WakeListener {
     if (this.finishing) return;
     this.finishing = true;
     const audio = this.chunks;
-    const rate = this.ctx?.sampleRate ?? 48000;
+    const rate = this.ctx?.sampleRate ?? 16000;
+    const fromWake = this.fromWake;
     this.chunks = [];
     this.ep = null;
     let text = '';
+    let dismiss = fromWake && reason !== 'done' && reason !== 'max'; // woke, then nobody said anything
     if (reason === 'done' || reason === 'max') {
       this.h.onTranscribing();
+      let whisper = '';
       if (this.h.transcribe) {
         try {
-          text = await this.h.transcribe(to16k(audio, rate));
+          whisper = await this.h.transcribe(to16k(audio, rate));
         } catch {
-          text = '';
+          whisper = '';
         }
       }
-      if (!text) text = this.voskFinal || this.lastPartial; // Whisper missing or failed: Vosk's best guess
-      if (hasWakeWord(text)) text = afterWakeWord(text);
+      if (whisper && fromWake) {
+        // Key 2: the recording starts ~2 s before the wake, so a real "Hey Classmate" is in it.
+        if (confirmsWake(whisper)) text = commandFromWakeTurn(whisper);
+        else dismiss = true;
+      } else if (whisper) {
+        text = hasWakeWord(whisper) ? afterWakeWord(whisper) : whisper;
+      } else {
+        text = this.voskFinal || this.lastPartial; // Whisper missing or failed: Vosk's best guess
+        if (hasWakeWord(text)) text = afterWakeWord(text);
+      }
       text = text.replace(/^[\s,.!?-]+/, '').trim();
     }
     // Fresh recognizers, so half-heard words from this turn can't leak into the next one.
-    this.armWake();
-    this.armFree();
-    if (!this.opts.wakeWord) this.closeMic();
+    this.freeHeard = [];
+    if (this.micWanted) {
+      this.armWake();
+      this.armFree();
+      this.armKeywords();
+    } else this.closeMic();
     this.set(this.idle);
     this.finishing = false;
-    this.h.onCommand(text);
+    if (dismiss) this.h.onDismiss();
+    else this.h.onCommand(text);
   }
 
   private bins = new Uint8Array(32);
@@ -231,12 +345,14 @@ export class WakeListener {
     }
     const data = new Float32Array(buf.getChannelData(0));
     const r = rms(data);
+    const now = performance.now();
+    if (!this.h.muted()) this.loud.push({ r, at: now });
     if (this.state === 'capturing' && this.ep && !this.finishing) {
       this.chunks.push(data);
-      const v = stepEndpoint(this.ep, r, buf.duration * 1000, performance.now(), DEFAULT_ENDPOINT);
+      const v = stepEndpoint(this.ep, r, buf.duration * 1000, now, DEFAULT_ENDPOINT);
       if (v !== 'listening') void this.finish(v);
     } else {
-      // Not in a turn: remember the last second (pre-roll) and learn how noisy the room is.
+      // Not in a turn: remember the last ~2 s (pre-roll) and learn how noisy the room is.
       this.preroll.push(data);
       let held = this.preroll.reduce((n, c) => n + c.length, 0);
       while (this.preroll.length > 1 && held - this.preroll[0].length > PREROLL_S * buf.sampleRate) held -= this.preroll.shift()!.length;
@@ -247,15 +363,14 @@ export class WakeListener {
       this.free?.acceptWaveform(buf);
       this.freeFed += buf.duration;
       if (this.state === 'armed') this.wake?.acceptWaveform(buf);
+      if (this.keywords && this.state !== 'capturing') this.kw?.acceptWaveform(buf);
     } catch {
       /* a recognizer replaced mid-chunk */
     }
   }
 
   private teardown() {
-    this.wake?.remove();
-    this.free?.remove();
-    this.wake = this.free = null;
+    this.keywords = null;
     this.closeMic();
   }
 
