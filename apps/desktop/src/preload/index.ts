@@ -12,6 +12,7 @@ const INVOKE = new Set([
   'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
   'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add',
+  'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
   'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'permissions:missing', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([

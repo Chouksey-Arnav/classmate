@@ -19,6 +19,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContex
       .slice(0, 8)
       .map((t) => (t.at ? `${formatWhen(t.at, now)} · ${t.title}` : t.title)),
     links: s.links.map((l) => l.name),
+    schoolLinks: s.links.filter((l) => l.school).map((l) => `${l.name} — ${l.url}`),
     logins: describeForModel(s.credentials),
     writingStyle: s.settings.writingStyle || undefined,
     autoScope: s.settings.autoScope ?? 'finish',

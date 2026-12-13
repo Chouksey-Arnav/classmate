@@ -7,13 +7,14 @@
 //  sketch:   a transparent pen layer over the whole screen.
 //  pin:      a diagram pinned beside your work.
 //  timer:    the tiny floating Pomodoro clock, top-left, when the student chose "keep it on screen".
+//  quiz:     the quiz panel, top-left: one scrollable quiz Classmate built, answered right there.
 //  ears:     never shown. Runs the on-device "Hey Classmate" recognizer. It's a separate page because the speech
 //            engine (WebAssembly) needs eval, and the pages that show AI answers keep a strict no-eval policy.
 
 import { BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
 
-export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer';
+export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer' | 'quiz';
 const wins = new Map<string, BrowserWindow>();
 const preload = join(import.meta.dirname, '../preload/index.cjs');
 
@@ -27,11 +28,22 @@ function load(win: BrowserWindow, hash: string, page = 'index.html') {
 // other button in the pill looked dead on the first press. That was the "Snap doesn't snap" bug.
 const base = { show: false, acceptFirstMouse: true, webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } };
 
+// Windows that must float over EVERY app, including Safari or anything else in full screen. On macOS that's an
+// NSPanel (`type: 'panel'`): it joins every Space and full-screen app without Classmate becoming the active app.
+// We set "all workspaces" once at creation, skipping Electron's process-type flip: that flip hides the window and the
+// Dock icon for a moment each time, and calling it on a timer (as we used to) made the pill blink out of existence.
+const floating = process.platform === 'darwin' ? ({ type: 'panel' } as const) : {};
+function float(win: BrowserWindow, level: 'screen-saver' | 'floating') {
+  win.setAlwaysOnTop(true, level);
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+}
+
 export function presence(): BrowserWindow {
   const existing = wins.get('presence');
   if (existing && !existing.isDestroyed()) return existing;
   const win = new BrowserWindow({
     ...base,
+    ...floating,
     width: 64,
     height: 64,
     frame: false,
@@ -43,8 +55,7 @@ export function presence(): BrowserWindow {
     focusable: true,
     fullscreenable: false,
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  float(win, 'screen-saver');
   win.setContentProtection(true); // never in screenshots Classmate (or anyone) takes
   load(win, 'presence');
   wins.set('presence', win);
@@ -64,7 +75,7 @@ const MARGIN = 10;
 /** Which screen the hub lives on: the one you're working on when it's summoned. */
 let presenceDisplay: Electron.Display | null = null;
 export type Placement = 'bottom-center' | 'bottom-right';
-let placement: Placement = 'bottom-center';
+let placement: Placement = 'bottom-right';
 export const setPlacement = (p: Placement) => {
   placement = p;
   const win = wins.get('presence');
@@ -131,9 +142,8 @@ export function tasksWindow(): BrowserWindow {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const width = 340;
   const height = 520;
-  const win = new BrowserWindow({ ...base, width, height, x: d.workArea.x + d.workArea.width - width - 14, y: d.workArea.y + 14, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false });
-  win.setAlwaysOnTop(true, 'floating');
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const win = new BrowserWindow({ ...base, ...floating, width, height, x: d.workArea.x + d.workArea.width - width - 14, y: d.workArea.y + 14, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false });
+  float(win, 'floating');
   win.setContentProtection(true);
   load(win, 'tasks');
   win.once('ready-to-show', () => win.show());
@@ -165,9 +175,8 @@ export function timerWindow(): BrowserWindow {
     return existing;
   }
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const win = new BrowserWindow({ ...base, width: 132, height: 40, x: d.workArea.x + 12, y: d.workArea.y + 10, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: false, focusable: false });
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const win = new BrowserWindow({ ...base, ...floating, width: 132, height: 40, x: d.workArea.x + 12, y: d.workArea.y + 10, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: false, focusable: false });
+  float(win, 'screen-saver');
   win.setContentProtection(true);
   load(win, 'timer');
   win.once('ready-to-show', () => win.showInactive());
@@ -180,14 +189,41 @@ export function closeTimerWindow() {
   wins.delete('timer');
 }
 
-/** Floating windows can lose "always on top" after a full-screen app, a Space switch or sleep. Put them back. */
+/** Floating windows can lose "always on top" after a full-screen app, a Space switch or sleep. Put them back.
+ *  Only the level: never setVisibleOnAllWorkspaces on a timer (see `float`). */
 export function reassertFloating() {
-  for (const name of ['presence', 'timer'] as const) {
+  for (const name of ['presence', 'timer', 'quiz'] as const) {
     const w = wins.get(name);
     if (!w || w.isDestroyed() || !w.isVisible()) continue;
-    w.setAlwaysOnTop(true, 'screen-saver');
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    if (!w.isAlwaysOnTop()) w.setAlwaysOnTop(true, name === 'quiz' ? 'floating' : 'screen-saver');
   }
+}
+
+/** The quiz panel, top-left of the screen you're on (under the Pomodoro clock if that's showing). It can be dragged
+ *  by its header and resized; it stays over your other windows but below the pill. One quiz at a time. */
+export function quizWindow(quizId: string): BrowserWindow {
+  const existing = wins.get('quiz');
+  if (existing && !existing.isDestroyed()) {
+    load(existing, `quiz=${quizId}`);
+    existing.show();
+    return existing;
+  }
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const timer = wins.get('timer');
+  const top = timer && !timer.isDestroyed() && timer.isVisible() ? 56 : 12;
+  const height = Math.min(720, d.workArea.height - top - 24);
+  const win = new BrowserWindow({ ...base, ...floating, width: 420, height, minWidth: 340, minHeight: 320, x: d.workArea.x + 12, y: d.workArea.y + top, frame: false, transparent: true, resizable: true, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: false });
+  float(win, 'floating');
+  load(win, `quiz=${quizId}`);
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => wins.delete('quiz'));
+  wins.set('quiz', win);
+  return win;
+}
+export function closeQuizWindow() {
+  const w = wins.get('quiz');
+  if (w && !w.isDestroyed()) w.close();
+  wins.delete('quiz');
 }
 
 let pins = 0;
