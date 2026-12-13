@@ -1,6 +1,7 @@
 // Camera, microphone, screen and accessibility. macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
-import { desktopCapturer, shell, systemPreferences } from 'electron';
+import { app, desktopCapturer, shell, systemPreferences } from 'electron';
+import { execFile } from 'node:child_process';
 
 export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility';
 export type PermissionStatus = 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown';
@@ -62,4 +63,23 @@ export async function requestAll(): Promise<PermissionKind[]> {
     if (k === 'accessibility' || k === 'screen') await new Promise((r) => setTimeout(r, 900));
   }
   return missingPermissions();
+}
+
+/** The bundle id macOS keys permissions to (package.json build.appId). In dev the app runs as Electron, so skip. */
+const BUNDLE_ID = 'app.classmate.desktop';
+const TCC_SERVICE: Partial<Record<PermissionKind, string>> = { screen: 'ScreenCapture', accessibility: 'Accessibility' };
+
+/**
+ * "It's switched on in System Settings but Classmate says off." macOS ties Screen Recording and Accessibility to the
+ * app's code signature at the moment the switch was flipped. A build signed differently (older ad-hoc builds were
+ * keyed to their exact hash) leaves a switch that looks on but no longer applies, and macOS never asks again.
+ * Clearing Classmate's own entry with tccutil (no admin needed for one app's entry) and asking again fixes it.
+ * Returns false when the reset couldn't run, so the page can show the manual steps instead.
+ */
+export async function resetPermission(kind: PermissionKind): Promise<boolean> {
+  const service = TCC_SERVICE[kind];
+  if (process.platform !== 'darwin' || !service || !app.isPackaged) return false;
+  const ok = await new Promise<boolean>((resolve) => execFile('/usr/bin/tccutil', ['reset', service, BUNDLE_ID], (err) => resolve(!err)));
+  if (ok) await requestPermission(kind).catch(() => undefined);
+  return ok;
 }

@@ -13,7 +13,7 @@ import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
-import { missingPermissions, permissionStatus, requestAll, requestPermission, type PermissionKind } from './permissions.ts';
+import { missingPermissions, permissionStatus, requestAll, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
@@ -503,6 +503,7 @@ function registerIpc() {
   handle('permissions:request', (kind: PermissionKind) => requestPermission(kind));
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
+  handle('permissions:reset', (kind: PermissionKind) => resetPermission(kind));
   handle('wake:status', () => ({ ready: modelReady(), enabled: getState().settings.wakeWord }));
   handle('wake:download', async (_p, sender) => {
     await downloadModel((pct) => sender.send('wake:progress', pct));

@@ -47,6 +47,10 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 ## Gotchas (each one cost real time)
 - **Snap/clicks on the pill did nothing**: macOS swallows the first click on an inactive window. Every window has
   `acceptFirstMouse: true` (`windows.ts` `base`). Don't remove it.
+- **"On in System Settings, off in Classmate"**: macOS ties Screen Recording/Accessibility to the code signature at
+  grant time. Builds before Dec 13 01:33 UTC were keyed to their exact hash, so those switches look on but don't apply
+  to newer builds. `permissions.ts` `resetPermission` (tccutil reset for `app.classmate.desktop`) + the "Fix it" row
+  on the Permissions page clear it. Screen Recording also needs an app restart after a fresh grant.
 - The pill window auto-sizes to its content (`presence:size`); make the content small, never the window.
 - No React StrictMode: effects with cleanup side effects (e.g. deleting a blank new note) rely on single mount.
 - `window:open` targets a window that may be loading: wait for `did-finish-load` before `send` (see index.ts).
