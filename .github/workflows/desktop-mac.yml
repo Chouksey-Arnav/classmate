@@ -137,8 +137,9 @@ jobs:
           touch "$apps/Classmate.app/OLD_MARKER"
           cp dist/Classmate-mac-arm64.dmg "$RUNNER_TEMP/update.dmg"
           sleep 3 & fake=$!
-          bash "$RUNNER_TEMP/install.sh" "$fake" "$RUNNER_TEMP/update.dmg" "$apps/Classmate.app" 0 "$RUNNER_TEMP/install.log"
+          code=0; bash "$RUNNER_TEMP/install.sh" "$fake" "$RUNNER_TEMP/update.dmg" "$apps/Classmate.app" 0 "$RUNNER_TEMP/install.log" || code=$?
           cat "$RUNNER_TEMP/install.log"
+          test "$code" = 0 || { echo "install script exited $code"; exit 1; }
           grep -q '^updated$' "$RUNNER_TEMP/install.log"
           test ! -e "$apps/Classmate.app/OLD_MARKER" || { echo "old app was not replaced"; exit 1; }
           test ! -e "$apps/Classmate.app.old" && test ! -e "$apps/Classmate.app.updating"

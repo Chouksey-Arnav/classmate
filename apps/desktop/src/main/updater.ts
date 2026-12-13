@@ -129,7 +129,7 @@ set -u
 PID="$1"; DMG="$2"; APP="$3"; RELAUNCH="$4"; LOG="$5"
 exec >>"$LOG" 2>&1
 echo "--- $(date) installing $DMG over $APP"
-reopen() { [ "$RELAUNCH" = 1 ] && open "$APP"; }
+reopen() { if [ "$RELAUNCH" = 1 ]; then open "$APP"; fi; }
 for _ in $(seq 1 240); do kill -0 "$PID" 2>/dev/null || break; sleep 0.25; done
 # A half-finished earlier swap (power loss): put the old app back.
 [ ! -d "$APP" ] && [ -d "$APP.old" ] && mv "$APP.old" "$APP"
@@ -150,6 +150,7 @@ hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -force -quiet
 rmdir "$MNT" 2>/dev/null
 rm -f "$DMG"
 reopen
+exit 0
 `;
 
 /** Hand off to the swap script. Call right before quitting. Returns false if there's nothing to install. */
