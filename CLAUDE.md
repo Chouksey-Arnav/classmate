@@ -1,0 +1,31 @@
+# Classmate: master notes for Claude
+
+Read this first, then the CLAUDE.md of the app you're touching. It exists to save tokens: it tells you where
+things are so you don't have to grep the whole repo.
+
+## Repo map
+| Path | What | Read next |
+| --- | --- | --- |
+| `apps/desktop` | Electron app for macOS + Windows (the main product right now) | `apps/desktop/CLAUDE.md` |
+| `apps/mobile` | Expo iPhone app | `apps/mobile/AGENTS.md` |
+| `apps/web` | Next.js landing page, privacy/terms, iPhone backend `/api/chat` | `apps/web/AGENTS.md` |
+| `brand/animations` | Original intro videos | — |
+| `docs/PRODUCT.md` | Every product decision and *why*. Check it before changing behaviour | — |
+| `docs/WINDOWS.md` | Plan and checklist for the Windows build | — |
+| `.github/workflows/desktop-mac.yml` | Builds ad-hoc signed DMGs (arm64 + x64) on every push/PR touching `apps/desktop`; publishes a release on `main` | — |
+
+Animations/sounds come from the separate repo `chouksey-arnav/classmate-animations`. They're copied verbatim into
+`apps/desktop/src/renderer/brand/` (each file says which commit). Edit there first, then re-copy.
+
+## Shared code across apps
+Desktop imports pure modules from mobile by relative path (no package): `apps/mobile/src/lib/plan/when.ts`
+(natural-language dates: "essay MON", "fri 3pm", "in 20 min"), `apps/mobile/src/lib/voice/fish.ts`,
+`apps/mobile/src/lib/ai/rich.ts`. Keep those files free of React Native imports.
+
+## Rules
+- Branch work goes on the branch you were given; never push to `main` without being asked.
+- Commit attribution and PR body footers come from the session's instructions; never put a model name in commits,
+  PRs or code.
+- Before saying "done": `cd apps/desktop && npm run typecheck && npm test && npm run build`.
+- The student is the user. Copy is short, plain, second person, no jargon. Don't advertise a feature that isn't built.
+- Privacy promises in UI copy must be literally true (see the Permissions copy in `AppShell.tsx`).

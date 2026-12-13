@@ -1,15 +1,17 @@
 // Classmate's home base: everything the hub creates lives here (notes and briefings, tasks, saved links, logins,
 // Auto runs, the inbox) plus Settings. First launch plays the intro film once, then a short setup that remembers
 // where you were, so macOS's "Quit & Reopen" after granting a permission brings you straight back to that step.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
-  Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Play, Plus, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2,
+  Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2,
 } from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
-import { formatWhen } from '../../../../mobile/src/lib/plan/when.ts';
+import { formatWhen, parseWhen } from '../../../../mobile/src/lib/plan/when.ts';
+import { LaunchSequenceOverlay } from '../brand/components/LaunchSequenceOverlay.tsx';
+import { soundscape } from '../brand/animation/soundscape.ts';
 import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice/fish.ts';
-import type { Note, Run, State } from '../../shared/types.ts';
+import type { Note, Run, State, Task } from '../../shared/types.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
@@ -46,18 +48,44 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
 ];
 
 const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
+type Sec = (typeof SECTIONS)[number][0];
+type Go = (t: Tab, sec?: Sec) => void;
+const TABS: Tab[] = ['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings'];
+/** "Due Mon" for day-only tasks ("essay MON"), "Fri 3:00 PM" otherwise. */
+const dueLabel = (t: Pick<Task, 'at' | 'dayOnly'>, now: Date) => {
+  if (!t.at) return '';
+  if (!t.dayOnly) return formatWhen(t.at, now);
+  const day = formatWhen(t.at, now).split(' ')[0];
+  return `Due ${/^(Today|Tomorrow|Yesterday)$/.test(day) ? day.toLowerCase() : day}`;
+};
+const overdue = (t: Pick<Task, 'at' | 'dayOnly'>) => !!t.at && (t.dayOnly ? new Date(t.at).setHours(23, 59, 59, 999) < Date.now() : t.at < Date.now());
 
 export function AppShell() {
   const state = useAppState();
   const [tab, setTab] = useState<Tab>('home');
+  const [sec, setSec] = useState<Sec>('general');
   const [noteId, setNoteId] = useState<string | null>(null);
   const [platform, setPlatform] = useState('darwin');
+  // The launch film plays every time the window opens (skippable, and off in Settings → General).
+  const [launching, setLaunching] = useState(true);
+  const endLaunch = useCallback(() => setLaunching(false), []);
   useEffect(() => void (document.body.className = 'solid'), []);
   useEffect(() => void invoke<string>('platform').then(setPlatform), []);
-  useEffect(() => on('app:tab', (t: Tab) => (['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings'] as Tab[]).includes(t) && setTab(t)), []);
+  const go = useCallback<Go>((t, s) => {
+    setTab(t);
+    if (s) setSec(s);
+  }, []);
+  // "settings:voice" etc. deep-links from the pill (e.g. "voice isn't set up" → straight to the voice page).
+  useEffect(() => on('app:tab', (raw: string) => {
+    const [t, s] = String(raw).split(':') as [Tab, Sec | undefined];
+    if (!TABS.includes(t)) return;
+    go(t, s && SECTIONS.some(([id]) => id === s) ? s : undefined);
+  }), [go]);
   useEffect(() => {
     if (state) configureVoice(state.settings);
   }, [state]);
+  const quiet = !!state && (!state.settings.sounds || state.settings.soundVolume === 0);
+  useEffect(() => soundscape.setEnabled(!quiet), [quiet]);
   // A new briefing opens straight to it.
   const newestBriefing = state?.notes.find((n) => n.source === 'briefing')?.id;
   useEffect(() => {
@@ -67,7 +95,8 @@ export function AppShell() {
   if (!state) return null;
   const s = state.settings;
   const mac = platform === 'darwin';
-  if (!s.introSeen) return <IntroFilm onDone={() => void setSettings({ introSeen: true })} />;
+  if (!s.introSeen) return <IntroFilm onDone={() => (setLaunching(false), void setSettings({ introSeen: true }))} />;
+  if (launching && s.launchAnimation !== false) return <LaunchSequenceOverlay darkMode={false} onEnterApp={endLaunch} />;
   if (!s.onboarded) return <Onboarding state={state} platform={platform} />;
 
   const unread = state.inbox.filter((i) => !i.read).length;
@@ -122,14 +151,14 @@ export function AppShell() {
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className={`drag sticky top-0 z-10 h-8 ${mac ? '' : 'hidden'}`} />
         <div className="mx-auto max-w-[880px] px-10 pb-12 pt-4">
-          {tab === 'home' && <Home state={state} go={setTab} openNote={openNote} mac={mac} />}
+          {tab === 'home' && <Home state={state} go={go} openNote={openNote} mac={mac} />}
           {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
           {tab === 'tasks' && <Tasks state={state} />}
           {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
           {tab === 'links' && <Links state={state} />}
           {tab === 'logins' && <Logins state={state} />}
           {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
-          {tab === 'settings' && <Settings state={state} platform={platform} />}
+          {tab === 'settings' && <Settings state={state} platform={platform} sec={sec} setSec={setSec} />}
         </div>
       </main>
     </div>
@@ -217,10 +246,82 @@ function useCalendar(state: State) {
 }
 
 // ---------- Home ----------
-function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void; openNote: (id: string) => void; mac: boolean }) {
+type Missing = ('microphone' | 'camera' | 'accessibility' | 'screen')[];
+/** Which permissions are still off, refreshed while the window is open (they're flipped in System Settings). */
+function useMissing() {
+  const [m, setM] = useState<Missing>([]);
+  const refresh = useCallback(() => void invoke<Missing>('permissions:missing').then(setM).catch(() => {}), []);
+  useEffect(() => {
+    refresh();
+    const t = window.setInterval(refresh, 3000);
+    window.addEventListener('focus', refresh);
+    return () => (window.clearInterval(t), window.removeEventListener('focus', refresh));
+  }, [refresh]);
+  return { missing: m, refresh };
+}
+
+function PermissionBanner({ go }: { go: Go }) {
+  const { missing, refresh } = useMissing();
+  const [busy, setBusy] = useState(false);
+  if (missing.length === 0) return null;
+  const names = missing.map((k) => PERM_TEXT[k].label.toLowerCase());
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return (
+    <div className="mb-5 flex items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4 shadow-[0_1px_2px_rgba(16,18,20,0.04)]">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-ember-soft text-ember"><ShieldCheck size={17} /></div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold">Classmate needs {missing.length === 1 ? 'one permission' : `${missing.length} permissions`} to help fully</div>
+        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. They’re only used when you ask, or while Auto mode runs. We don’t see, store or sell any of your information.</div>
+      </div>
+      <button className={ghost} onClick={() => go('settings', 'permissions')}>Details</button>
+      <button className={accent} disabled={busy} onClick={async () => { setBusy(true); try { await invoke('permissions:requestAll'); } finally { setBusy(false); refresh(); } }}>{busy ? 'Asking…' : 'Turn on all'}</button>
+    </div>
+  );
+}
+
+/** One line to capture anything: "essay MON" becomes a task due Monday, "note: …" (or the Note switch) a note. */
+function QuickCapture({ openNote }: { openNote: (id: string) => void }) {
+  const [text, setText] = useState('');
+  const [kind, setKind] = useState<'task' | 'note'>('task');
+  const [msg, setMsg] = useState('');
+  const asNote = kind === 'note' || /^\s*note\s*[:\-]/i.test(text);
+  const preview = !asNote && text.trim() ? parseWhen(text, new Date()) : null;
+  const submit = async () => {
+    const t = text.trim();
+    if (!t) return;
+    if (asNote) {
+      const body = t.replace(/^\s*note\s*[:\-]\s*/i, '');
+      const title = body.split(/[.!?\n]/)[0].slice(0, 60).trim() || 'Note';
+      const id = await invoke<string>('notes:add', { title, body, source: 'you' });
+      setMsg('Saved to Notes.');
+      setText('');
+      if (kind === 'note') openNote(id);
+    } else {
+      setMsg((await invoke<{ say: string }>('tasks:add', t)).say);
+      setText('');
+    }
+    window.setTimeout(() => setMsg(''), 4000);
+  };
+  return (
+    <div className="mb-6">
+      <form className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 pl-4 shadow-[0_1px_2px_rgba(16,18,20,0.04)] focus-within:border-ember/50" onSubmit={(e) => (e.preventDefault(), void submit())}>
+        {asNote ? <NotebookPen size={15} className="shrink-0 text-ink-faint" /> : <ListChecks size={15} className="shrink-0 text-ink-faint" />}
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === 'task' ? 'Add a task: “bio essay MON”, “read ch 4 fri 7pm”' : 'Write a quick note'} className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] placeholder:text-ink-faint focus:outline-none" aria-label="Quick capture" />
+        {preview?.at && <span className="shrink-0 rounded-full bg-ember-soft px-2.5 py-1 text-[11.5px] font-medium text-ember"><Bell size={10} className="-mt-px mr-1 inline" />{dueLabel(preview, new Date())}</span>}
+        <div className="flex shrink-0 rounded-[10px] bg-paper p-0.5 text-[12px]">
+          {(['task', 'note'] as const).map((k) => <button type="button" key={k} onClick={() => setKind(k)} className={`rounded-[8px] px-2.5 py-1 capitalize transition ${kind === k ? 'bg-surface font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-ink-muted hover:text-ink'}`}>{k}</button>)}
+        </div>
+        <button className={primary} disabled={!text.trim()}><Plus size={14} />Add</button>
+      </form>
+      <div className="mt-1.5 h-4 px-4 text-[12px] text-ink-muted">{msg || (kind === 'task' && !text ? 'Put a day or time anywhere, like MON, tmrw, fri 3pm or in 20 min, and Classmate reminds you.' : '')}</div>
+    </div>
+  );
+}
+
+function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (id: string) => void; mac: boolean }) {
   const hour = new Date().getHours();
   const hello = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const upcoming = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 5);
+  const upcoming = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 6);
   const run = state.runs[0];
   const now = new Date();
   const cal = useCalendar(state);
@@ -228,18 +329,22 @@ function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void
   useEffect(() => void invoke<boolean>('secret:has', 'fish').then(setFish), []);
   const s = state.settings;
   const setup = [
-    !fish && { key: 'voice', icon: <AudioLines size={16} />, title: 'Give Classmate a natural voice', body: 'Fish Audio is free and sounds human. Recommended.', cta: 'Set up voice' },
-    !s.wakeWord && { key: 'wake', icon: <Mic size={16} />, title: 'Turn on “Hey Classmate”', body: 'Talk to it from any app, hands-free.', cta: 'Turn on' },
-    !cal.connected && { key: 'cal', icon: <CalendarDays size={16} />, title: 'Connect Google Calendar', body: 'So it knows what’s due and can add study blocks.', cta: 'Connect' },
-  ].filter(Boolean) as { key: string; icon: React.ReactNode; title: string; body: string; cta: string }[];
+    !fish && { key: 'voice', sec: 'voice' as Sec, icon: <AudioLines size={16} />, title: 'Give Classmate a natural voice', body: 'Fish Audio is free and sounds human. Takes two minutes.', cta: 'Get your free key' },
+    !s.wakeWord && { key: 'wake', sec: 'voice' as Sec, icon: <Mic size={16} />, title: 'Turn on “Hey Classmate”', body: 'Talk to it from any app, hands-free.', cta: 'Turn on' },
+    !cal.connected && { key: 'cal', sec: 'integrations' as Sec, icon: <CalendarDays size={16} />, title: 'Connect Google Calendar', body: 'So it knows what’s due and can add study blocks.', cta: 'Connect' },
+  ].filter(Boolean) as { key: string; sec: Sec; icon: React.ReactNode; title: string; body: string; cta: string }[];
+  const dateLine = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   return (
     <>
-      <PageHeader title={`${hello}${s.name ? `, ${s.name}` : ''}.`} sub={<>Say <b className="font-medium text-ink">“Hey Classmate”</b> from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>. It answers out loud from the corner of your screen.</>} />
+      <div className="mb-1 text-[12.5px] font-medium text-ink-faint">{dateLine}</div>
+      <PageHeader title={`${hello}${s.name ? `, ${s.name}` : ''}.`} sub={<>Say <b className="font-medium text-ink">“Hey Classmate”</b> from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>.</>} />
       <UpdateBanner />
+      <PermissionBanner go={go} />
+      <QuickCapture openNote={openNote} />
       {setup.length > 0 && (
-        <div className="mb-5 grid grid-cols-3 gap-3">
+        <div className={`mb-6 grid gap-3 ${setup.length === 1 ? 'grid-cols-1' : setup.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {setup.map((x) => (
-            <button key={x.key} onClick={() => go('settings')} className="group rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,18,20,0.04)] transition hover:border-ember/40">
+            <button key={x.key} onClick={() => go('settings', x.sec)} className="group rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,18,20,0.04)] transition hover:border-ember/40">
               <div className="mb-3 grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember">{x.icon}</div>
               <div className="text-[13.5px] font-semibold">{x.title}</div>
               <div className="mt-0.5 text-[12.5px] text-ink-muted">{x.body}</div>
@@ -250,16 +355,16 @@ function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void
       )}
       <div className="grid grid-cols-2 gap-4">
         <Panel title="Up next" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('tasks')}>All tasks</button>}>
-          {upcoming.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing due. Try “Hey Classmate, remind me to study bio at 9pm”.</div> : upcoming.map((t) => (
+          {upcoming.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing due. Add one above.</div> : upcoming.map((t) => (
             <div key={t.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
               <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-4 w-4 rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
               <span className="flex-1 truncate">{t.title}</span>
-              {t.at && <span className={`text-[11.5px] ${t.at < Date.now() ? 'text-ember' : 'text-ink-faint'}`}>{formatWhen(t.at, now)}</span>}
+              {t.at && <span className={`text-[11.5px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}>{dueLabel(t, now)}</span>}
             </div>
           ))}
         </Panel>
-        <Panel title="This week" sub={cal.connected ? state.settings.calendarAccount : undefined} action={!cal.connected ? <button className="text-[12px] text-ember hover:underline" onClick={() => go('settings')}>Connect calendar</button> : undefined}>
-          {!cal.connected ? <div className="text-[13px] text-ink-faint">Connect Google Calendar and your classes, tests and study blocks show up here, and Classmate plans around them.</div> : cal.events.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing on your calendar this week.</div> : cal.events.slice(0, 5).map((e) => (
+        <Panel title="This week" sub={cal.connected ? state.settings.calendarAccount : undefined} action={!cal.connected ? <button className="text-[12px] text-ember hover:underline" onClick={() => go('settings', 'integrations')}>Connect calendar</button> : undefined}>
+          {!cal.connected ? <div className="text-[13px] text-ink-faint">Connect Google Calendar and your classes, tests and study blocks show up here, and Classmate plans around them.</div> : cal.events.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing on your calendar this week.</div> : cal.events.slice(0, 6).map((e) => (
             <div key={e.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
               <span className="h-4 w-1 rounded-full bg-[#4C8DF6]" />
               <span className="flex-1 truncate">{e.title}</span>
@@ -268,15 +373,16 @@ function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void
           ))}
         </Panel>
         <Panel title="Recent notes" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('notes')}>All notes</button>}>
-          {state.notes.length === 0 ? <div className="text-[13px] text-ink-faint">Briefings from Auto mode, camera snaps, sketches and saved diagrams land here.</div> : state.notes.slice(0, 5).map((n) => (
+          {state.notes.length === 0 ? <div className="text-[13px] text-ink-faint">Your notes, plus the ones Classmate writes after Auto mode and when you say “make a note…”.</div> : state.notes.slice(0, 5).map((n) => (
             <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-2 py-1.5 text-left text-[13.5px] hover:text-ember">
+              {n.source !== 'you' && <Sparkles size={11} className="shrink-0 text-ember" />}
               <span className="flex-1 truncate">{n.title}</span>
               <span className="text-[11.5px] text-ink-faint">{ago(n.updatedAt)}</span>
             </button>
           ))}
         </Panel>
         <Panel title="Last Auto run" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('auto')}>Auto mode</button>}>
-          {!run ? <div className="text-[13px] text-ink-faint">Nothing yet. Try “Hey Classmate, organise my Drive while I shower”. It always asks before it starts.</div> : (
+          {!run ? <div className="text-[13px] text-ink-faint">Nothing yet. Hand it a job, like “write my history reflection from the doc I have open”. It asks before it starts.</div> : (
             <>
               <div className="flex items-center gap-2"><StatusBadge status={run.status} /><span className="text-[11.5px] text-ink-faint">{ago(run.startedAt)}</span></div>
               <div className="mt-1.5 line-clamp-2 text-[13.5px]">{run.task}</div>
@@ -284,26 +390,8 @@ function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void
             </>
           )}
         </Panel>
-        <Panel className="col-span-2" title="Things to say">
-          <div className="flex flex-wrap gap-2">
-            {[
-              ['I’m stuck on number 4 on my worksheet', 'Opens the camera by itself and snaps when your page is steady'],
-              ['Look at my screen, what does this mean?', 'Takes one look at your screen and explains'],
-              ['Search up the Krebs cycle on YouTube', 'Opens the search straight away'],
-              ['Save this link as bio textbook', 'Saves the page you’re on. Later: “open bio textbook”'],
-              ['Put a study block for chem on my calendar tomorrow at 4', 'Adds it to Google Calendar'],
-              ['Organise my history notes while I shower', 'Offers Auto mode, and waits for your yes'],
-              ['Pomodoro 50/10', 'Starts a focus timer'],
-              ['Remind me to submit the lab at 9pm', 'Adds a task that chimes at 9'],
-            ].map(([say, what]) => (
-              <Tip key={say} label={what}>
-                <span className="rounded-full border border-line bg-paper px-3 py-1.5 text-[12.5px] text-ink-muted">“{say}”</span>
-              </Tip>
-            ))}
-          </div>
-          <div className="mt-4 text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, or just move your mouse.</div>
-        </Panel>
       </div>
+      <div className="mt-6 text-center text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, or just move your mouse.</div>
     </>
   );
 }
@@ -317,14 +405,16 @@ function StatusBadge({ status }: { status: Run['status'] }) {
 // ---------- Notes ----------
 function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | null; setNoteId: (id: string | null) => void }) {
   const [q, setQ] = useState('');
-  const list = state.notes.filter((n) => !q || `${n.title}\n${n.body}`.toLowerCase().includes(q.toLowerCase()));
+  const list = state.notes
+    .filter((n) => !q || `${n.title}\n${n.body}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
   const note = state.notes.find((n) => n.id === noteId) ?? null;
   return (
     <>
       <PageHeader
         title="Notes"
-        sub="Briefings from Auto mode, camera snaps, sketches and diagrams you saved."
-        actions={<Tip label="Write a new note"><button className={primary} onClick={async () => setNoteId(await invoke<string>('notes:add', { title: 'Untitled', body: '' }))}><Plus size={14} />New note</button></Tip>}
+        sub="Yours, plus the ones Classmate writes: after Auto mode, from camera snaps, and when you say “make a note…”."
+        actions={<Tip label="Write a new note"><button className={primary} onClick={async () => setNoteId(await invoke<string>('notes:add', { title: 'New note', body: '' }))}><Plus size={14} />New note</button></Tip>}
       />
       <div className="grid grid-cols-[270px_1fr] gap-5">
         <div className="space-y-1.5">
@@ -336,10 +426,11 @@ function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | nu
           {list.map((n) => (
             <button key={n.id} onClick={() => setNoteId(n.id)} className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${n.id === noteId ? 'border-ember/40 bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04)]' : 'border-transparent hover:bg-surface'}`}>
               <div className="flex items-center gap-1.5">
+                {n.pinned && <Pin size={11} className="shrink-0 fill-ember text-ember" />}
                 <span className="flex-1 truncate text-[13.5px] font-medium">{n.title}</span>
                 {n.importance && <Badge tone="ember">{n.importance}/10</Badge>}
               </div>
-              <div className="truncate text-[11.5px] text-ink-faint">{n.source === 'briefing' ? 'Briefing · ' : n.source === 'sketch' ? 'Sketch · ' : n.source === 'camera' ? 'Camera · ' : ''}{ago(n.updatedAt)}</div>
+              <div className="flex items-center gap-1 truncate text-[11.5px] text-ink-faint">{n.source !== 'you' && <Sparkles size={10} className="text-ember" />}{SOURCE_LABEL[n.source]}{ago(n.updatedAt)}</div>
             </button>
           ))}
         </div>
@@ -349,27 +440,35 @@ function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | nu
   );
 }
 
+const SOURCE_LABEL: Record<Note['source'], string> = { you: '', briefing: 'By Classmate · briefing · ', classmate: 'By Classmate · ', sketch: 'Sketch · ', camera: 'Camera · ' };
 function NoteEditor({ note, onDelete }: { note: Note; onDelete: () => void }) {
-  const [title, setTitle] = useState(note.title);
+  const fresh = note.source === 'you' && !note.body && note.title === 'New note';
+  const [title, setTitle] = useState(fresh ? '' : note.title);
   const [body, setBody] = useState(note.body);
   const [editing, setEditing] = useState(note.source === 'you' && !note.body);
+  // A brand-new note left completely blank is thrown away when you move on, so “New note” never leaves litter.
+  const blank = useRef(true);
+  blank.current = fresh && !title.trim() && !body.trim();
+  useEffect(() => () => void (blank.current && invoke('notes:remove', note.id)), [note.id]);
   useEffect(() => {
     const t = window.setTimeout(() => {
-      if (title !== note.title || body !== note.body) void invoke('notes:update', { noteId: note.id, title, body });
+      const t = title.trim() || (body.split('\n')[0].replace(/^#+\s*/, '').slice(0, 60).trim() || 'New note');
+      if (t !== note.title || body !== note.body) void invoke('notes:update', { noteId: note.id, title: t, body });
     }, 400);
     return () => window.clearTimeout(t);
   }, [title, body, note]);
   return (
     <Panel className="min-h-[440px]">
       <div className="flex items-center gap-2">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className="flex-1 bg-transparent text-[20px] font-semibold tracking-[-0.01em] focus:outline-none" aria-label="Note title" />
+        <input autoFocus={fresh} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" onKeyDown={(e) => e.key === 'Enter' && setEditing(true)} className="flex-1 bg-transparent text-[20px] font-semibold tracking-[-0.01em] placeholder:text-ink-faint/60 focus:outline-none" aria-label="Note title" />
+        <Tip label={note.pinned ? 'Unpin' : 'Pin to the top'}><button aria-label={note.pinned ? 'Unpin note' : 'Pin note'} className={iconBtn} onClick={() => void invoke('notes:pin', { noteId: note.id, pinned: !note.pinned })}><Pin size={14} className={note.pinned ? 'fill-ember text-ember' : ''} /></button></Tip>
         <Tip label={editing ? 'Show the formatted note' : 'Edit the text (Markdown works)'}><button className={ghost} onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button></Tip>
         <Tip label="Delete this note"><button aria-label="Delete note" className={iconBtn} onClick={() => void invoke('notes:remove', note.id).then(onDelete)}><Trash2 size={14} /></button></Tip>
       </div>
-      <div className="mb-5 mt-0.5 text-[12px] text-ink-faint">{new Date(note.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{note.importance ? ` · importance ${note.importance}/10` : ''}</div>
+      <div className="mb-5 mt-0.5 text-[12px] text-ink-faint">{SOURCE_LABEL[note.source]}{new Date(note.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{note.importance ? ` · importance ${note.importance}/10` : ''}</div>
       {note.image && <img src={note.image} alt="" className="mb-4 max-h-[420px] w-full rounded-xl border border-line object-contain" />}
       {editing ? (
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={18} className={`${input} font-mono text-[13px] leading-relaxed`} placeholder="Write anything. Markdown works." />
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={18} className={`${input} text-[14px] leading-relaxed`} placeholder="Write anything. Start a line with - for a list, # for a heading." />
       ) : body ? (
         <NoteBody text={body} />
       ) : (
@@ -393,14 +492,18 @@ function NoteBody({ text }: { text: string }) {
 function Tasks({ state }: { state: State }) {
   const [text, setText] = useState('');
   const [msg, setMsg] = useState('');
-  const open = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
-  const done = state.tasks.filter((t) => t.done);
+  const days = Math.min(7, Math.max(1, state.settings.doneDays || 1));
   const now = new Date();
+  const open = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  // Done list: today by default, up to the last 7 days. Old tasks without doneAt fall back to createdAt.
+  const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)).getTime();
+  const done = state.tasks.filter((t) => t.done && (t.doneAt ?? t.createdAt) >= since).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
+  const preview = text.trim() ? parseWhen(text, now) : null;
   return (
     <>
-      <PageHeader title="Tasks" sub="Add a time and Classmate chimes then. Say “open my tasks” for the little list in the corner." actions={<Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>} />
+      <PageHeader title="Tasks" sub="Type a day or time anywhere: “bio essay MON”, “read ch 4 fri 7pm”, “call mom in 20 min”. Classmate reminds you." actions={<Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>} />
       <form
-        className="mb-5 flex gap-2"
+        className="mb-2 flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
@@ -409,10 +512,13 @@ function Tasks({ state }: { state: State }) {
           setText('');
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Finish lab report tomorrow at 4pm" className={input} />
+        <div className="relative flex-1">
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Finish lab report THU 4pm" className={`${input} pr-36`} />
+          {preview?.at && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-ember-soft px-2.5 py-0.5 text-[11.5px] font-medium text-ember"><Bell size={10} className="-mt-px mr-1 inline" />{dueLabel(preview, now)}</span>}
+        </div>
         <button className={primary}><Plus size={14} />Add</button>
       </form>
-      {msg && <div className="mb-3 text-[13px] text-ink-muted">{msg}</div>}
+      <div className="mb-4 h-4 text-[12.5px] text-ink-muted">{msg || (preview?.at ? `Will be saved as “${preview.title || text.trim()}”` : '')}</div>
       {open.length === 0 ? <Empty icon={<ListChecks size={18} />} title="All clear">Nothing open. Add one above or just say it.</Empty> : (
         <Panel className="p-0">
           {open.map((t) => (
@@ -420,7 +526,7 @@ function Tasks({ state }: { state: State }) {
               <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
               <div className="flex-1">
                 <div className="text-[14px]">{t.title}</div>
-                {t.at && <div className={`flex items-center gap-1 text-[12px] ${t.at < Date.now() ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{formatWhen(t.at, now)}</div>}
+                {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}</div>}
               </div>
               {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
               <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
@@ -428,17 +534,21 @@ function Tasks({ state }: { state: State }) {
           ))}
         </Panel>
       )}
-      {done.length > 0 && (
-        <div className="mt-7">
-          <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Done</div>
-          {done.slice(0, 30).map((t) => (
-            <div key={t.id} className="flex items-center gap-3 py-1 text-[13.5px] text-ink-faint">
-              <Tip label="Mark as not done"><button aria-label={`Uncheck ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success text-white"><Check size={11} /></button></Tip>
-              <span className="line-through">{t.title}</span>
-            </div>
-          ))}
+      <div className="mt-7">
+        <div className="mb-2 flex items-center gap-2">
+          <div className="flex-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Done {days === 1 ? 'today' : `· last ${days} days`}{done.length > 0 && ` · ${done.length}`}</div>
+          <select aria-label="How many days of done tasks to show" className="rounded-[8px] border border-line bg-surface px-2 py-1 text-[12px] text-ink-muted" value={days} onChange={(e) => void setSettings({ doneDays: Number(e.target.value) })}>
+            {[1, 2, 3, 4, 5, 6, 7].map((d) => <option key={d} value={d}>{d === 1 ? 'Today' : `Last ${d} days`}</option>)}
+          </select>
         </div>
-      )}
+        {done.length === 0 ? <div className="py-1 text-[13px] text-ink-faint">Nothing checked off {days === 1 ? 'yet today' : 'in that time'}.</div> : done.map((t) => (
+          <div key={t.id} className="flex items-center gap-3 py-1 text-[13.5px] text-ink-faint">
+            <Tip label="Mark as not done"><button aria-label={`Uncheck ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success text-white"><Check size={11} /></button></Tip>
+            <span className="flex-1 line-through">{t.title}</span>
+            {days > 1 && t.doneAt && <span className="text-[11.5px]">{new Date(t.doneAt).toLocaleDateString([], { weekday: 'short' })}</span>}
+          </div>
+        ))}
+      </div>
     </>
   );
 }
@@ -736,9 +846,8 @@ function UpdatesPanel() {
   );
 }
 
-function Settings({ state, platform }: { state: State; platform: string }) {
+function Settings({ state, platform, sec, setSec }: { state: State; platform: string; sec: Sec; setSec: (s: Sec) => void }) {
   const s = state.settings;
-  const [sec, setSec] = useState<(typeof SECTIONS)[number][0]>('general');
   return (
     <>
       <PageHeader title="Settings" />
@@ -751,14 +860,39 @@ function Settings({ state, platform }: { state: State; platform: string }) {
         <Panel>
           <Row title="Your name" desc="What Classmate calls you, now and then."><Debounced value={s.name} onSave={(v) => setSettings({ name: v })} placeholder="First name" className="w-56" /></Row>
           <Row title="Open when I log in" desc="Starts quietly as the small icon in the corner, ready for “Hey Classmate”."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
-          <Row title="Corner icon" desc="Keep the Classmate icon in the bottom-right of your screen when it isn’t talking. Click it to type a question."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Corner icon" /></Row>
+          <Row title="Always-on icon" desc="The small Classmate icon stays on screen over every app, even full-screen ones. Click it to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>
+          <Row title="Where it sits">
+            <select className={`${input} w-56`} value={s.orbPlacement} onChange={(e) => void setSettings({ orbPlacement: e.target.value as State['settings']['orbPlacement'] })}>
+              <option value="bottom-center">Bottom middle, above the Dock</option>
+              <option value="bottom-right">Bottom-right corner</option>
+            </select>
+          </Row>
+          <Row title="Play the launch animation" desc="Each time the Classmate window opens. Click anywhere to skip it."><Toggle on={s.launchAnimation} set={(v) => void setSettings({ launchAnimation: v })} label="Launch animation" /></Row>
           <Row title="Look when it needs to" desc="Opens the camera by itself when you mention your paper or worksheet, and looks at your screen when you mention it. It snaps the photo when the page is steady."><Toggle on={s.autoLook} set={(v) => void setSettings({ autoLook: v })} label="Look when needed" /></Row>
           <Row title="Suggest Auto mode" desc="When you ask for a multi-step job, Classmate offers to do it on Auto. It always asks first and never starts by itself."><Toggle on={s.suggestAuto} set={(v) => void setSettings({ suggestAuto: v })} label="Suggest Auto" /></Row>
-          <Row title="After Auto mode finishes">
-            <select className={`${input} w-60`} value={s.briefingDefault} onChange={(e) => void setSettings({ briefingDefault: e.target.value as State['settings']['briefingDefault'] })}>
-              <option value="ask">Ask if I want a briefing</option>
-              <option value="always">Always write one for me</option>
-              <option value="never">Just tell me it’s done</option>
+          <Row title="What Auto mode does with homework" desc="Either way it never submits, sends or takes a live quiz or test: you review and hand it in.">
+            <select className={`${input} w-60`} value={s.autoScope} onChange={(e) => void setSettings({ autoScope: e.target.value as State['settings']['autoScope'] })}>
+              <option value="finish">Finish it for me</option>
+              <option value="prep">Set it up, I write it</option>
+            </select>
+          </Row>
+          <Row title="Classmate writes notes" desc="After Auto mode finishes, Classmate saves a note of what it did and what you should check. It can also save notes when you ask.">
+            <Toggle on={s.autoNotes} set={(v) => void setSettings({ autoNotes: v })} label="Classmate writes notes" />
+          </Row>
+          {!s.autoNotes && (
+            <Row title="After Auto mode finishes">
+              <select className={`${input} w-60`} value={s.briefingDefault} onChange={(e) => void setSettings({ briefingDefault: e.target.value as State['settings']['briefingDefault'] })}>
+                <option value="ask">Ask if I want a briefing</option>
+                <option value="always">Always write one for me</option>
+                <option value="never">Just tell me it’s done</option>
+              </select>
+            </Row>
+          )}
+          <Row title="Pomodoro clock" desc="The tiny timer in the top-left corner while a Pomodoro runs.">
+            <select className={`${input} w-60`} value={s.pomodoroFloat} onChange={(e) => void setSettings({ pomodoroFloat: e.target.value as State['settings']['pomodoroFloat'] })}>
+              <option value="ask">Ask me each time</option>
+              <option value="float">Always show it</option>
+              <option value="background">Run in the background</option>
             </select>
           </Row>
           <Row title="Shortcut" desc="Opens the Classmate bar from any app.">
@@ -880,9 +1014,29 @@ function VoiceSettings({ state }: { state: State }) {
   const [err, setErr] = useState('');
   const [hasFish, setHasFish] = useState(false);
   const [voices, setVoices] = useState(listVoices());
+  const [asr, setAsr] = useState<boolean | null>(null);
+  const [asrPct, setAsrPct] = useState<number | null>(null);
+  const [asrErr, setAsrErr] = useState('');
   const refreshFish = useCallback(() => void invoke<boolean>('secret:has', 'fish').then(setHasFish), []);
   useEffect(() => void invoke<{ ready: boolean }>('wake:status').then((r) => setReady(r.ready)), []);
+  useEffect(() => void invoke<{ ready: boolean }>('voice:status').then((r) => setAsr(r.ready)), []);
   useEffect(() => on('wake:progress', (p: number) => setPct(p)), []);
+  useEffect(() => on('voice:progress', (p: number) => setAsrPct(p)), []);
+  const enableAsr = async (v: boolean) => {
+    setAsrErr('');
+    if (v && !asr) {
+      try {
+        setAsrPct(0);
+        await invoke('voice:download');
+        setAsr(true);
+      } catch (e) {
+        setAsrErr(errorText(e));
+        setAsrPct(null);
+        return;
+      }
+    }
+    await setSettings({ accurateVoice: v });
+  };
   useEffect(refreshFish, [refreshFish]);
   useEffect(() => {
     const t = window.setTimeout(() => setVoices(listVoices()), 300); // voices load asynchronously in Chromium
@@ -915,6 +1069,11 @@ function VoiceSettings({ state }: { state: State }) {
         </Row>
         {pct !== null && !ready && <div className="mb-2 h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${pct}%` }} /></div>}
         {err && <div className="mb-2 text-[12.5px] text-danger">{err}</div>}
+        <Row title={<span className="flex items-center gap-2">Accurate hearing <Badge tone="ember">Recommended</Badge></span>} desc="Understands full questions, names and science words much better, waits while you pause to think, and works in noisy rooms. Runs on this computer (one-time ~77 MB download); your voice never leaves it.">
+          <Toggle on={s.accurateVoice && !!asr} set={(v) => void enableAsr(v)} label="Accurate hearing" />
+        </Row>
+        {asrPct !== null && !asr && <div className="mb-2 flex items-center gap-2"><div className="h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${asrPct}%` }} /></div><span className="text-[11.5px] tabular-nums text-ink-faint">{Math.round(asrPct)}%</span></div>}
+        {asrErr && <div className="mb-2 text-[12.5px] text-danger">{asrErr}</div>}
         <Row title="Speak typed answers too" desc="When you talk to Classmate it always answers out loud. This makes typed questions spoken as well.">
           <Toggle on={s.speakReplies} set={(v) => void setSettings({ speakReplies: v })} label="Speak answers" />
         </Row>
@@ -924,12 +1083,28 @@ function VoiceSettings({ state }: { state: State }) {
         </Row>
       </Panel>
 
-      <Panel title={<span className="flex items-center gap-2">Fish Audio voice <Badge tone="ember">Recommended</Badge>{hasFish && s.voice === 'fish' && <Badge tone="success"><Check size={10} />In use</Badge>}</span>} sub="A natural, human-sounding voice. Free: make a key at fish.audio (no card needed). Under 18? Fish asks for a parent’s OK.">
-        <KeyField name="fish" placeholder="Paste your Fish Audio API key" has={hasFish} onSaved={refreshFish} validateNote="Checked with Fish Audio before it’s saved. Encrypted on this computer." />
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
-          <button className={ghost} onClick={() => void invoke('open:external', FISH_KEYS_URL)}><ExternalLink size={13} />Get a free key</button>
-          <button className={ghost} onClick={() => void invoke('open:external', FISH_VOICES_URL)}><ExternalLink size={13} />Browse voices</button>
-        </div>
+      <Panel title={<span className="flex items-center gap-2">Fish Audio voice <Badge tone="ember">Recommended</Badge>{hasFish && s.voice === 'fish' && <Badge tone="success"><Check size={10} />In use</Badge>}</span>} sub="A natural, human-sounding voice instead of the robotic computer one. Free to start, no card needed. Under 18? Fish asks for a parent’s OK.">
+        {!hasFish && (
+          <ol className="mb-4 space-y-2.5">
+            {[
+              [<>Open Fish Audio’s <b className="font-medium">API keys</b> page and sign in (Google sign-in works).</>, <button key="b" className={accent} onClick={() => void invoke('open:external', FISH_KEYS_URL)}><ExternalLink size={13} />Open API keys page</button>],
+              [<>Click <b className="font-medium">Create new key</b> (any name, like “Classmate”), then click the copy icon next to it.</>, null],
+              [<>Paste it below and press <b className="font-medium">Save</b>. Classmate checks it with Fish before saving.</>, null],
+            ].map(([text, btn], i) => (
+              <li key={i} className="flex items-center gap-3 text-[13px]">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ember-soft text-[11px] font-semibold text-ember">{i + 1}</span>
+                <span className="flex-1 text-ink-muted">{text}</span>
+                {btn}
+              </li>
+            ))}
+          </ol>
+        )}
+        <KeyField name="fish" placeholder="Paste your Fish Audio API key" has={hasFish} onSaved={() => (refreshFish(), void setSettings({ voice: 'fish' }))} validateNote="Encrypted on this computer." />
+        {hasFish && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+            <button className={ghost} onClick={() => void invoke('open:external', FISH_VOICES_URL)}><ExternalLink size={13} />Browse voices</button>
+          </div>
+        )}
         {hasFish && (
           <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-2">
             <div><Label>Voice (paste a fish.audio voice link, or leave empty for Classmate’s voice)</Label><Debounced value={s.fishVoice} onSave={(v) => setSettings({ fishVoice: v.trim() })} placeholder="https://fish.audio/m/…" /></div>
@@ -998,17 +1173,42 @@ function CalendarSettings({ state }: { state: State }) {
         )}
       </Panel>
       {!status.configured && (
-        <Panel title="Google sign-in setup" sub="This build doesn’t include Classmate’s Google sign-in yet. Until it does, you can use your own: in Google Cloud Console create an OAuth client of type “Desktop app” with the Google Calendar API enabled, then paste it here.">
-          <div className="grid grid-cols-2 gap-3">
+        <Panel title="One-time setup: your own Google sign-in" sub="This copy of Classmate doesn’t have a built-in Google sign-in yet, so you make a free one in Google Cloud. About 5 minutes, no card needed. Use the same Google account as your calendar.">
+          <ol className="space-y-3">
+            {GCAL_STEPS.map(([title, detail, url], i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#4C8DF6]/12 text-[11px] font-semibold text-[#2F6FDB]">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium">{title}</div>
+                  <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">{detail}</div>
+                </div>
+                {url && <button className={`${ghost} shrink-0 !px-2.5 !py-1.5 text-[12px]`} onClick={() => void invoke('open:external', url)}><ExternalLink size={12} />Open</button>}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">
             <div><Label>Client ID</Label><input className={input} value={client.id} onChange={(e) => setClient({ ...client, id: e.target.value })} placeholder="…apps.googleusercontent.com" /></div>
             <div><Label>Client secret</Label><input className={input} type="password" value={client.secret} onChange={(e) => setClient({ ...client, secret: e.target.value })} placeholder="GOCSPX-…" /></div>
           </div>
-          <button className={`${primary} mt-3`} disabled={!/\.apps\.googleusercontent\.com$/.test(client.id.trim())} onClick={async () => { await invoke('calendar:client', { clientId: client.id, clientSecret: client.secret || null }); refresh(); }}>Save</button>
+          <div className="mt-3 flex items-center gap-3">
+            <button className={primary} disabled={!/\.apps\.googleusercontent\.com$/.test(client.id.trim())} onClick={async () => { await invoke('calendar:client', { clientId: client.id.trim(), clientSecret: client.secret.trim() || null }); refresh(); }}>Save, then connect above</button>
+            <span className="text-[12px] text-ink-faint">Signing in, Google may say “Google hasn’t verified this app”. It’s your own app: click <b className="font-medium">Continue</b>.</span>
+          </div>
+          <div className="mt-3 rounded-xl bg-paper px-3.5 py-2.5 text-[12px] leading-relaxed text-ink-muted">While your Google app is in “Testing”, Google signs you out after 7 days; Classmate tells you when to click Connect again. To stop that, open the Audience page and click <b className="font-medium">Publish app</b>.</div>
         </Panel>
       )}
     </div>
   );
 }
+
+const GCAL_STEPS: [string, string, string | null][] = [
+  ['Create a project', 'Name it “Classmate” and click Create. Wait for the bell notification to say it’s done.', 'https://console.cloud.google.com/projectcreate'],
+  ['Turn on the Google Calendar API', 'Make sure your new project is picked at the top, then click Enable.', 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com'],
+  ['Set up the sign-in screen', 'Click Get started. App name: Classmate. Support email: yours. Audience: External. Contact email: yours. Agree and click Create.', 'https://console.cloud.google.com/auth/branding'],
+  ['Add yourself as a test user', 'Under Test users click Add users, type your Google email, and Save.', 'https://console.cloud.google.com/auth/audience'],
+  ['Create the sign-in client', 'Application type: Desktop app. Name: Classmate. Click Create, then copy the Client ID and Client secret it shows.', 'https://console.cloud.google.com/auth/clients/create'],
+  ['Paste both below', 'Then click Save and Connect Google Calendar above.', null],
+];
 
 function SoundSettings({ state }: { state: State }) {
   const s = state.settings;
@@ -1049,6 +1249,7 @@ const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.R
 function PermissionSettings({ platform }: { platform: string }) {
   const [p, setP] = useState<Perms | null>(null);
   const [asked, setAsked] = useState<Set<string>>(new Set());
+  const [all, setAll] = useState(false);
   const refresh = useCallback(() => void invoke<Perms>('permissions:status').then(setP), []);
   useEffect(() => {
     refresh();
@@ -1061,7 +1262,15 @@ function PermissionSettings({ platform }: { platform: string }) {
   const mac = platform === 'darwin';
   const needsRestart = mac && asked.has('screen') && p.screen !== 'granted';
   return (
-    <Panel title="Permissions" sub={mac ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right page for you.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}>
+    <Panel
+      title="Permissions"
+      sub={mac ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right pages for you.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}
+      action={(Object.keys(PERM_TEXT) as (keyof Perms)[]).some((k) => p[k] !== 'granted') ? <button className={accent} disabled={all} onClick={async () => { setAll(true); setAsked(new Set(Object.keys(PERM_TEXT))); try { await invoke('permissions:requestAll'); } finally { setAll(false); refresh(); } }}>{all ? 'Asking…' : 'Turn on all'}</button> : <Badge tone="success"><Check size={10} />All on</Badge>}
+    >
+      <div className="mb-3 flex items-start gap-2.5 rounded-xl bg-paper px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
+        <Lock size={14} className="mt-0.5 shrink-0 text-ink" />
+        <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask (or while Auto mode is doing a job you started). “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
+      </div>
       {(Object.keys(PERM_TEXT) as (keyof Perms)[]).map((k) => (
         <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={PERM_TEXT[k].why}>
           {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>Turn on</button>}
@@ -1126,10 +1335,10 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           {cur === 'calendar' && (<><PageHeader title="Connect your calendar" sub="Optional. Classmate plans around your classes and tests, and adds study blocks when you ask." /><CalendarSettings state={state} /></>)}
           {cur === 'ready' && (
             <>
-              <PageHeader title="You’re set." sub={<>Classmate now lives in the bottom-right corner of your screen. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd> from any app.</>} />
+              <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd> from any app.</>} />
               <Panel>
                 <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
-                <Row title="Corner icon" desc="The small Classmate icon, bottom-right. Click it any time to type a question."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Corner icon" /></Row>
+                <Row title="Always-on icon" desc="The small Classmate icon at the bottom of your screen. Click it any time to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>
               </Panel>
             </>
           )}

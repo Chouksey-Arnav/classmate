@@ -1,4 +1,4 @@
-// The hub. Not a chat window: a small Classmate icon in the bottom-right corner of the screen that grows into a
+// The hub. Not a chat window: a small Classmate icon at the bottom of the screen (over every app) that grows into a
 // single quiet pill while it listens, thinks and talks, then folds back into the icon. It speaks its answers; the
 // pill shows one line of what it's saying. Diagrams, choices and questions that need you open just above the pill.
 //
@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, ChevronDown, ChevronUp, Clock3, Mic, Monitor, Pause, Play, Square, X } from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
+import { WakeLogoRibbon } from '../brand/components/WakeLogoRibbon.tsx';
 import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import type { Actions, Look } from '../../shared/actions.ts';
@@ -36,6 +37,7 @@ type Card =
   | { type: 'paused'; runId: string }
   | { type: 'auto-confirm'; task: string }
   | { type: 'pomo-setup'; label?: string }
+  | { type: 'pomo-float' }
   | { type: 'save-link'; url: string; title: string };
 
 type Mode = 'learn' | 'ask';
@@ -54,6 +56,14 @@ export function Presence() {
 
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
+  // Boot moment every launch: the mark opens into a voice wave and settles back into the icon (~2 s).
+  const [boot, setBoot] = useState<'off' | 'open' | 'close'>(() => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'open'));
+  useEffect(() => {
+    if (boot === 'off') return;
+    const a = window.setTimeout(() => setBoot('close'), 1100);
+    const b = window.setTimeout(() => setBoot('off'), 1900);
+    return () => (window.clearTimeout(a), window.clearTimeout(b));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [card, setCard] = useState<Card | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [cam, setCam] = useState<Cam | null>(null);
@@ -61,6 +71,7 @@ export function Presence() {
   const [wakeNote, setWakeNote] = useState<string | undefined>();
   const [partial, setPartial] = useState('');
   const [level, setLevel] = useState(0);
+  const [bins, setBins] = useState<number[] | undefined>();
   const [speaking, setSpeaking] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
@@ -82,6 +93,7 @@ export function Presence() {
   }, [settings]);
 
   const cue = useCallback((c: Cue) => settingsRef.current && playCue(c, settingsRef.current), []);
+  snapCue = () => cue('vision-lock');
   const onActionsRef = useRef<(a: Actions) => void>(() => {});
   const chat = useChat(
     (e) => {
@@ -162,7 +174,7 @@ export function Presence() {
           case 'state':
             setWake(e.state!);
             setWakeNote(e.detail);
-            if (e.state !== 'capturing') (setPartial(''), setLevel(0));
+            if (e.state !== 'capturing') (setPartial(''), setLevel(0), setBins(undefined));
             break;
           case 'wake':
             hush();
@@ -175,6 +187,10 @@ export function Presence() {
             break;
           case 'level':
             setLevel(e.v ?? 0);
+            if (Array.isArray((e as { bins?: number[] }).bins)) setBins((e as { bins?: number[] }).bins);
+            break;
+          case 'transcribing':
+            setPartial((p) => p || 'Got it…');
             break;
           case 'command':
             if (e.text) {
@@ -183,7 +199,8 @@ export function Presence() {
             }
             break;
           case 'unavailable':
-            flash('Turn on “Hey Classmate” in Classmate → Settings → Voice (a small offline speech model downloads once).');
+            flash('Voice isn’t set up yet. Opening Settings → Voice: one download and you can talk to Classmate.');
+            void invoke('window:open', 'voice');
             break;
         }
       }),
@@ -252,6 +269,7 @@ export function Presence() {
     for (const l of a.links) void invoke<string>('links:add', l).then(() => flash(`Saved link “${l.name}”. Say “open ${l.name}” any time.`)).catch((e) => flash(errorText(e)));
     for (const o of a.open) void (/^https?:\/\//i.test(o) ? invoke('open:url', o) : invoke('open:target', o)).catch(() => {});
     for (const ev of a.events) void invoke<string>('calendar:add', ev).then(flash).catch((e) => flash(errorText(e)));
+    for (const n of a.notes) void invoke<string>('notes:add', { title: n.title, body: n.body, source: 'classmate' }).then(() => flash(`Saved a note: “${n.title}”. It’s in Notes.`)).catch((e) => flash(errorText(e)));
     if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
     if (last && extractRich(last.text).visuals.length) setDetail(true);
   };
@@ -268,7 +286,7 @@ export function Presence() {
   }, [cue]);
 
   // After Classmate asks a yes/no out loud, listen for the answer without needing "Hey Classmate" again.
-  const awaitingAnswer = card?.type === 'auto-confirm' || card?.type === 'confirm' || card?.type === 'briefing-offer';
+  const awaitingAnswer = card?.type === 'auto-confirm' || card?.type === 'confirm' || card?.type === 'briefing-offer' || card?.type === 'pomo-float';
   const listenedFor = useRef<Card | null>(null);
   useEffect(() => {
     if (!awaitingAnswer || speaking || wake !== 'armed' || listenedFor.current === card) return;
@@ -287,6 +305,11 @@ export function Presence() {
       }
       if (card.type === 'confirm') {
         void invoke('agent:confirm', { runId: card.runId, ok: yes });
+        setCard(null);
+        return true;
+      }
+      if (card.type === 'pomo-float') {
+        void invoke('pomodoro:float', yes);
         setCard(null);
         return true;
       }
@@ -333,6 +356,12 @@ export function Presence() {
         case 'notes':
           await invoke('window:open', 'notes');
           return reply(text, 'Opening your notes.');
+        case 'note': {
+          const firstLine = intent.text.split(/[.!?\n]/)[0].trim();
+          await invoke('notes:add', { title: firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine, body: intent.text, source: 'you' });
+          cue('seal');
+          return reply(text, 'Noted. It’s in your Notes.');
+        }
         case 'sketch':
           await invoke('window:open', 'sketch');
           return collapse();
@@ -351,8 +380,11 @@ export function Presence() {
         case 'pomodoroSetup':
           setCard({ type: 'pomo-setup' });
           return reply(text, 'How long do you want to focus, and how long a break? Or go with your normal.');
-        case 'pomodoro':
-          return reply(text, await invoke<string>('pomodoro:start', { work: intent.work, rest: intent.rest, rounds: intent.rounds, save: false }));
+        case 'pomodoro': {
+          const r = await invoke<string>('pomodoro:start', { work: intent.work, rest: intent.rest, rounds: intent.rounds, save: false });
+          if (settingsRef.current?.pomodoroFloat === 'ask') setCard({ type: 'pomo-float' });
+          return reply(text, r);
+        }
         case 'timer':
           return reply(text, await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer' }));
         case 'reminder': {
@@ -474,7 +506,7 @@ export function Presence() {
     if (lastAnswer?.streaming && !lastAnswer.text) return { text: 'Thinking…', tone: 'quiet' as const };
     if (lastAnswer) return { text: lastAnswer.error ? lastAnswer.text : plainText(extractRich(lastAnswer.text).visible).replace(/\s+/g, ' '), tone: lastAnswer.error ? ('error' as const) : ('live' as const) };
     if (wake === 'error' && wakeNote) return { text: wakeNote, tone: 'error' as const };
-    return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : 'Click here to type a question', tone: 'quiet' as const };
+    return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : wake === 'ready' ? 'Click the mic to talk, or here to type' : 'Click here to type a question', tone: 'quiet' as const };
   }, [activeRun, cam, capturing, hands, hint, lastAnswer, partial, toast, wake, wakeNote]);
 
   if (!settings) return null;
@@ -483,7 +515,7 @@ export function Presence() {
   const tip = (t: string | null) => () => setHint(t);
 
   return (
-    <div ref={rootRef} className="inline-flex flex-col items-end gap-2 p-1.5" onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))}>
+    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} gap-2 p-1.5`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))}>
       <AnimatePresence initial={false}>
         {expanded && (cam || card || (detail && lastAnswer)) && (
           <motion.div
@@ -526,7 +558,13 @@ export function Presence() {
           style={{ width: PILL_W }}
           className="glass flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-white"
         >
+          {capturing ? (
+            <div className="grid h-9 w-[92px] shrink-0 place-items-center" title="Listening">
+              <WakeLogoRibbon phase="listening" audioLevel={Math.max(0.2, level)} spectrumBins={bins} surfaceTone="obsidian" className="h-9 w-[92px]" />
+            </div>
+          ) : (
           <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
+          )}
           <div className="min-w-0 flex-1">
             {typing && !capturing ? (
               <form
@@ -572,7 +610,11 @@ export function Presence() {
       ) : (
         <div className="flex items-center gap-2">
           {pomodoroOn && <PomodoroChip state={state} />}
-          <Orb size={44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />
+          {boot !== 'off' ? (
+            <div className="glass grid h-11 place-items-center rounded-full px-3" aria-hidden>
+              <WakeLogoRibbon phase={boot === 'open' ? 'listening' : 'dormant'} audioLevel={0.55} surfaceTone="obsidian" className="h-8 w-[84px]" />
+            </div>
+          ) : <Orb size={44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />}
         </div>
       )}
 
@@ -693,30 +735,62 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
   const [err, setErr] = useState<string | null>(null);
   const [steady, setSteady] = useState(0); // 0..1, how close to the auto-snap
   const [flash, setFlash] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const snapped = useRef(false);
+  const snapRef = useRef<() => void>(() => {});
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let dead = false;
     navigator.mediaDevices
       .getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
       .then((s) => {
+        if (dead) return s.getTracks().forEach((t) => t.stop());
         stream = s;
-        if (video.current) video.current.srcObject = s;
+        const v = video.current;
+        if (v) {
+          v.srcObject = s;
+          // autoplay can be refused in a window that isn't focused; ask explicitly so frames start flowing.
+          void v.play().catch(() => {});
+        }
       })
-      .catch((e: Error) => setErr(e.name === 'NotAllowedError' ? 'Camera access is off for Classmate. Turn it on in Classmate → Settings → Permissions.' : 'No camera found.'));
-    return () => stream?.getTracks().forEach((t) => t.stop());
+      .catch((e: Error) =>
+        setErr(
+          e.name === 'NotAllowedError' || e.name === 'SecurityError'
+            ? 'Camera access is off for Classmate. Turn it on in System Settings → Privacy & Security → Camera (or Classmate → Settings → Permissions).'
+            : e.name === 'NotReadableError'
+              ? 'Another app is using the camera. Close it (Zoom, FaceTime, Photo Booth…) and try again.'
+              : 'No camera found.',
+        ),
+      );
+    return () => {
+      dead = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
   const snap = useCallback(() => {
     const v = video.current;
-    if (!v || !v.videoWidth || snapped.current) return;
+    if (!v || snapped.current) return;
+    if (!v.videoWidth || v.readyState < 2) {
+      // Pressed before the first frame arrived: don't drop the press, take the photo the moment a frame is there.
+      setWaiting(true);
+      const go = () => snapRef.current();
+      v.addEventListener('loadeddata', go, { once: true });
+      v.addEventListener('playing', go, { once: true });
+      void v.play().catch(() => {});
+      return;
+    }
     snapped.current = true;
+    setWaiting(false);
     const scale = Math.min(1, 1568 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(v.videoWidth * scale);
     c.height = Math.round(v.videoHeight * scale);
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
     setFlash(true);
+    playCueSnap();
     window.setTimeout(() => onSnap({ base64: c.toDataURL('image/jpeg', 0.86).split(',')[1], mediaType: 'image/jpeg' }), 140);
   }, [onSnap]);
+  snapRef.current = snap;
   useEffect(() => {
     const f = () => snap();
     document.addEventListener('cm-snap', f);
@@ -747,7 +821,8 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
       const n = d.length / 4;
       prev = new Uint8ClampedArray(d.length);
       for (let i = 0; i < d.length; i += 4) prev[i] = (d[i] + d[i + 1] + d[i + 2]) / 3;
-      const calm = diff / n < 4.5 && light / n > 45;
+      // Webcams are noisy, so "still" allows a little shimmer; dim rooms still count as long as the page is visible.
+      const calm = diff / n < 7 && light / n > 30;
       still = calm && Date.now() - started > 1500 ? still + 1 : 0;
       setSteady(Math.min(1, still / 6));
       if (still >= 6) snap();
@@ -763,11 +838,13 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
           <video ref={video} autoPlay playsInline muted className="block aspect-video w-full object-cover" />
           {auto && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10"><div className="h-full bg-[#E86A42] transition-[width] duration-200" style={{ width: `${steady * 100}%` }} /></div>}
           {flash && <div className="absolute inset-0 bg-white/80" />}
+          {/* Optical lock-on corners (Classmate-Animations, camera lock): tighten as the page holds still. */}
+          {auto && !flash && <LockCorners t={steady} />}
         </div>
       )}
       <div className="mt-2 flex items-center gap-2">
         <button title="Take the photo now" onClick={snap} disabled={!!err} className="flex items-center gap-1.5 rounded-full bg-[#D85934] px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40">
-          <Camera size={13} /> Snap
+          <Camera size={13} /> {waiting ? 'Starting camera…' : 'Snap'}
         </button>
         <span className="text-[11.5px] text-white/45">{auto ? 'Hold it still, or say “snap”' : 'or say “snap”'}</span>
         <div className="flex-1" />
@@ -777,6 +854,25 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
   );
 }
 
+
+/** Short shutter cue; the hub's cue system plays the real preset (vision-lock) via the cue callback when available. */
+let snapCue: (() => void) | null = null;
+const playCueSnap = () => snapCue?.();
+
+/** Four corner brackets that close in on the page as it holds still, like the camera lock in the brand animations. */
+function LockCorners({ t }: { t: number }) {
+  const inset = 18 - 12 * t;
+  const c = t > 0.95 ? '#E86A42' : `rgba(255,255,255,${0.35 + 0.5 * t})`;
+  const arm = 'absolute h-5 w-5 border-solid transition-all duration-200';
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <span className={`${arm} border-l-2 border-t-2 rounded-tl-md`} style={{ left: `${inset}%`, top: `${inset}%`, borderColor: c }} />
+      <span className={`${arm} border-r-2 border-t-2 rounded-tr-md`} style={{ right: `${inset}%`, top: `${inset}%`, borderColor: c }} />
+      <span className={`${arm} border-l-2 border-b-2 rounded-bl-md`} style={{ left: `${inset}%`, bottom: `${inset}%`, borderColor: c }} />
+      <span className={`${arm} border-r-2 border-b-2 rounded-br-md`} style={{ right: `${inset}%`, bottom: `${inset}%`, borderColor: c }} />
+    </div>
+  );
+}
 
 type CardProps = {
   card: Card;
@@ -881,6 +977,8 @@ function CardView(p: CardProps) {
       return <BriefingDepth {...p} card={card} />;
     case 'pomo-setup':
       return <PomoSetup {...p} card={card} />;
+    case 'pomo-float':
+      return <PomoFloat {...p} />;
     case 'save-link':
       return <SaveLink {...p} card={card} />;
   }
@@ -954,6 +1052,9 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
   const [rest, setRest] = useState(normal.rest);
   const [rounds, setRounds] = useState(normal.rounds);
   const [save, setSave] = useState(false);
+  const pref = state?.settings.pomodoroFloat ?? 'ask';
+  const [float, setFloat] = useState(pref !== 'background');
+  const [always, setAlways] = useState(false);
   const chips = (vals: number[], v: number, set: (n: number) => void, unit: string) => (
     <div className="flex flex-wrap gap-1.5">
       {vals.map((n) => (
@@ -971,12 +1072,23 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
         <span>Focus</span>{chips([15, 25, 30, 45, 50], work, setWork, 'm')}
         <span>Break</span>{chips([5, 10, 15], rest, setRest, 'm')}
         <span>Rounds</span>{chips([1, 2, 3, 4, 6], rounds, setRounds, '')}
+        <span>Show</span>
+        <div className="flex flex-wrap gap-1.5">
+          <button onClick={() => setFloat(true)} title="A tiny clock in the top-left corner, over every app" className={`rounded-full px-2.5 py-1 text-[12.5px] ${float ? 'bg-ember text-white' : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'}`}>Hover top-left</button>
+          <button onClick={() => setFloat(false)} title="No clock on screen; Classmate chimes and speaks at each switch" className={`rounded-full px-2.5 py-1 text-[12.5px] ${!float ? 'bg-ember text-white' : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'}`}>In the background</button>
+        </div>
       </div>
+      {pref === 'ask' && (
+        <label className="flex items-center gap-1.5 text-[12px] text-white/60">
+          <input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} className="accent-[#D85934]" /> Always do this, don’t ask again
+        </label>
+      )}
       <div className="flex items-center gap-3 pt-1">
         <button
           className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium"
           onClick={async () => {
-            const r = await invoke<string>('pomodoro:start', { work, rest, rounds, label: card.label, save });
+            if (always) await invoke('settings:set', { pomodoroFloat: float ? 'float' : 'background' });
+            const r = await invoke<string>('pomodoro:start', { work, rest, rounds, label: card.label, save, float });
             close();
             reply(null, r);
           }}
@@ -989,6 +1101,28 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
           </label>
         )}
         {isNormal && <span className="text-[12px] text-white/45">Your normal</span>}
+      </div>
+    </div>
+  );
+}
+
+function PomoFloat({ close }: CardProps) {
+  const choose = async (float: boolean, always: boolean) => {
+    await invoke('pomodoro:float', float);
+    if (always) await invoke('settings:set', { pomodoroFloat: float ? 'float' : 'background' });
+    close();
+  };
+  return (
+    <div className="no-drag rise border-t border-white/[0.07] px-4 py-3">
+      <div className="text-[13px] font-semibold">Keep the timer hovering on screen?</div>
+      <div className="mt-0.5 text-[12.5px] text-white/55">A tiny clock in the top-left corner, over every app. Or it runs in the background and I’ll chime at each switch.</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium" onClick={() => void choose(true, false)}>Hover top-left</button>
+        <button className="rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13px] text-white/85 hover:bg-white/[0.14]" onClick={() => void choose(false, false)}>Background</button>
+      </div>
+      <div className="mt-2 flex gap-3 text-[11.5px] text-white/45">
+        <button className="hover:text-white" onClick={() => void choose(true, true)}>Always hover</button>
+        <button className="hover:text-white" onClick={() => void choose(false, true)}>Always background</button>
       </div>
     </div>
   );

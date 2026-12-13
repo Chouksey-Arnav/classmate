@@ -1,6 +1,6 @@
-// macOS hands. Pointer events go through CoreGraphics (JXA), typing and app queries through System Events.
-// Needs Accessibility (System Settings → Privacy & Security → Accessibility) for Classmate, and Automation for
-// reading the browser tab's URL. Coordinates are in points (Electron's DIP on macOS).
+// macOS hands. Pointer and keyboard events go through CoreGraphics (JXA: CGEvent, Unicode typing in chunks), the
+// front app through NSWorkspace. Needs Accessibility (System Settings → Privacy & Security → Accessibility) for
+// Classmate, and Automation only for reading the browser tab's URL. Coordinates are in points (Electron's DIP on macOS).
 import { existsSync } from 'node:fs';
 import { forMac } from '../../shared/keys.ts';
 import type { Combo } from '../../shared/keys.ts';
@@ -46,23 +46,61 @@ function run(argv) {
   return 'unknown';
 }`;
 
-const KEYCODES: Record<string, number> = {
-  return: 36, tab: 48, space: 49, backspace: 51, escape: 53, delete: 117, home: 115, end: 119, pageup: 116, pagedown: 121,
+// Keyboard through CoreGraphics too: Unicode text events (any character, emoji, accents) and virtual key codes for
+// shortcuts. This needs only Accessibility, not the separate "control System Events" Automation prompt, and types
+// a whole paragraph in one osascript launch instead of one per 200 characters.
+const KEYBOARD = `
+ObjC.import('CoreGraphics'); ObjC.import('AppKit');
+function run(argv) {
+  var c = JSON.parse(argv[0]);
+  var src = $.CGEventSourceCreate($.kCGEventSourceStateHIDSystemState);
+  function tap(code, flags) {
+    var d = $.CGEventCreateKeyboardEvent(src, code, true), u = $.CGEventCreateKeyboardEvent(src, code, false);
+    $.CGEventSetFlags(d, flags || 0); $.CGEventSetFlags(u, flags || 0);
+    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
+  }
+  if (c.op === 'front') { var a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? ObjC.unwrap(a.localizedName) : ''; }
+  if (c.op === 'key') { for (var r = 0; r < (c.repeat || 1); r++) { tap(c.code, c.flags); delay(0.012); } return 'ok'; }
+  if (c.op === 'type') {
+    var t = c.text;
+    for (var i = 0; i < t.length; ) {
+      if (t[i] === '\\n') { tap(36, 0); i++; delay(0.02); continue; }
+      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\\n') j++;
+      if (j < t.length && j - i > 1 && /[\\uD800-\\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
+      var chunk = t.slice(i, j);
+      var d = $.CGEventCreateKeyboardEvent(src, 0, true), u = $.CGEventCreateKeyboardEvent(src, 0, false);
+      $.CGEventKeyboardSetUnicodeString(d, chunk.length, chunk); $.CGEventKeyboardSetUnicodeString(u, chunk.length, chunk);
+      $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
+      i = j; delay(c.delay || 0.008);
+    }
+    return 'ok';
+  }
+  return 'unknown';
+}`;
+
+/** macOS virtual key codes (ANSI layout) for keys a shortcut can name. */
+export const MAC_KEYCODES: Record<string, number> = {
+  return: 36, enter: 36, tab: 48, space: 49, backspace: 51, escape: 53, delete: 117, home: 115, end: 119, pageup: 116, pagedown: 121,
   left: 123, right: 124, down: 125, up: 126,
   f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97, f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111,
+  a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11, q: 12, w: 13, e: 14, r: 15, y: 16, t: 17,
+  '1': 18, '2': 19, '3': 20, '4': 21, '6': 22, '5': 23, '=': 24, '9': 25, '7': 26, '-': 27, '8': 28, '0': 29,
+  ']': 30, o: 31, u: 32, '[': 33, i: 34, p: 35, l: 37, j: 38, "'": 39, k: 40, ';': 41, '\\': 42, ',': 43, '/': 44,
+  n: 45, m: 46, '.': 47, '`': 50,
 };
-const MODS: Record<string, string> = { ctrl: 'control down', alt: 'option down', shift: 'shift down', super: 'command down' };
 const FLAGS: Record<string, number> = { shift: 0x20000, ctrl: 0x40000, alt: 0x80000, super: 0x100000 };
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
 export function macHands(): Hands {
   const pointer = (cmd: object) => run('osascript', ['-l', 'JavaScript', '-e', POINTER, JSON.stringify(cmd)]);
-  const sysEvents = (body: string) => run('osascript', ['-e', `tell application "System Events" to ${body}`]);
-  const keystroke = (c: Combo) => {
+  const keyboard = (cmd: object, timeoutMs = 8000) => run('osascript', ['-l', 'JavaScript', '-e', KEYBOARD, JSON.stringify(cmd)], timeoutMs);
+  const keystroke = async (c: Combo, repeat = 1) => {
     const m = forMac(c);
-    const using = m.mods.length ? ` using {${m.mods.map((x) => MODS[x]).join(', ')}}` : '';
-    const code = KEYCODES[m.key];
-    return sysEvents(code !== undefined ? `key code ${code}${using}` : `keystroke "${esc(m.key)}"${using}`);
+    const key = m.key.toLowerCase();
+    const flags = m.mods.reduce((f, x) => f | FLAGS[x], 0);
+    const code = MAC_KEYCODES[key];
+    if (code !== undefined) return void (await keyboard({ op: 'key', code, flags, repeat }));
+    // A character with no key code (é, ü…) and no modifiers: type it.
+    if (!flags) for (let i = 0; i < repeat; i++) await keyboard({ op: 'type', text: m.key });
   };
   return {
     move: async (p) => void (await pointer({ op: 'move', x: p.x, y: p.y })),
@@ -77,24 +115,21 @@ export function macHands(): Hands {
       await pointer({ op: 'scroll', ...d, x: p?.x, y: p?.y });
     },
     type: async (text) => {
-      // System Events types in chunks; newlines become Return so multi-line text lands correctly.
-      const lines = text.split('\n');
-      for (let i = 0; i < lines.length; i++) {
-        for (let j = 0; j < lines[i].length; j += 200) await sysEvents(`keystroke "${esc(lines[i].slice(j, j + 200))}"`);
-        if (i < lines.length - 1) await sysEvents('key code 36');
+      // Long text goes in slices so one stuck slice can't hang a whole essay; ~2 s per 1000 characters.
+      for (let i = 0; i < text.length; i += 1500) {
+        const part = text.slice(i, i + 1500);
+        await keyboard({ op: 'type', text: part }, 10_000 + part.length * 12);
       }
     },
-    key: async (c, repeat = 1) => {
-      for (let i = 0; i < Math.min(100, repeat); i++) await keystroke(c);
-    },
+    key: async (c, repeat = 1) => keystroke(c, Math.min(100, repeat)),
     holdKey: async (c, s) => {
       await keystroke(c); // System Events can't hold a key; tap it and wait, the closest safe behaviour.
       await sleep(Math.min(300, s) * 1000);
     },
     cursor: async () => JSON.parse(await pointer({ op: 'cursor' })) as { x: number; y: number },
-    frontApp: async () => sysEvents('get name of first application process whose frontmost is true').catch(() => null),
+    frontApp: async () => (await keyboard({ op: 'front' }).catch(() => '')) || null,
     browserTab: async () => {
-      const app = await sysEvents('get name of first application process whose frontmost is true').catch(() => '');
+      const app = await keyboard({ op: 'front' }).catch(() => '');
       const chromium = ['Google Chrome', 'Brave Browser', 'Microsoft Edge', 'Arc', 'Chromium', 'Vivaldi', 'Opera'];
       let script = '';
       if (chromium.includes(app)) script = `tell application "${app}" to return (URL of active tab of front window) & "\n" & (title of active tab of front window)`;

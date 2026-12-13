@@ -12,7 +12,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { desktopSystemPrompt, type DesktopContext } from '../shared/prompts.ts';
-import { checkAction } from '../shared/safety.ts';
+import { checkAction, COMMITTING, needsStudent } from '../shared/safety.ts';
 import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
 import type { Run, RunStep } from '../shared/types.ts';
 import { claude, explainClaude } from './ai.ts';
@@ -196,11 +196,29 @@ export class Agent {
       const results: Result[] = [];
       let computerFailed = false;
       let finished = false;
+      // Hard stop, in code, not just in the prompt: if the agent says it's about to submit, send, buy, delete or start
+      // a quiz/test, and this turn would click or press a key, the student decides first. Anything but a clear yes
+      // blocks this turn's on-screen actions and the agent is told why.
+      const narration = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ');
+      let blockedByStudent: string | null = null;
+      if (needsStudent(narration) && uses.some((u) => u.toolset_name === 'computer' && COMMITTING.has(u.name))) {
+        this.hooks.setStatus('waiting');
+        const q = `Before I go on: “${narration.trim().slice(0, 220)}”. That looks final (submitting, sending, buying, deleting or starting a quiz). Should I do it?`;
+        this.hooks.step({ kind: 'ask', text: q });
+        const ok = await this.hooks.confirm(q);
+        this.hooks.setStatus('running');
+        this.lastPointer = null;
+        if (!ok) blockedByStudent = 'The student said no to that final step. Don\'t do it. Leave it for them, note it with save_note, and continue with anything else or finish.';
+      }
       for (const u of uses) {
         if (this.stopped) break;
         if (u.toolset_name === 'computer') {
           if (computerFailed) {
             results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', is_error: true, content: SKIPPED });
+            continue;
+          }
+          if (blockedByStudent && COMMITTING.has(u.name)) {
+            results.push({ type: 'tool_result', tool_use_id: u.id, toolset_name: 'computer', is_error: true, content: blockedByStudent });
             continue;
           }
           const r = await this.computer(u).catch((e: Error) => ({ error: e.message }));

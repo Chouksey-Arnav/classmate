@@ -1,3 +1,4 @@
 out/
 dist/
 *.log
+resources/ort/

@@ -12,11 +12,11 @@ const INVOKE = new Set([
   'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
   'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add',
-  'camera:result', 'open:search', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
+  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'permissions:missing', 'permissions:requestAll', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
-  'app:tab', 'tasks:blur', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'update:state',
+  'app:tab', 'tasks:blur', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'update:state', 'voice:progress',
 ]);
 
 contextBridge.exposeInMainWorld('classmate', {

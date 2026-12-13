@@ -8,6 +8,7 @@ import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 export type DesktopIntent =
   | { kind: 'tasks' }
   | { kind: 'notes' }
+  | { kind: 'note'; text: string }
   | { kind: 'sketch' }
   | { kind: 'capture' }
   | { kind: 'camera' }
@@ -67,6 +68,9 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
 
   if (/^(?:open|show|pull up|see)?\s*(?:me\s+)?(?:my\s+|the\s+)?(?:tasks?|to-?dos?|todo list|task list|checklist)$/.test(lower)) return { kind: 'tasks' };
   if (/^(?:open|show|pull up|see)?\s*(?:me\s+)?(?:my\s+|the\s+)?notes?$/.test(lower)) return { kind: 'notes' };
+  // "note: quiz moved to friday", "make a note that the lab is due monday", "jot down chapter 5 pages 80-95"
+  const note = text.match(/^(?:(?:make|take|add|write)\s+(?:a\s+)?note(?:\s+(?:that|saying|of|about))?|note(?:\s+that|\s*:)|jot(?:\s+(?:this|that|it))?\s+down(?:\s*:)?|jot down)\s*[:,-]?\s*(.+)$/i);
+  if (note && note[1].trim().length > 1) return { kind: 'note', text: note[1].trim() };
   if (/^(?:quick\s+)?sketch(?:\s+(?:pad|mode|on (?:my )?screen))?$|^(?:let me |i want to )?draw on (?:my |the )?screen$|^(?:open|start)\s+(?:a\s+)?(?:quick\s+)?sketch(?:pad)?$/.test(lower)) {
     return { kind: 'sketch' };
   }

@@ -112,6 +112,9 @@ test('safety: hands off password managers, terminals, settings; no secrets typed
   assert.equal(checkAction({ kind: 'type', text: 'The mitochondria', frontApp: 'Google Chrome' }).ok, true);
   assert.ok(needsStudent('Click Submit Assignment'));
   assert.ok(!needsStudent('Open the rubric'));
+  assert.ok(needsStudent('Now I will start the quiz'));
+  assert.ok(needsStudent('Click Begin attempt'));
+  assert.ok(!needsStudent('Type the second paragraph of the essay'));
 });
 
 test('apps: installed app first, else web with a spoken reason', () => {
@@ -192,7 +195,7 @@ test('actions: tags become app actions and are never shown or spoken', () => {
   assert.deepEqual(a.open, ['https://desmos.com']);
   assert.equal(stripActions(r).trim(), 'Hold your paper up.');
   // Bad input is dropped, not guessed.
-  assert.deepEqual(actionsOf('<savelink>x|javascript:alert(1)</savelink><event>{"title":"x","start":"soon"}</event><look>mic</look>'), { look: null, auto: null, links: [], open: [], events: [] });
+  assert.deepEqual(actionsOf('<savelink>x|javascript:alert(1)</savelink><event>{"title":"x","start":"soon"}</event><look>mic</look>'), { look: null, auto: null, links: [], open: [], events: [], notes: [] });
   // Streaming: a half-written tag never reaches the voice.
   assert.equal(stripActions('Sure. <look>cam', true), 'Sure. ');
   assert.equal(stripActions('Sure. <sav', true), 'Sure. ');

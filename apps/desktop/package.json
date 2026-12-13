@@ -7,16 +7,18 @@
   "main": "out/main/index.js",
   "type": "module",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "npm run ort && electron-vite dev",
+    "build": "npm run ort && electron-vite build && node scripts/prune-ort.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --experimental-strip-types src/shared/__tests__/*.test.ts",
-    "dist:mac": "electron-vite build && electron-builder --mac",
-    "dist:win": "electron-vite build && electron-builder --win",
-    "dist:mac:unsigned": "electron-vite build && electron-builder --mac --publish never --config build/unsigned.cjs"
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac:unsigned": "npm run build && electron-builder --mac --publish never --config build/unsigned.cjs",
+    "ort": "node scripts/copy-ort.mjs"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

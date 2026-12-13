@@ -48,7 +48,7 @@ npm run dist:mac:unsigned    # free test DMG, ad-hoc signed (what CI publishes)
 npm run dist:win             # NSIS installer
 ```
 
-The Mac build can't go on the Mac App Store, because cursor control needs Accessibility (see "Desktop app" in `docs/PRODUCT.md`). "Hey Classmate" downloads a ~40 MB on-device speech model the first time it's turned on in Settings → Voice.
+The Mac build can't go on the Mac App Store, because cursor control needs Accessibility (see "Desktop app" in `docs/PRODUCT.md`). "Hey Classmate" downloads a ~40 MB on-device speech model the first time it's turned on in Settings → Voice, and "Accurate hearing" (Whisper, recommended) a ~77 MB one. Both run on the computer. Code map for contributors and agents: `apps/desktop/CLAUDE.md`. Windows plan: `docs/WINDOWS.md`.
 
 ## Deploy the website on a free subdomain (no domain needed)
 
@@ -79,6 +79,7 @@ Local unsigned build on a Mac: `cd apps/desktop && npm run dist:mac:unsigned`.
 | `apps/web` (Vercel) | `SITE_URL` | Yes | Public site URL for metadata, e.g. `https://classmate.app`. |
 | `apps/web` (Vercel) | `REPORT_WEBHOOK_URL` | Strongly recommended | Slack/Discord webhook that receives every in-app Report. |
 | `apps/web` (Vercel) | `MODEL_FAST`, `MODEL_SMART`, `MODEL_DEEP` | No | Model overrides. |
+| GitHub Actions (desktop) | `CLASSMATE_GOOGLE_CLIENT_ID` (variable), `CLASSMATE_GOOGLE_CLIENT_SECRET` (secret) | Recommended | A Google OAuth "Desktop app" client baked into DMG builds, so students just click Connect Google Calendar instead of making their own. |
 | `apps/mobile` (EAS) | `EXPO_PUBLIC_API_URL` | Yes (preview/production builds fail without `https://`) | The deployed `apps/web`. |
 | `apps/mobile` (EAS) | `EXPO_PUBLIC_SITE_URL` | No | Legal/support pages, if on another domain than the API. |
 

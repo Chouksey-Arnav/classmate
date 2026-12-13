@@ -1,18 +1,19 @@
 // Classmate's windows. One renderer bundle; the hash picks the surface.
-//  presence: the "Hey Classmate" hub. A small icon in the bottom-right corner that grows into a one-line pill while
-//            it listens, thinks and talks, then folds back. The window is always exactly the size of what it shows,
-//            anchored to the corner, so it never blocks clicks on anything around it.
+//  presence: the "Hey Classmate" hub. A small icon, bottom-middle above the Dock (or bottom-right; Settings), that
+//            grows into a one-line pill while it listens, thinks and talks, then folds back. The window is always
+//            exactly the size of what it shows, anchored there, so it never blocks clicks on anything around it.
 //  app:      the home base: notes, tasks, links, logins, Auto runs, inbox, settings.
 //  tasks:    the minimalist task list, top-right of the screen you're on.
 //  sketch:   a transparent pen layer over the whole screen.
 //  pin:      a diagram pinned beside your work.
+//  timer:    the tiny floating Pomodoro clock, top-left, when the student chose "keep it on screen".
 //  ears:     never shown. Runs the on-device "Hey Classmate" recognizer. It's a separate page because the speech
 //            engine (WebAssembly) needs eval, and the pages that show AI answers keep a strict no-eval policy.
 
 import { BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
 
-export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears';
+export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer';
 const wins = new Map<string, BrowserWindow>();
 const preload = join(import.meta.dirname, '../preload/index.cjs');
 
@@ -21,7 +22,10 @@ function load(win: BrowserWindow, hash: string, page = 'index.html') {
   else void win.loadFile(join(import.meta.dirname, '../renderer', page), { hash });
 }
 
-const base = { show: false, webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } };
+// acceptFirstMouse: the floating windows are shown without focus (showInactive) so they never steal your typing.
+// Without it macOS spends the first click on an inactive window just focusing it: the Snap button, the mic and every
+// other button in the pill looked dead on the first press. That was the "Snap doesn't snap" bug.
+const base = { show: false, acceptFirstMouse: true, webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } };
 
 export function presence(): BrowserWindow {
   const existing = wins.get('presence');
@@ -56,28 +60,44 @@ export function earsWindow(): BrowserWindow {
   return win;
 }
 
-const MARGIN = 14;
+const MARGIN = 10;
 /** Which screen the hub lives on: the one you're working on when it's summoned. */
 let presenceDisplay: Electron.Display | null = null;
+export type Placement = 'bottom-center' | 'bottom-right';
+let placement: Placement = 'bottom-center';
+export const setPlacement = (p: Placement) => {
+  placement = p;
+  const win = wins.get('presence');
+  if (win && !win.isDestroyed()) {
+    const [w, h] = win.getSize();
+    sizePresence(w, h, true);
+  }
+};
 
-/** Bottom-right of the screen you're on, on every OS (above the Dock / taskbar: workArea excludes them). */
+/** Where a w×h hub sits: centred just above the Dock / taskbar (like Wispr Flow), or bottom-right. */
+function anchor(a: Electron.Rectangle, w: number, h: number) {
+  const x = placement === 'bottom-center' ? a.x + (a.width - w) / 2 : a.x + a.width - w - MARGIN;
+  return { x: Math.round(x), y: Math.round(a.y + a.height - h - MARGIN) };
+}
+
+/** On the screen you're on, every OS (above the Dock / taskbar: workArea excludes them). */
 export function placePresence() {
   const win = presence();
   presenceDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const [w, h] = win.getSize();
-  const a = presenceDisplay.workArea;
-  win.setPosition(Math.round(a.x + a.width - w - MARGIN), Math.round(a.y + a.height - h - MARGIN));
+  const p = anchor(presenceDisplay.workArea, w, h);
+  win.setPosition(p.x, p.y);
 }
 
-/** Resize to the content, keeping the bottom-right corner pinned. */
-export function sizePresence(width: number, height: number) {
+/** Resize to the content, keeping it anchored at the bottom. */
+export function sizePresence(width: number, height: number, force = false) {
   const win = presence();
   const a = (presenceDisplay ?? screen.getDisplayMatching(win.getBounds())).workArea;
   const w = Math.max(48, Math.min(a.width - 2 * MARGIN, Math.round(width)));
   const h = Math.max(48, Math.min(a.height - 2 * MARGIN, Math.round(height)));
-  const next = { x: Math.round(a.x + a.width - w - MARGIN), y: Math.round(a.y + a.height - h - MARGIN), width: w, height: h };
+  const next = { ...anchor(a, w, h), width: w, height: h };
   const b = win.getBounds();
-  if (b.x === next.x && b.y === next.y && b.width === w && b.height === h) return;
+  if (!force && b.x === next.x && b.y === next.y && b.width === w && b.height === h) return;
   // Some platforms ignore size changes on non-resizable windows, so allow it just for this call.
   win.setResizable(true);
   win.setBounds(next);
@@ -135,6 +155,39 @@ export function sketchWindow(): BrowserWindow {
   win.once('ready-to-show', () => win.show());
   wins.set('sketch', win);
   return win;
+}
+
+/** The tiny Pomodoro clock that hovers in the top-left corner of the screen you're on. Clicks pass through it except on its own buttons. */
+export function timerWindow(): BrowserWindow {
+  const existing = wins.get('timer');
+  if (existing && !existing.isDestroyed()) {
+    if (!existing.isVisible()) existing.showInactive();
+    return existing;
+  }
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const win = new BrowserWindow({ ...base, width: 132, height: 40, x: d.workArea.x + 12, y: d.workArea.y + 10, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: false, focusable: false });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setContentProtection(true);
+  load(win, 'timer');
+  win.once('ready-to-show', () => win.showInactive());
+  wins.set('timer', win);
+  return win;
+}
+export function closeTimerWindow() {
+  const w = wins.get('timer');
+  if (w && !w.isDestroyed()) w.close();
+  wins.delete('timer');
+}
+
+/** Floating windows can lose "always on top" after a full-screen app, a Space switch or sleep. Put them back. */
+export function reassertFloating() {
+  for (const name of ['presence', 'timer'] as const) {
+    const w = wins.get(name);
+    if (!w || w.isDestroyed() || !w.isVisible()) continue;
+    w.setAlwaysOnTop(true, 'screen-saver');
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
 }
 
 let pins = 0;

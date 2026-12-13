@@ -50,10 +50,37 @@ export type Settings = {
   googleClientId: string;
   /** The Google account Calendar is connected to, for display. Tokens are in secrets. */
   calendarAccount: string;
+  /** Where the always-there Classmate pill sits. Bottom-center (just above the Dock, like Wispr Flow) by default. */
+  orbPlacement: 'bottom-center' | 'bottom-right';
+  /** Pomodoro: a tiny clock hovering top-left, just notifications in the background, or ask each time. */
+  pomodoroFloat: 'ask' | 'float' | 'background';
+  /** After Auto mode finishes, write the notes on what it did by itself (no question first). */
+  autoNotes: boolean;
+  /** Auto mode: finish the work (drafts, answers, the paper itself) or only prep it (outline, research, setup). */
+  autoScope: 'finish' | 'prep';
+  /** Tasks page: how many days of finished tasks to show (1 = today only, max 7). */
+  doneDays: number;
+  /** Transcribe what you say with the accurate on-device model (Whisper) instead of the small wake-word model. */
+  accurateVoice: boolean;
+  /** Play the Classmate launch animation every time the app window opens. */
+  launchAnimation: boolean;
 };
 
-export type Note = { id: string; title: string; body: string; createdAt: number; updatedAt: number; importance?: number; source: 'you' | 'briefing' | 'sketch' | 'camera'; image?: string };
-export type Task = { id: string; title: string; at: number | null; done: boolean; createdAt: number; remindedAt?: number; source: 'you' | 'classmate' | 'auto' };
+export type Note = { id: string; title: string; body: string; createdAt: number; updatedAt: number; importance?: number; source: 'you' | 'briefing' | 'sketch' | 'camera' | 'classmate'; image?: string; pinned?: boolean };
+export type Task = {
+  id: string;
+  title: string;
+  /** Due / remind time (epoch ms), or null. */
+  at: number | null;
+  /** Only a day was given ("essay MON"): it's due that day; the reminder rings at 8am. */
+  dayOnly?: boolean;
+  done: boolean;
+  /** When it was checked off, for the "Done today / last N days" list. */
+  doneAt?: number;
+  createdAt: number;
+  remindedAt?: number;
+  source: 'you' | 'classmate' | 'auto';
+};
 export type QuickLink = { id: string; name: string; url: string; createdAt: number };
 export type Memory = { id: string; text: string; createdAt: number };
 export type InboxItem = {
@@ -80,7 +107,7 @@ export type Run = {
   briefingNoteId?: string;
   question?: string;
 };
-export type PomodoroState = { work: number; rest: number; rounds: number; startedAt: number; pausedAt?: number; label?: string };
+export type PomodoroState = { work: number; rest: number; rounds: number; startedAt: number; pausedAt?: number; label?: string; /** Show the tiny clock top-left. */ float?: boolean };
 
 export type State = {
   settings: Settings;

@@ -5,18 +5,19 @@
 //   <auto>task</auto>                             this is a multi-step job on the computer: offer Auto mode
 //   <savelink>Name|https://…</savelink>           keep a link they'll want again
 //   <open>https://… or app name</open>            open a page or app now
+//   <note>Title|markdown body</note>                save a note to their Notes (study notes, a summary, what it just explained)
 //   <event>{"title":"…","start":"2026-12-14T16:00","minutes":60}</event>   put something on their Google Calendar
 // PURE MODULE (unit-tested).
 
 export type Look = 'camera' | 'screen';
 export type CalendarDraft = { title: string; start: string; minutes: number };
-export type Actions = { look: Look | null; auto: string | null; links: { name: string; url: string }[]; open: string[]; events: CalendarDraft[] };
+export type Actions = { look: Look | null; auto: string | null; links: { name: string; url: string }[]; open: string[]; events: CalendarDraft[]; notes: { title: string; body: string }[] };
 
-const TAGS = ['look', 'auto', 'savelink', 'open', 'event'] as const;
+const TAGS = ['look', 'auto', 'savelink', 'open', 'event', 'note'] as const;
 const block = (t: string) => new RegExp(`<${t}>([\\s\\S]*?)</${t}>`, 'gi');
 
 export function actionsOf(text: string): Actions {
-  const a: Actions = { look: null, auto: null, links: [], open: [], events: [] };
+  const a: Actions = { look: null, auto: null, links: [], open: [], events: [], notes: [] };
   for (const m of text.matchAll(block('look'))) {
     const v = m[1].trim().toLowerCase();
     if (v === 'camera' || v === 'screen') a.look = v;
@@ -32,6 +33,13 @@ export function actionsOf(text: string): Actions {
   for (const m of text.matchAll(block('open'))) {
     const v = m[1].trim();
     if (v && a.open.length < 2) a.open.push(v.slice(0, 300));
+  }
+  for (const m of text.matchAll(block('note'))) {
+    const raw = m[1].trim();
+    const bar = raw.indexOf('|');
+    const title = (bar > 0 ? raw.slice(0, bar) : raw.split('\n')[0]).trim().replace(/^#+\s*/, '').slice(0, 80);
+    const body = (bar > 0 ? raw.slice(bar + 1) : raw.split('\n').slice(1).join('\n')).trim().slice(0, 20_000);
+    if (title && body && a.notes.length < 2) a.notes.push({ title, body });
   }
   for (const m of text.matchAll(block('event'))) {
     try {

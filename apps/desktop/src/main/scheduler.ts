@@ -59,10 +59,10 @@ function tick() {
   reschedule();
 }
 
-export function startPomodoro(work: number, rest: number, rounds: number, label?: string, saveAsDefault = false) {
+export function startPomodoro(work: number, rest: number, rounds: number, label?: string, saveAsDefault = false, float = false) {
   lastPomodoroEdge = Date.now();
   update((s) => {
-    s.pomodoro = { work, rest, rounds, startedAt: Date.now(), label };
+    s.pomodoro = { work, rest, rounds, startedAt: Date.now(), label, float };
     if (saveAsDefault) s.settings.pomodoro = { work, rest, rounds };
   });
   reschedule();
