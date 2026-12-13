@@ -18,7 +18,10 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Settings fields + defaults | `src/shared/types.ts` (`Settings`) + `src/main/store.ts` (defaults) |
 | A new IPC call | handler in `src/main/index.ts` (`handle('x:y', …)`) **and** allow-list it in `src/preload/index.ts` (`INVOKE` / `EVENTS`), or the renderer gets "Blocked channel" |
 | Windows (size, placement, always-on-top) | `src/main/windows.ts` |
-| Things said/typed that never hit the model ("open my notes", "note: …", "pomodoro 50/10") | `src/shared/intents.ts` |
+| Things said/typed that never hit the model ("open my notes", "note: …", "add X to my tasks", "pull up the camera") | `src/shared/intents.ts` (`taskToAdd`, `CAMERA`) |
+| "Open X" for any installed app | `src/main/launcher.ts` → `src/main/installedApps.ts` (disk scan) + `matchInstalledApp` in `src/shared/apps.ts` |
+| Tasks sidebar (left edge, full height, highlights a voice-added task) | `src/renderer/surfaces/TasksPanel.tsx` (`groupTasks`), placed by `tasksWindow` in `windows.ts`, IPC `tasks:addAndShow` |
+| The listening wave in the pill | `src/renderer/components/VoiceFlow.tsx` (canvas; never show the transcript while capturing) |
 | Tags the model writes that become actions (`<note>`, `<event>`, `<open>`, `<auto>`…) | `src/shared/actions.ts`, documented to the model in `src/shared/prompts.ts` |
 | What the model is told (voice, learn, auto, notes rules) | `src/shared/prompts.ts`; context per request in `src/main/context.ts` |
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
@@ -29,22 +32,44 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Tasks ⇄ Google Calendar (two-way) | rules `src/shared/taskSync.ts` (pure); network `src/main/taskCalendar.ts` + `calendar.ts` |
 | The pill / hub (camera, snap, answers, cards) | `src/renderer/surfaces/Presence.tsx` (big; grep for the component) |
 | The app window (Home, Notes, Tasks, Auto, Settings, Onboarding) | `src/renderer/surfaces/AppShell.tsx` (one file, one function per page) |
-| Shared UI controls | `src/renderer/components/ui.tsx` |
+| Shared UI controls (`Section` = quiet list section, `Panel` = settings box) | `src/renderer/components/ui.tsx` |
+| Look and feel | Granola/Wispr Flow-style: one calm column, rows split by hairlines, no card grids, `font-display` (system serif) for page titles only, sentence-case labels (never ALL CAPS), ember only for brand and attention. Tokens in `src/renderer/index.css` |
 | Brand animations + sounds (verbatim from classmate-animations) | `src/renderer/brand/` — don't edit here |
 | Natural-language dates ("essay MON") | `../mobile/src/lib/plan/when.ts` (shared, pure) |
 
 ## Voice pipeline (how hearing works)
+Decisions and numbers: `docs/PRODUCT.md` (third pass) and `docs/VOICE.md` (benchmark method).
 1. Hidden `ears` window (`src/renderer/ears.ts`, CSP allows `wasm-unsafe-eval`) owns the mic.
-2. `src/renderer/lib/wake.ts`: optional Vosk wake word ("Hey Classmate") → capture with 1.2 s pre-roll.
+2. `src/renderer/lib/wake.ts`: Vosk grammar recognizer for "Hey Classmate" + an open-vocabulary Vosk recognizer.
+   **Two-key wake** (rules in `src/shared/wakePhrase.ts`, tested): `acceptWake` (confidence, stable partials, name
+   heard by the open recognizer, loud vs the room's noise) then `confirmsWake` on Whisper's text of the turn (the
+   recording keeps 2 s from before the wake). Key 2 fails → `dismiss` event, the pill folds away silently.
    Turn end by energy VAD (`src/shared/vad.ts`: 1.4 s silence, 30 s cap, ignores clicks).
-3. Whisper base.en int8 (`src/renderer/lib/transcribe.ts`, transformers.js on WASM) transcribes; falls back to Vosk text.
-4. Models are downloaded once into userData with pinned SHA-256 (`src/main/voiceModel.ts`, `src/main/wakeModel.ts`)
-   and served over `classmate-model://` (vosk | whisper | ort). The ORT runtime ships in `resources/ort`, which is
-   `asarUnpack`ed: in a packaged app the handler reads `app.asar.unpacked/…` explicitly.
-5. End-to-end test without a human (works on Linux under xvfb, also against a packaged build):
-   `CLASSMATE_VOICE_SELFTEST=3000 xvfb-run -a npx electron . --no-sandbox --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=speech.wav`
-   → logs `[voice-selftest]` events, exit 0 when a non-empty command was heard. Needs the Whisper model in
-   `~/.config/Classmate/models/whisper-base.en` and `accurateVoice: true`, `onboarded: true` in `classmate.json`.
+3. Keywords: `listenFor(words)` runs a small Vosk grammar for fixed phrases. Presence sends
+   `ears:command {type:'keywords'}` with `SNAP_WORDS` + `CLOSE_CAMERA_WORDS` (`src/shared/keywords.ts`) while the
+   camera is open; "snap" → `keyword` event → the photo is taken.
+4. Whisper **small.en** int8 transcribes (`src/renderer/lib/transcribe.ts`): first choice is the **native**
+   onnxruntime-node path in an Electron utility process (`src/main/asr/{native,worker}.ts`, IPC `voice:transcribe`,
+   ~5x faster); on error, or on Intel Macs (no darwin-x64 binary), threaded WebAssembly in the ears page
+   (`SharedArrayBuffer` is switched on in `wakeModel.ts`). Falls back to Vosk text if neither works.
+5. Models are downloaded once into userData with pinned SHA-256 (`src/main/voiceModel.ts`: `WHISPER_MODELS`,
+   small.en preferred, base.en still accepted; `src/main/wakeModel.ts`) and served over
+   `classmate-model://` (vosk | whisper/<id>/… | ort). The ORT web runtime ships in `resources/ort` (asarUnpacked).
+   onnxruntime-node is a real dependency: its `bin/` is asarUnpacked and other platforms are excluded per OS in
+   `package.json` `build.{mac,win,linux}.files`. The worker bundles transformers.js with `sharp` aliased to a stub
+   (`electron.vite.config.ts`).
+6. End-to-end test without a human (works on Linux under xvfb, also against a packaged build):
+   `CLASSMATE_VOICE_SELFTEST=15000 xvfb-run -a npx electron . --no-sandbox --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=speech.wav`
+   → logs `[voice-selftest]` events and `native ok in N ms`; exit 0 when a non-empty command was heard, 5 on a
+   dismissed (unconfirmed) wake. Needs the model in `~/.config/Classmate/models/whisper-small.en` and
+   `{"settings":{"accurateVoice":true,"onboarded":true}}` in `classmate.json`. Pad the wav with ~3 s of silence so
+   the turn ends. `CLASSMATE_WASM_ASR=1` forces the WebAssembly path.
+
+## Speed (Claude)
+`src/main/ai.ts`: system prompt = cached stable block + per-request block (`desktopSystemBlocks` in prompts.ts);
+`speed: 'fast'` for ask/learn on Opus 5.5 when `settings.fastReplies` (falls back to standard before the first
+delta, `maxRetries: 0` on fast); `warmClaude` (IPC `chat:warm`, 0-token request, throttled 4 min) is called by the pill
+when capture starts, typing starts or the camera opens.
 
 ## Gotchas (each one cost real time)
 - **Snap/clicks on the pill did nothing**: macOS swallows the first click on an inactive window. Every window has
@@ -60,10 +85,15 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 - The pill window auto-sizes to its content (`presence:size`); make the content small, never the window.
 - No React StrictMode: effects with cleanup side effects (e.g. deleting a blank new note) rely on single mount.
 - `window:open` targets a window that may be loading: wait for `did-finish-load` before `send` (see index.ts).
-- `@huggingface/transformers` is a devDependency on purpose: it's bundled into the renderer, so electron-builder
-  must not package its node-side deps (onnxruntime-node, sharp).
+- `@huggingface/transformers` is a devDependency on purpose: it's bundled (into the renderer and into
+  `out/main/asrWorker.js`), so electron-builder never packages its deps. The only ones that ship are the two we list
+  ourselves: `onnxruntime-node` + `onnxruntime-common` (same version, so transformers and the binding share one
+  `Tensor`). `sharp` is stubbed, never packaged.
 - The app window is destroyed on close, so its launch animation (`LaunchSequenceOverlay`) plays on each open;
   the pill plays a short `WakeLogoRibbon` boot on each app start.
+- **Whisper in WebAssembly was 18 s per sentence** (one thread, no cross-origin isolation). Don't move transcription
+  back to the renderer as the main path; the native utility process is the fast one.
+- `voice:transcribe` payloads are validated in main (Float32Array, ≤ 40 s, known model id). Keep it that way.
 - Screenshot the real UI: Playwright `_electron.launch({ executablePath: 'node_modules/electron/dist/electron', args: ['.', '--no-sandbox'] })`
   under `xvfb-run`, then pick the window whose URL ends in `#app`.
 

@@ -11,6 +11,7 @@ things are so you don't have to grep the whole repo.
 | `apps/web` | Next.js landing page, privacy/terms, iPhone backend `/api/chat` | `apps/web/AGENTS.md` |
 | `brand/animations` | Original intro videos | — |
 | `docs/PRODUCT.md` | Every product decision and *why*. Check it before changing behaviour | — |
+| `docs/VOICE.md` | How the speech model was chosen and how to re-measure it (WER + speed) | — |
 | `docs/WINDOWS.md` | Plan and checklist for the Windows build | — |
 | `.github/workflows/desktop-mac.yml` | Builds ad-hoc signed DMGs (arm64 + x64) on every push/PR touching `apps/desktop`; publishes a release on `main` | — |
 
@@ -21,6 +22,10 @@ Animations/sounds come from the separate repo `chouksey-arnav/classmate-animatio
 Desktop imports pure modules from mobile by relative path (no package): `apps/mobile/src/lib/plan/when.ts`
 (natural-language dates: "essay MON", "fri 3pm", "in 20 min"), `apps/mobile/src/lib/voice/fish.ts`,
 `apps/mobile/src/lib/ai/rich.ts`. Keep those files free of React Native imports.
+
+## Not ours
+`chouksey-arnav/Jarvis` may be attached to a session for ideas. It is AGPL-3.0: read it, never copy its code into
+Classmate, and never change it unless the user asks.
 
 ## Rules
 - Branch work goes on the branch you were given; never push to `main` without being asked.
