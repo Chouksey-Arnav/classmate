@@ -1250,7 +1250,16 @@ function PermissionSettings({ platform }: { platform: string }) {
   const [p, setP] = useState<Perms | null>(null);
   const [asked, setAsked] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
+  const [fix, setFix] = useState<Partial<Record<keyof Perms, 'busy' | 'done' | 'manual'>>>({});
   const refresh = useCallback(() => void invoke<Perms>('permissions:status').then(setP), []);
+  // "On in System Settings, off here": macOS kept a switch from an older Classmate build. Clear it and ask again.
+  const repair = async (k: keyof Perms) => {
+    setFix((f) => ({ ...f, [k]: 'busy' }));
+    setAsked((a) => new Set(a).add(k));
+    const ok = await invoke<boolean>('permissions:reset', k).catch(() => false);
+    setFix((f) => ({ ...f, [k]: ok ? 'done' : 'manual' }));
+    refresh();
+  };
   useEffect(() => {
     refresh();
     // System Settings is another app: poll while this page is open so a switch flipped there shows up here.
@@ -1275,6 +1284,21 @@ function PermissionSettings({ platform }: { platform: string }) {
         <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={PERM_TEXT[k].why}>
           {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>Turn on</button>}
         </Row>
+      ))}
+      {mac && (['screen', 'accessibility'] as const).filter((k) => p[k] !== 'granted').map((k) => (
+        <div key={`fix-${k}`} className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
+          <CircleAlert size={14} className="mt-0.5 shrink-0 text-ember" />
+          <div className="flex-1">
+            {fix[k] === 'done' ? (
+              <><b className="font-medium text-ink">Done: macOS forgot the old switch.</b> In the System Settings window that just opened, switch Classmate on again{k === 'screen' ? ', then click Quit & Reopen when macOS asks' : ''}.</>
+            ) : fix[k] === 'manual' ? (
+              <><b className="font-medium text-ink">Couldn’t reset it automatically.</b> In System Settings → Privacy &amp; Security → {k === 'screen' ? 'Screen & System Audio Recording' : 'Accessibility'}, click Classmate, click the <b>−</b> button below the list, then click <b>Turn on</b> here.</>
+            ) : (
+              <><b className="font-medium text-ink">{PERM_TEXT[k].label} already on in System Settings but still off here{k === 'screen' ? ', even after restarting Classmate' : ''}?</b> macOS is holding a switch from an older version of Classmate. Fix it clears that and asks again.</>
+            )}
+          </div>
+          {fix[k] !== 'done' && fix[k] !== 'manual' && <button className={ghost} disabled={fix[k] === 'busy'} onClick={() => void repair(k)}>{fix[k] === 'busy' ? 'Fixing…' : 'Fix it'}</button>}
+        </div>
       ))}
       {mac && (
         <div className={`mt-4 flex items-start gap-3 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed ${needsRestart ? 'bg-ember-soft text-ink' : 'bg-paper text-ink-muted'}`}>
