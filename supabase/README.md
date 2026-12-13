@@ -5,8 +5,8 @@ Firebase: the account is keyed by a **fingerprint of the email, never the email 
 
 | Path | What |
 | --- | --- |
-| `migrations/20261213000000_classmate_accounts.sql` | Tables, RLS lock-down, the Vault pepper, sign-in/sign-up/session SQL |
-| `migrations/20261213000100_classmate_account_api.sql` | Profile, devices, focus, export, delete as `cm_*` functions |
+| `migrations/20261213202000_classmate_accounts.sql` | Tables, RLS lock-down, the Vault pepper, sign-in/sign-up/session SQL |
+| `migrations/20261213202018_classmate_account_api.sql` | Profile, devices, focus, export, delete as `cm_*` functions |
 | `functions/api/rules.ts` | **The allow-list** of what may be stored. Imported by the desktop app too. Pure. |
 | `functions/api/app.ts` | The HTTP API (routes listed at the top). Runtime-free, so it's testable in Node |
 | `functions/api/index.ts` | Deno entry: service-role client + Brevo mailer |
