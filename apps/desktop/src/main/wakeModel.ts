@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
+import { WHISPER_FILES, WHISPER_ID, whisperDir } from './voiceModel.ts';
 
 export const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
 // Pinned: the file comes from a third party's GitHub Pages, so a swapped file must fail, not load.
@@ -48,6 +49,29 @@ export function downloadModel(onProgress: (pct: number) => void): Promise<void> 
 export function registerModelScheme() {
   protocol.registerSchemesAsPrivileged([{ scheme: 'classmate-model', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 }
+/**
+ * classmate-model://vosk/…      the wake-word model (one .tar.gz)
+ * classmate-model://whisper/…   Whisper's files (voiceModel.ts), only names on the pinned list
+ * classmate-model://ort/…       the ONNX runtime's WebAssembly, shipped inside the app (resources/ort)
+ * Anything else is a 404: this scheme can only ever hand out these files.
+ */
 export function serveModel() {
-  protocol.handle('classmate-model', () => net.fetch(pathToFileURL(modelFile()).toString()));
+  protocol.handle('classmate-model', (req) => {
+    const u = new URL(req.url);
+    const path = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+    if (u.host === 'vosk') return net.fetch(pathToFileURL(modelFile()).toString());
+    if (u.host === 'whisper') {
+      const rel = path.startsWith(`${WHISPER_ID}/`) ? path.slice(WHISPER_ID.length + 1) : '';
+      if (WHISPER_FILES.some((f) => f.path === rel)) return net.fetch(pathToFileURL(join(whisperDir(), rel)).toString());
+    }
+    if (u.host === 'ort' && /^ort-wasm-simd-threaded\.asyncify\.(?:mjs|wasm)$/.test(path)) {
+      // Packaged, resources/** is unpacked next to the asar (package.json asarUnpack): read the real file there.
+      const file = join(import.meta.dirname, '../../resources/ort', path).replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+      return net.fetch(pathToFileURL(file).toString()).then((r) =>
+        // Explicit types: .mjs must be JavaScript or the browser refuses to run it; .wasm must be application/wasm to compile.
+        new Response(r.body, { status: r.status, headers: { 'content-type': path.endsWith('.mjs') ? 'text/javascript' : 'application/wasm' } }),
+      );
+    }
+    return new Response('Not found', { status: 404 });
+  });
 }

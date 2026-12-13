@@ -21,6 +21,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContex
     links: s.links.map((l) => l.name),
     logins: describeForModel(s.credentials),
     writingStyle: s.settings.writingStyle || undefined,
+    autoScope: s.settings.autoScope ?? 'finish',
     calendar: calendarConnected() ? cachedEventLines() : undefined,
     ...extra,
   };

@@ -1,6 +1,6 @@
 // Camera, microphone, screen and accessibility. macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
-import { shell, systemPreferences } from 'electron';
+import { desktopCapturer, shell, systemPreferences } from 'electron';
 
 export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility';
 export type PermissionStatus = 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown';
@@ -33,6 +33,10 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
       return permissionStatus().accessibility;
     }
     if (kind === 'screen') {
+      // Asking for a capture source makes macOS add Classmate to the Screen Recording list (and show its prompt on
+      // first ask), so the student only has to flip the switch, not hunt for the app with "+".
+      await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []);
+      if (permissionStatus().screen === 'granted') return 'granted';
       await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
       return permissionStatus().screen;
     }
@@ -41,4 +45,21 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
     await shell.openExternal(kind === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone');
   }
   return permissionStatus()[kind];
+}
+
+/** Everything Classmate needs that isn't granted yet, in the order macOS asks best: the quick pop-ups first
+ *  (microphone, camera), then the two that live in System Settings (Accessibility, Screen Recording). */
+export function missingPermissions(): PermissionKind[] {
+  const s = permissionStatus();
+  return (['microphone', 'camera', 'accessibility', 'screen'] as PermissionKind[]).filter((k) => s[k] !== 'granted');
+}
+
+/** One button, all of them. Returns what is still missing afterwards (System Settings switches need the student). */
+export async function requestAll(): Promise<PermissionKind[]> {
+  for (const k of missingPermissions()) {
+    await requestPermission(k).catch(() => undefined);
+    // The two System Settings ones open a window each; give macOS a beat so they don't stack on top of each other.
+    if (k === 'accessibility' || k === 'screen') await new Promise((r) => setTimeout(r, 900));
+  }
+  return missingPermissions();
 }

@@ -96,7 +96,7 @@ Your own launch animation says "Guided steps, never shortcuts." An agent that lo
 
 **Sounds and animations** come from the Classmate-Animations repo verbatim (`src/renderer/brand/`): the 21 Web Audio presets, the wake ribbon, the launch sequence and the logo geometry. The tray icon is rendered from the logo paths.
 
-**Auto mode integrity line (unchanged from iPhone):** the agent stops and asks the student before anything that submits, sends, buys or deletes. It doesn't ghostwrite graded work "in the student's voice". The request was to make it "sound like how the user writes… believable". That is the definition of the cheating case in the Auto mode section above, and it's the feature that gets a student expelled and the app banned by districts. Auto mode does the setup, research, notes and drafts the student edits. The student writes and submits.
+**Auto mode integrity line (changed Dec 13, 2026 for desktop; see "Desktop decisions, Dec 13" below):** the agent stops and asks the student before anything that submits, sends, buys or deletes. It doesn't ghostwrite graded work "in the student's voice". The request was to make it "sound like how the user writes… believable". That is the definition of the cheating case in the Auto mode section above, and it's the feature that gets a student expelled and the app banned by districts. Auto mode does the setup, research, notes and drafts the student edits. The student writes and submits.
 
 **Mac App Store: no.** Cursor control and typing need Accessibility and Apple Events, which the MAS sandbox forbids. The Mac build is a notarized DMG (hardened runtime, `build/entitlements.mac.plist`). Windows can go through NSIS now and MSIX/Microsoft Store later.
 
@@ -122,7 +122,7 @@ Roamies' weakness is narrating its reasoning ("Okay, now I'm going to give the u
 ## Diagrams and animations (Dec 2026)
 Diagrams stay inline (`<visual>` in the reply), not a separate draw tool call as in Roamies: one round trip instead of two, so they arrive with the answer. From Roamies' draw tool we ported the **quiz** card (tap to answer, right/wrong with the why, score) and the **math** card (one equation per step with a note), plus its `loosen()` JSON repair for Python-style JSON from fast models. Diagrams build up piece by piece (`src/components/motion.tsx`, `Reveal`), the way Roamies draws a card in beats, and all motion switches off with iOS Reduce Motion.
 
-**Classmate-Animations repo:** re-checked Dec 12, 2026 (afternoon): still only Google AI Studio's template README (one commit, 0 KB, no code or assets), so there's nothing to port or check against. The intros the app plays were checked frame by frame against `brand/animations`: the H.264 copies match the VP9 originals (same frames, 1280×720), apart from the deliberate launch-intro trim described in the compliance section. The motion language here follows the brand intro animations in `brand/animations`. When the animations are pushed there, port them into `src/components/motion.tsx` / `Visual.tsx`.
+**Classmate-Animations repo:** *Update Dec 13, 2026: the repo now has the real components (launch sequence, wake ribbon, logo stage, optical lock, soundscape). The desktop app uses them verbatim from `apps/desktop/src/renderer/brand/`; the paragraph below is historical.* Re-checked Dec 12, 2026 (afternoon): still only Google AI Studio's template README (one commit, 0 KB, no code or assets), so there's nothing to port or check against. The intros the app plays were checked frame by frame against `brand/animations`: the H.264 copies match the VP9 originals (same frames, 1280×720), apart from the deliberate launch-intro trim described in the compliance section. The motion language here follows the brand intro animations in `brand/animations`. When the animations are pushed there, port them into `src/components/motion.tsx` / `Visual.tsx`.
 
 ## Prompt design
 One prompt, shared byte-for-byte by the backend and the own-key path (a test fails on drift). It makes the model triage silently (what kind of request, the smallest reply that fully solves it, would a diagram help, is anything missing), lead with the answer, and say each thing once. That rule targets the "explains it twice" failure, with a client-side `dedupeParagraphs` as a backstop. It decides on diagrams itself, and uses `<choices>` so students tap instead of type. The student's name, local time, memory and upcoming plan go in as context, so "what's due" questions are answered with real data.
@@ -134,3 +134,44 @@ One prompt, shared byte-for-byte by the backend and the own-key path (a test fai
 
 ## Positioning
 Don't market this as "the world's first AI agent for students." It isn't (there are many AI study apps), and an unverifiable "first" claim is the kind of thing that gets called out and can create false-advertising problems. Lead with the specific thing that's different: it remembers your classes and gets you there faster, and it coaches instead of cheating.
+
+## Desktop decisions, Dec 13, 2026
+
+### Auto mode now finishes assignments (founder's call, risks recorded)
+The founder asked for Auto mode to "actually do assignments" for productivity: repetitive work and quick papers, so
+students can focus on what matters. That reverses the "plan and prep only" line above **for the desktop app**.
+What shipped, and the guardrails that stayed:
+- **Settings → General → "What Auto mode does with homework":** *Finish it for me* (default) or *Set it up, I write it*
+  (the old behaviour). Prompt text in `apps/desktop/src/shared/prompts.ts` (`FINISH IT` / `PREP ONLY`).
+- **Never on its own, in either mode:** submit, send, buy, delete, or start a live/timed quiz or test. The student reviews the
+  work and hands it in. Enforced twice: the prompt, and in code (`agent.ts`): when the agent's own narration
+  for a turn says it's about to submit/send/buy/delete/start a quiz (`needsStudent`) and that turn clicks or presses a
+  key, the run pauses for a Yes/No; No blocks those actions. Limit: an agent that clicks Submit *without saying so*
+  isn't caught. Reading the button under the cursor (accessibility API) would close that gap.
+- Auto saves a note of what it did and what to check (Settings: *Classmate writes notes*), so the student can learn
+  from it and isn't handing in something they've never read.
+
+**Risks this accepts (unchanged by the guardrails):** it is still academic dishonesty under most school policies when
+used on graded work; districts can block the app; the App Store/press story is worse than for any other feature.
+The iPhone app keeps "plan and prep" (it can't drive other apps anyway). Before a public launch: decide the default
+(*Finish it* vs *Set it up*), and get the landing page and terms to describe it honestly rather than hide it.
+
+### Hearing: Whisper on-device
+Students said pickup was "very poor": Vosk-small (a 40 MB keyword-grade model) was transcribing whole questions and
+cutting them off at the first pause. Now Vosk only listens for "Hey Classmate"; the question itself is transcribed by
+Whisper base.en (int8, ~77 MB, one-time download, pinned SHA-256, runs in WebAssembly on the computer), with
+voice-activity endpointing that waits 1.4 s of silence and keeps 1.2 s of audio from before the wake word. The mic
+button works with the wake word off. Proven end-to-end in CI-style tests on a packaged build (see
+`apps/desktop/CLAUDE.md`). Not yet measured on a real Mac in a noisy classroom.
+
+### Smaller calls
+- **Always-on icon** sits bottom-middle above the Dock (bottom-right optional) and shows in the Dock too.
+- **Pomodoro clock:** asks once whether to hover a tiny clock top-left or run in the background; "always do this" saves it.
+- **Tasks:** "essay MON" is due Monday (reminder 8 am); the done list shows today by default, up to 7 days.
+- **Permissions:** one "Turn on all" button; Home shows a banner while any are missing. Copy promises only what's true.
+- **Google Calendar:** until the owner sets `CLASSMATE_GOOGLE_CLIENT_ID`/`_SECRET` (repo variable/secret) for CI
+  builds, students follow a 6-step in-app guide with direct links. In Google's "Testing" mode sign-ins expire after
+  7 days; publishing the OAuth app (it needs Google verification for the calendar scope) is the real fix.
+- **"Things to say" removed** from Home: a static list of example phrases isn't something Classmate knows to say.
+- **Windows:** plan and test checklist in `docs/WINDOWS.md`.
+

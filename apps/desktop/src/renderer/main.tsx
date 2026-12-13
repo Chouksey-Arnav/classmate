@@ -6,7 +6,8 @@ import { Pin } from './surfaces/Pin.tsx';
 import { Presence } from './surfaces/Presence.tsx';
 import { Sketch } from './surfaces/Sketch.tsx';
 import { TasksPanel } from './surfaces/TasksPanel.tsx';
+import { TimerChip } from './surfaces/TimerChip.tsx';
 
 const hash = decodeURIComponent(location.hash.slice(1));
-const surface = hash.startsWith('pin=') ? <Pin json={hash.slice(4)} /> : hash === 'presence' ? <Presence /> : hash === 'tasks' ? <TasksPanel /> : hash === 'sketch' ? <Sketch /> : <AppShell />;
+const surface = hash.startsWith('pin=') ? <Pin json={hash.slice(4)} /> : hash === 'presence' ? <Presence /> : hash === 'tasks' ? <TasksPanel /> : hash === 'sketch' ? <Sketch /> : hash === 'timer' ? <TimerChip /> : <AppShell />;
 createRoot(document.getElementById('root')!).render(surface);

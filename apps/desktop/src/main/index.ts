@@ -13,14 +13,16 @@ import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
-import { permissionStatus, requestPermission, type PermissionKind } from './permissions.ts';
+import { missingPermissions, permissionStatus, requestAll, requestPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
-import { appWindow, broadcast, earsWindow, handsBusy, pinWindow, placePresence, presence, sendTo, sizePresence, sketchWindow, tasksWindow } from './windows.ts';
+import { downloadWhisper, whisperReady } from './voiceModel.ts';
+import { appWindow, broadcast, closeTimerWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
+import { phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -158,16 +160,17 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       }
       cue('seal');
       update((s) => s.inbox.unshift({ id: id(), kind: 'auto-done', title: 'Auto mode finished', body: summary, at: Date.now(), read: false, ref: run.id }));
-      const pref = getState().settings.briefingDefault;
+      // Classmate writes its own notes on what it did (Settings → General → "Write notes after Auto mode").
+      const pref = getState().settings.autoNotes ? 'always' : getState().settings.briefingDefault;
       if (pref === 'never') {
         osNotify('Auto mode finished', summary, () => summon('auto', { type: 'done', runId: run.id, text: summary }));
         return;
       }
       if (pref === 'always') {
-        void writeBriefing(run.id, 5)
-          .then((noteId) => osNotify('Auto mode finished ✓', `${summary}\nYour briefing is in Notes.`, () => (appWindow().show(), appWindow().webContents.send('app:tab', 'notes'), noteId)))
+        void writeBriefing(run.id, 6)
+          .then((noteId) => osNotify('Auto mode finished ✓', `${summary}\nYour notes are in Notes.`, () => (appWindow().show(), appWindow().webContents.send('app:tab', 'notes'), noteId)))
           .catch(() => osNotify('Auto mode finished', summary, () => appWindow().show()));
-        summon('auto', { type: 'done', runId: run.id, text: `${summary} Writing your briefing now.` });
+        summon('auto', { type: 'done', runId: run.id, text: `${summary} Writing your notes now.` });
         return;
       }
       const card = { type: 'briefing-offer', runId: run.id, text: summary };
@@ -202,12 +205,12 @@ async function writeBriefing(runId: string, importanceRaw: number): Promise<stri
     .slice(-80)
     .join('\n');
   const body = await complete('briefing', [{ role: 'user', text: `The task was: ${run.task}\n\nWhat happened:\n${log}\n\nResult: ${run.summary ?? ''}\n\n${briefingInstruction(importance, run.task)}` }], buildContext());
-  const noteId = addNote(`Briefing · ${run.task.slice(0, 60)}`, body, 'briefing', importance);
+  const noteId = addNote(run.task.replace(/\s+/g, ' ').slice(0, 70), body, 'briefing', importance);
   patchRun(runId, (r) => {
     r.importance = importance;
     r.briefingNoteId = noteId;
   });
-  update((s) => s.inbox.unshift({ id: id(), kind: 'briefing', title: 'Briefing saved to Notes', body: run.task, at: Date.now(), read: false, ref: noteId }));
+  update((s) => s.inbox.unshift({ id: id(), kind: 'briefing', title: 'Notes saved', body: run.task, at: Date.now(), read: false, ref: noteId }));
   cue('seal');
   return noteId;
 }
@@ -222,7 +225,7 @@ function saveLink(name: string, url: string): string {
   return `Saved. Say “open ${name}” any time.`;
 }
 
-function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sketch' | 'camera', importance?: number, image?: string): string {
+function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sketch' | 'camera' | 'classmate', importance?: number, image?: string): string {
   const nid = id();
   update((s) => s.notes.unshift({ id: nid, title, body, source, importance, image, createdAt: Date.now(), updatedAt: Date.now() }));
   return nid;
@@ -230,10 +233,20 @@ function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sket
 
 function addTask(text: string, source: Task['source'] = 'you'): { task: Task; say: string } {
   const parsed = parseWhen(text, new Date());
-  const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, done: false, createdAt: Date.now(), source };
+  const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source };
   update((s) => s.tasks.unshift(task));
   reschedule();
-  return { task, say: task.at ? `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` : `Added “${task.title}” to your tasks.` };
+  if (!task.at) return { task, say: `Added “${task.title}” to your tasks.` };
+  const day = formatWhen(task.at, new Date()).split(' ')[0];
+  return { task, say: task.dayOnly ? `Added “${task.title}”, due ${day}. I’ll remind you that morning.` : `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` };
+}
+
+/** The tiny top-left Pomodoro clock follows the timer: there while one runs with "keep it on screen", gone otherwise. */
+function syncTimer() {
+  const p = getState().pomodoro;
+  const live = !!p && phaseAt(p, Date.now()).phase !== 'done';
+  if (live && p.float) timerWindow();
+  else closeTimerWindow();
 }
 
 // ---------- IPC ----------
@@ -252,6 +265,7 @@ function registerIpc() {
     }
     update((s) => Object.assign(s.settings, p));
     if (p.summonShortcut) registerShortcuts();
+    if (p.orbPlacement) setPlacement(p.orbPlacement);
     if ('openAtLogin' in p || 'onboarded' in p) applyLoginItem();
     if (p.onboarded || p.showOrb) showOrb();
     if (p.showOrb === false && presence().isVisible()) presence().webContents.send('presence:orb', false);
@@ -338,7 +352,11 @@ function registerIpc() {
   handle('open:url', (url: string) => openUrl(url));
   handle('open:external', (url: string) => /^https:\/\//.test(url) && shell.openExternal(url));
 
-  handle('notes:add', ({ title, body, source, image }: { title: string; body: string; source?: 'you' | 'sketch' | 'camera'; image?: string }) => addNote(title, body, source ?? 'you', undefined, image));
+  handle('notes:add', ({ title, body, source, image }: { title: string; body: string; source?: 'you' | 'sketch' | 'camera' | 'classmate'; image?: string }) => addNote(String(title ?? '').slice(0, 120) || 'Note', String(body ?? ''), source ?? 'you', undefined, image));
+  handle('notes:pin', ({ noteId, pinned }: { noteId: string; pinned: boolean }) => update((s) => {
+      const n = s.notes.find((x) => x.id === noteId);
+      if (n) n.pinned = !!pinned;
+    }) && true);
   handle('notes:update', ({ noteId, title, body }: { noteId: string; title?: string; body?: string }) =>
     update((s) => {
       const n = s.notes.find((x) => x.id === noteId);
@@ -352,7 +370,10 @@ function registerIpc() {
     let nowDone = false;
     update((s) => {
       const t = s.tasks.find((x) => x.id === taskId);
-      if (t) nowDone = t.done = !t.done;
+      if (t) {
+        nowDone = t.done = !t.done;
+        t.doneAt = nowDone ? Date.now() : undefined;
+      }
     });
     if (nowDone) cue('seal');
     reschedule();
@@ -430,26 +451,33 @@ function registerIpc() {
   });
   handle('briefing:write', ({ runId, importance }: { runId: string; importance: number }) => writeBriefing(runId, importance));
 
-  handle('pomodoro:start', ({ work, rest, rounds, label, save }: { work: number; rest: number; rounds: number; label?: string; save?: boolean }) => {
+  handle('pomodoro:start', ({ work, rest, rounds, label, save, float }: { work: number; rest: number; rounds: number; label?: string; save?: boolean; float?: boolean }) => {
     const ok = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
     if (!ok(work, 1, 240) || !ok(rest, 0, 60) || !ok(rounds, 1, 12)) throw new Error('That timer doesn’t look right.');
-    startPomodoro(Math.round(work), Math.round(rest), Math.round(rounds), label, !!save);
+    const pref = getState().settings.pomodoroFloat;
+    startPomodoro(Math.round(work), Math.round(rest), Math.round(rounds), label, !!save, float ?? pref === 'float');
+    syncTimer();
     cue('answer-start');
     if (rounds === 1) return `${label ?? 'Timer'} set for ${work} minutes. I’ll chime when it’s up.`;
     return `Focus ${work} minutes, then a ${rest}-minute break, ${rounds} rounds.${save ? ' Saved as your normal.' : ''} Go.`;
   });
-  handle('pomodoro:stop', () => stopPomodoro());
+  handle('pomodoro:stop', () => (stopPomodoro(), syncTimer()));
+  handle('pomodoro:float', (on: boolean) => (update((s) => void (s.pomodoro && (s.pomodoro.float = !!on))), syncTimer()));
 
   handle('inbox:read', (itemId?: string) => update((s) => s.inbox.forEach((i) => (!itemId || i.id === itemId) && (i.read = true))) && true);
   handle('inbox:clear', () => update((s) => void (s.inbox = [])) && true);
 
-  handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto') => {
+  handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto' | 'voice' | 'calendar' | 'permissions') => {
     if (name === 'tasks') return void tasksWindow().show();
     if (name === 'sketch') return void sketchWindow();
     const w = appWindow();
     w.show();
     w.focus();
-    if (name !== 'app') w.webContents.send('app:tab', name);
+    if (name === 'app') return;
+    const tab = name === 'voice' || name === 'permissions' ? `settings:${name}` : name === 'calendar' ? 'settings:integrations' : name;
+    // A window created just now hasn't loaded its page yet: a message sent now would be dropped.
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('app:tab', tab));
+    else w.webContents.send('app:tab', tab);
   });
   handle('window:pin', (visualJson: string) => void pinWindow(visualJson));
   handle('window:hide', (_p, sender) => {
@@ -473,15 +501,30 @@ function registerIpc() {
 
   handle('permissions:status', () => permissionStatus());
   handle('permissions:request', (kind: PermissionKind) => requestPermission(kind));
+  handle('permissions:missing', () => missingPermissions());
+  handle('permissions:requestAll', () => requestAll());
   handle('wake:status', () => ({ ready: modelReady(), enabled: getState().settings.wakeWord }));
   handle('wake:download', async (_p, sender) => {
     await downloadModel((pct) => sender.send('wake:progress', pct));
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
+  handle('voice:status', () => ({ ready: whisperReady(), enabled: getState().settings.accurateVoice }));
+  handle('voice:download', async (_p, sender) => {
+    await downloadWhisper((pct) => sender.send('voice:progress', pct));
+    sendTo('ears', 'ears:command', { type: 'recheck' });
+    return true;
+  });
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
-  handle('ears:event', (p: { type: string }) => sendTo('presence', 'ears', p));
+  handle('ears:event', (p: { type: string; text?: string }) => {
+    sendTo('presence', 'ears', p);
+    if (process.env.CLASSMATE_VOICE_SELFTEST) {
+      // Voice self-test (CI / development only): print what the ears report; quit once a command comes back.
+      if (p.type !== 'level') console.log(`[voice-selftest] ${JSON.stringify(p)}`);
+      if (p.type === 'command') setTimeout(() => app.exit(p.text ? 0 : 3), 200);
+    }
+  });
   handle('ears:command', (p: { type: string }) => sendTo('ears', 'ears:command', p));
 }
 
@@ -558,11 +601,34 @@ app.whenReady().then(async () => {
   const p = presence(); // loads hidden, so it appears instantly when summoned
   p.webContents.once('did-finish-load', showOrb);
   earsWindow(); // the wake-word listener (only listens when "Hey Classmate" is on)
+  if (process.env.CLASSMATE_VOICE_SELFTEST) {
+    // Press the mic once the ears page has had time to load Whisper (the fake mic plays a recording into it).
+    setTimeout(() => sendTo('ears', 'ears:command', { type: 'capture' }), Number(process.env.CLASSMATE_VOICE_SELFTEST) || 12_000);
+    setTimeout(() => (console.log('[voice-selftest] timed out'), app.exit(4)), 120_000);
+  }
   // Opened at login, after setup: just the corner icon. Otherwise the app window, so it never looks like nothing happened.
   if (!(openedAtLogin() && getState().settings.onboarded)) appWindow();
   registerShortcuts();
   createTray();
-  if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
+  setPlacement(getState().settings.orbPlacement ?? 'bottom-center');
+  if (process.platform === 'darwin') {
+    // A real app: a Dock icon at the bottom as well as the menu-bar icon at the top. Clicking it opens Classmate.
+    void app.dock?.show();
+    app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
+  }
+  // The Classmate pill is always there (when "Always show Classmate" is on): bring it back if anything hid it, put it
+  // back on top after full-screen apps / Space switches, and follow a display being plugged in or removed.
+  setInterval(() => {
+    if (agents.size === 0) showOrb();
+    reassertFloating();
+  }, 4000);
+  screen.on('display-removed', () => (placePresence(), showOrb()));
+  screen.on('display-metrics-changed', () => presence().isVisible() && placePresence());
+  onChange(() => {
+    const p = getState().pomodoro;
+    if (!p) closeTimerWindow();
+  });
+  syncTimer();
   applyLoginItem();
   let toldAbout = '';
   let trayKey = '';
