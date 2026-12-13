@@ -1,12 +1,14 @@
 // Google Calendar. Sign-in is Google's installed-app flow: the system browser opens Google's consent page, Google
 // redirects to a one-shot server on 127.0.0.1, and the code is exchanged with PKCE. Classmate never sees the
 // Google password. The refresh token is encrypted by the OS (secrets.ts); the access token lives in memory only.
-// Scope: calendar.events (read the student's events, add study blocks they ask for). Nothing else in their account.
+// Scope: calendar.events (read the student's events, add study blocks they ask for, and mirror their tasks two ways:
+// shared/taskSync.ts). Nothing else in their account.
 
 import { shell } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { RemoteEvent, TaskEventBody } from '../shared/taskSync.ts';
 import { getSecret, setSecret } from './secrets.ts';
 import { getState, update } from './store.ts';
 
@@ -129,12 +131,62 @@ async function token(): Promise<string> {
   return access.token;
 }
 
+export class CalendarHttpError extends Error {
+  constructor(public status: number) {
+    super(`Google Calendar error (${status}).`);
+  }
+}
+
 async function api(path: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(`${API}${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await token()}`, 'content-type': 'application/json' } }).catch(() => null);
   if (!res) throw new Error('Can’t reach Google Calendar. Are you online?');
   if (res.status === 401) access = null;
-  if (!res.ok) throw new Error(`Google Calendar error (${res.status}).`);
-  return res.json();
+  if (!res.ok) throw new CalendarHttpError(res.status);
+  return res.status === 204 ? null : res.json();
+}
+
+// ---------- tasks on the calendar (two-way; the merge rules are in shared/taskSync.ts) ----------
+
+/** Creates the task's event, or updates it. Returns the event id and its `updated` time. A missing event (deleted in
+ *  Calendar since) is created again only when `recreate` is set; otherwise the caller unlinks the task. */
+export async function putTaskEvent(body: TaskEventBody, eventId?: string): Promise<{ id: string; updated: number } | 'gone'> {
+  if (eventId) {
+    try {
+      const j = await api(`/calendars/primary/events/${encodeURIComponent(eventId)}`, { method: 'PATCH', body: JSON.stringify(body) });
+      cache = null;
+      return { id: j.id, updated: Date.parse(j.updated) };
+    } catch (e) {
+      if (e instanceof CalendarHttpError && (e.status === 404 || e.status === 410)) return 'gone';
+      throw e;
+    }
+  }
+  const j = await api('/calendars/primary/events', { method: 'POST', body: JSON.stringify(body) });
+  cache = null;
+  return { id: j.id, updated: Date.parse(j.updated) };
+}
+
+export async function deleteTaskEvent(eventId: string) {
+  try {
+    await api(`/calendars/primary/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' });
+  } catch (e) {
+    if (!(e instanceof CalendarHttpError && (e.status === 404 || e.status === 410))) throw e;
+  }
+  cache = null;
+}
+
+/** Every task event Classmate made (last 60 days onward), deleted ones included so a delete in Calendar is seen. */
+export async function listTaskEvents(): Promise<RemoteEvent[]> {
+  const out: RemoteEvent[] = [];
+  let page = '';
+  for (let i = 0; i < 5; i++) {
+    const q = new URLSearchParams({ privateExtendedProperty: 'classmate=task', showDeleted: 'true', singleEvents: 'true', maxResults: '250', timeMin: new Date(Date.now() - 60 * 86_400_000).toISOString() });
+    if (page) q.set('pageToken', page);
+    const j = await api(`/calendars/primary/events?${q}`);
+    for (const e of j.items ?? []) out.push({ id: e.id, status: e.status, summary: e.summary, start: e.start, updated: e.updated, taskId: e.extendedProperties?.private?.classmateTaskId });
+    page = j.nextPageToken ?? '';
+    if (!page) break;
+  }
+  return out;
 }
 
 /** The next `days` days of the primary calendar. Cached for 5 minutes; never throws (empty when not connected). */
@@ -146,7 +198,8 @@ export async function upcomingEvents(days = 7, fresh = false): Promise<CalEvent[
     const q = new URLSearchParams({ timeMin: now.toISOString(), timeMax: new Date(now.getTime() + days * 86_400_000).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '40' });
     const json = await api(`/calendars/primary/events?${q}`);
     const events: CalEvent[] = (json.items ?? [])
-      .filter((e: any) => e.status !== 'cancelled')
+      // Tasks Classmate put there are already in the model's task list: don't count them twice.
+      .filter((e: any) => e.status !== 'cancelled' && e.extendedProperties?.private?.classmate !== 'task')
       .map((e: any) => {
         const allDay = !!e.start?.date;
         return {

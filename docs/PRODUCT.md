@@ -175,3 +175,40 @@ button works with the wake word off. Proven end-to-end in CI-style tests on a pa
 - **"Things to say" removed** from Home: a static list of example phrases isn't something Classmate knows to say.
 - **Windows:** plan and test checklist in `docs/WINDOWS.md`.
 
+
+## Desktop decisions, Dec 13, 2026 (second pass): quiz mode, two-way Calendar, the pill
+
+### Quiz mode
+- The chat model only *asks* for a quiz (`<quiz>{topic, level, count, focus}</quiz>`); a separate call writes it. Two gates
+  stop vague quizzes: the chat prompt says don't emit the tag without a known topic + level + material (ask one question
+  instead), and `parseQuizDraft` refuses a draft with no topic or level. The writer can still answer `{"ok":false,"ask"}`,
+  optionally with a study guide, which goes to Notes. A vague quiz wastes a student's time; a question back doesn't.
+- **The answer key is set in code, not by the model** (`shared/quiz.ts` `balanceQuiz`). Models favour B and fall into
+  patterns. Every quiz gets counts within 1 of each other (10 questions → 3/3/2/2), no run of 3 of the same letter,
+  no repeating cycle (ABAB, ABCDABCD) and no straight walk (ABCD). Tested across thousands of seeded quizzes.
+- Questions with position-dependent choices ("all of the above", "both A and B") are dropped, not shuffled into nonsense.
+- Difficulty target in the prompt: a student who studied scores ~70-80%; mix of recall / apply / analyze; distractors
+  from real misconceptions, same length as the answer. The model can't be forced to do this; the prompt asks for it.
+- First pick is final (like a real quiz). Retake resets. "Save review to Notes" writes the misses with the why.
+- Opens top-left as a floating panel (under the Pomodoro clock when that's on screen). Quizzes are practice the student
+  asked for; the "never take a live quiz or test" line for Auto mode is unchanged.
+
+### Tasks ⇄ Google Calendar (two-way)
+- Tasks with a day or time become events Classmate owns (`extendedProperties.private.classmate = "task"`). Every change
+  is pushed at once; Calendar is pulled every 2 minutes, on wake and on window focus. Rules in `shared/taskSync.ts`.
+- **Google Calendar events have no checkbox.** A finished task's event gets "✓ " and turns grey; a ✓ / "done:" typed at
+  the start of the event's name in Calendar checks it off in Classmate. Google Tasks has real checkboxes but only
+  date-level due times and needs another OAuth scope (re-consent for every user); revisit if students ask for it.
+- Deleting the event in Calendar unlinks the task (it stays in Classmate). We never delete a student's task because of a
+  remote change. Deleting the task in Classmate deletes its event.
+- Last change wins: a pull only applies events whose `updated` time is newer than what Classmate last pushed or saw, and
+  skips tasks with a push in flight.
+
+### The pill and the Dock icon
+- The pill defaults to bottom-right (it was bottom-center); existing installs move once (`layoutVersion` 2), and a later
+  choice in Settings sticks.
+- Floating windows are macOS panels (`type: 'panel'`), set "all workspaces" once. We used to re-call
+  `setVisibleOnAllWorkspaces` every 4 s; Electron documents that this hides the window and Dock icon each time, which is
+  why the pill kept vanishing over Safari and other apps.
+- The Dock icon is a pre-rounded square on Apple's grid (`resources/icon-mac.png`): macOS shows the PNG as given, so the
+  old full-bleed square looked like a tile.

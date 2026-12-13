@@ -1,5 +1,6 @@
 // Shapes shared by the main process and every window. Types only.
 
+import type { Quiz } from './quiz.ts';
 import type { CredentialMeta } from './vault.ts';
 
 export type Provider = 'claude' | 'gemini' | 'classmate';
@@ -64,6 +65,10 @@ export type Settings = {
   accurateVoice: boolean;
   /** Play the Classmate launch animation every time the app window opens. */
   launchAnimation: boolean;
+  /** Put tasks that have a day or time on Google Calendar and keep both sides in step (two-way). */
+  calendarTasks: boolean;
+  /** Bumped when a default changes for everyone (e.g. the pill moved to bottom-right). */
+  layoutVersion: number;
 };
 
 export type Note = { id: string; title: string; body: string; createdAt: number; updatedAt: number; importance?: number; source: 'you' | 'briefing' | 'sketch' | 'camera' | 'classmate'; image?: string; pinned?: boolean };
@@ -80,8 +85,13 @@ export type Task = {
   createdAt: number;
   remindedAt?: number;
   source: 'you' | 'classmate' | 'auto';
+  /** The Google Calendar event this task is mirrored to (two-way sync, shared/taskSync.ts). */
+  calendarEventId?: string;
+  /** The event's `updated` time when Classmate last pushed or pulled it: newer means it changed in Calendar. */
+  calendarSynced?: number;
 };
-export type QuickLink = { id: string; name: string; url: string; createdAt: number };
+/** `school`: one of the student's school sites (Canvas, Classroom, the textbook). Auto mode gets these full links. */
+export type QuickLink = { id: string; name: string; url: string; createdAt: number; school?: boolean };
 export type Memory = { id: string; text: string; createdAt: number };
 export type InboxItem = {
   id: string;
@@ -119,6 +129,8 @@ export type State = {
   inbox: InboxItem[];
   runs: Run[];
   pomodoro: PomodoroState | null;
+  /** Newest first, last 20. */
+  quizzes: Quiz[];
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

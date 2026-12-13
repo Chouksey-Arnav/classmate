@@ -4,8 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
-  Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2,
+  Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2,
 } from 'lucide-react';
+import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
+import { quizScore } from '../../shared/quiz.ts';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
 import { formatWhen, parseWhen } from '../../../../mobile/src/lib/plan/when.ts';
 import { LaunchSequenceOverlay } from '../brand/components/LaunchSequenceOverlay.tsx';
@@ -216,12 +218,35 @@ function StatusLine({ state }: { state: State }) {
   const fishOn = s.voice === 'fish' && fish;
   return (
     <div className="space-y-1 px-2.5 pb-1 text-[11.5px] text-ink-muted">
+      <TimerLine state={state} />
       <Tip label={s.wakeWord ? 'Listening for “Hey Classmate” on this computer. Your voice stays here.' : 'Turn on “Hey Classmate” in Settings → Voice'} side="right">
         <span className="flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${s.wakeWord ? 'bg-success' : 'bg-ink-faint/50'}`} />{s.wakeWord ? 'Listening for “Hey Classmate”' : 'Wake word off'}</span>
       </Tip>
       <Tip label={fishOn ? 'Speaking with Fish Audio’s natural voice' : 'Using this computer’s voice. Add a free Fish Audio key in Settings → Voice for a much more natural one.'} side="right">
         <span className="flex items-center gap-2"><AudioLines size={11} className={fishOn ? 'text-ember' : ''} />{fishOn ? 'Fish Audio voice' : 'Computer voice'}</span>
       </Tip>
+    </div>
+  );
+}
+
+/** A running timer or Pomodoro, live, always in the sidebar (it also counts down in the menu bar). */
+function TimerLine({ state }: { state: State }) {
+  const [now, setNow] = useState(Date.now());
+  const p = state.pomodoro;
+  useEffect(() => {
+    if (!p) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [p]);
+  if (!p) return null;
+  const ph = phaseAt(p, now);
+  if (ph.phase === 'done') return null;
+  return (
+    <div className="mb-1.5 flex items-center gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
+      <Timer size={12} className={ph.phase === 'work' ? 'text-ember' : 'text-success'} />
+      <span className="flex-1 truncate">{ph.phase === 'work' ? p.label ?? 'Focus' : 'Break'} <b className="font-semibold tabular-nums">{mmss(ph.remainingMs)}</b></span>
+      <Tip label={p.float ? 'Hide the clock on screen (keeps running)' : 'Show a tiny clock top-left, over every app'} side="right"><button aria-label="Show or hide the clock on screen" onClick={() => void invoke('pomodoro:float', !p.float)} className="text-ink-faint hover:text-ink">{p.float ? <EyeOff size={12} /> : <Eye size={12} />}</button></Tip>
+      <Tip label="End the timer" side="right"><button aria-label="End the timer" onClick={() => void invoke('pomodoro:stop')} className="text-ink-faint hover:text-danger"><Square size={11} /></button></Tip>
     </div>
   );
 }
@@ -390,6 +415,20 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
             </>
           )}
         </Panel>
+        {state.quizzes.some((q) => q.status === 'ready') && (
+          <Panel title="Recent quizzes" className="col-span-2">
+            {state.quizzes.filter((q) => q.status === 'ready').slice(0, 4).map((q) => {
+              const sc = quizScore(q);
+              return (
+                <button key={q.id} onClick={() => void invoke('quiz:open', q.id)} className="flex w-full items-center gap-2.5 py-1.5 text-left text-[13.5px] hover:text-ember">
+                  <GraduationCap size={13} className="shrink-0 text-ember" />
+                  <span className="flex-1 truncate">{q.title}</span>
+                  <span className="text-[11.5px] tabular-nums text-ink-faint">{sc.answered === sc.total ? `${sc.right}/${sc.total}` : `${sc.answered}/${sc.total} answered`} · {ago(q.createdAt)}</span>
+                </button>
+              );
+            })}
+          </Panel>
+        )}
       </div>
       <div className="mt-6 text-center text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, or just move your mouse.</div>
     </>
@@ -492,6 +531,24 @@ function NoteBody({ text }: { text: string }) {
 function Tasks({ state }: { state: State }) {
   const [text, setText] = useState('');
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const calOn = !!state.settings.calendarAccount;
+  const toCalendar = async () => {
+    setBusy(true);
+    try {
+      setMsg(await invoke<string>('tasks:pushToday'));
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const syncNow = async () => {
+    setBusy(true);
+    const r = await invoke<{ changed: number; error: string }>('tasks:sync').catch((e) => ({ changed: 0, error: errorText(e) }));
+    setMsg(r.error ? `Couldn’t sync with Google Calendar: ${r.error}` : r.changed ? `Updated ${r.changed} task${r.changed === 1 ? '' : 's'} from Google Calendar.` : 'In sync with Google Calendar.');
+    setBusy(false);
+  };
   const days = Math.min(7, Math.max(1, state.settings.doneDays || 1));
   const now = new Date();
   const open = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
@@ -501,7 +558,13 @@ function Tasks({ state }: { state: State }) {
   const preview = text.trim() ? parseWhen(text, now) : null;
   return (
     <>
-      <PageHeader title="Tasks" sub="Type a day or time anywhere: “bio essay MON”, “read ch 4 fri 7pm”, “call mom in 20 min”. Classmate reminds you." actions={<Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>} />
+      <PageHeader title="Tasks" sub="Type a day or time anywhere: “bio essay MON”, “read ch 4 fri 7pm”, “call mom in 20 min”. Classmate reminds you." actions={
+        <div className="flex gap-2">
+          {calOn && <Tip label="Put today’s tasks on Google Calendar. Ones with no time go on as all-day."><button type="button" disabled={busy} className={ghost} onClick={() => void toCalendar()}><CalendarDays size={14} className="text-[#4C8DF6]" />Add today to Calendar</button></Tip>}
+          {calOn && state.settings.calendarTasks && <Tip label="Pull changes from Google Calendar now (it also checks every 2 minutes)"><button type="button" aria-label="Sync with Google Calendar" disabled={busy} className={iconBtn} onClick={() => void syncNow()}><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /></button></Tip>}
+          <Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>
+        </div>
+      } />
       <form
         className="mb-2 flex gap-2"
         onSubmit={async (e) => {
@@ -526,7 +589,7 @@ function Tasks({ state }: { state: State }) {
               <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
               <div className="flex-1">
                 <div className="text-[14px]">{t.title}</div>
-                {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}</div>}
+                {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
               </div>
               {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
               <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
@@ -534,6 +597,7 @@ function Tasks({ state }: { state: State }) {
           ))}
         </Panel>
       )}
+      {calOn && state.settings.calendarTasks && <div className="mt-2 text-[12px] text-ink-faint">Tasks with a day or time go on your Google Calendar. Checked off in Classmate, they get a ✓ there. Done in Calendar? Put ✓ at the start of the event’s name and it’s checked off here.</div>}
       <div className="mt-7">
         <div className="mb-2 flex items-center gap-2">
           <div className="flex-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Done {days === 1 ? 'today' : `· last ${days} days`}{done.length > 0 && ` · ${done.length}`}</div>
@@ -654,26 +718,29 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
 function Links({ state }: { state: State }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [school, setSchool] = useState(false);
   const [err, setErr] = useState('');
   return (
     <>
-      <PageHeader title="Links" sub="Say “Hey Classmate, save this link as TED Talk” on any page, then “open TED Talk” any time. Classmate also saves links itself when you ask it to keep something." />
+      <PageHeader title="Links" sub="Say “Hey Classmate, save this link as TED Talk” on any page, then “open TED Talk” any time. Mark your school sites (Canvas, Google Classroom, your textbook) as School: Auto mode goes straight to them instead of searching." />
       <form
-        className="mb-5 grid grid-cols-[1fr_2fr_auto] gap-2"
+        className="mb-5 grid grid-cols-[1fr_2fr_auto_auto] gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           setErr('');
           try {
-            await invoke('links:add', { name: name.trim(), url: url.trim() });
+            await invoke('links:add', { name: name.trim(), url: url.trim(), school });
             setName('');
             setUrl('');
+            setSchool(false);
           } catch (x) {
             setErr(errorText(x));
           }
         }}
       >
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. Bio textbook)" className={input} required />
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" className={input} required />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Full link, e.g. https://myschool.instructure.com" className={input} required />
+        <Tip label="One of your school sites. Auto mode gets the full link."><button type="button" aria-pressed={school} onClick={() => setSchool(!school)} className={`${ghost} ${school ? '!border-ember/50 !bg-ember-soft !text-ember' : ''}`}><GraduationCap size={14} />School</button></Tip>
         <button className={primary}>Save</button>
       </form>
       {err && <div className="mb-3 text-[13px] text-danger">{err}</div>}
@@ -681,11 +748,12 @@ function Links({ state }: { state: State }) {
         <Panel className="p-2">
           {state.links.map((l) => (
             <div key={l.id} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-paper">
-              <div className="grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember"><Link2 size={14} /></div>
+              <div className="grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember">{l.school ? <GraduationCap size={14} /> : <Link2 size={14} />}</div>
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-medium">{l.name}</div>
+                <div className="flex items-center gap-2 text-[14px] font-medium">{l.name}{l.school && <Badge tone="ember">School</Badge>}</div>
                 <div className="truncate text-[12px] text-ink-faint">{l.url}</div>
               </div>
+              <Tip label={l.school ? 'Not a school site' : 'Mark as a school site (Auto mode goes straight here)'}><button aria-label={l.school ? `Unmark ${l.name} as school` : `Mark ${l.name} as school`} className={`${iconBtn} ${l.school ? 'text-ember' : 'opacity-0 group-hover:opacity-100'}`} onClick={() => void invoke('links:school', { linkId: l.id, school: !l.school })}><GraduationCap size={14} /></button></Tip>
               <Tip label="Open in your browser"><button aria-label={`Open ${l.name}`} className={iconBtn} onClick={() => void invoke('open:url', l.url)}><ExternalLink size={14} /></button></Tip>
               <Tip label="Delete"><button aria-label={`Delete ${l.name}`} className={`${iconBtn} opacity-0 group-hover:opacity-100`} onClick={() => void invoke('links:remove', l.id)}><Trash2 size={14} /></button></Tip>
             </div>
@@ -1151,9 +1219,14 @@ function CalendarSettings({ state }: { state: State }) {
     <div className="space-y-4">
       <Panel title={<span className="flex items-center gap-2"><CalendarDays size={15} className="text-[#4C8DF6]" />Google Calendar {status.connected && <Badge tone="success"><Check size={10} />Connected</Badge>}</span>} sub="Classmate reads your next 7 days so it can plan around classes and tests, and adds study blocks when you ask. It only gets your calendar events, nothing else in your Google account.">
         {status.connected ? (
-          <Row title={status.account} desc="Say “what’s on my calendar this week?” or “put a chem study block on my calendar tomorrow at 4”.">
-            <button className={ghost} onClick={async () => { await invoke('calendar:disconnect'); refresh(); }}>Disconnect</button>
-          </Row>
+          <>
+            <Row title={status.account} desc="Say “what’s on my calendar this week?” or “put a chem study block on my calendar tomorrow at 4”.">
+              <button className={ghost} onClick={async () => { await invoke('calendar:disconnect'); refresh(); }}>Disconnect</button>
+            </Row>
+            <Row title="Put my tasks on the calendar" desc="Tasks with a day or time show up in Google Calendar and stay in step both ways: check one off here and it gets a ✓ there; move, rename or ✓ it there and it changes here.">
+              <Toggle on={s.calendarTasks !== false} set={(v) => void setSettings({ calendarTasks: v })} label="Put my tasks on the calendar" />
+            </Row>
+          </>
         ) : (
           <div className="flex items-center gap-3">
             <button className={primary} disabled={!status.configured || busy} onClick={async () => {

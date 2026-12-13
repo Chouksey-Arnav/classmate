@@ -1,4 +1,5 @@
 // Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
+import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive } from '../../../mobile/src/lib/guardrails.ts';
@@ -6,6 +7,9 @@ import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/li
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { briefingInstruction, clampImportance } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
+import { quizRequest } from '../shared/prompts.ts';
+import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
+import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
 import { ClassmateError, complete, streamAnswer, validateAnthropicKey, type Turn } from './ai.ts';
@@ -21,8 +25,8 @@ import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } fro
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
 import { downloadWhisper, whisperReady } from './voiceModel.ts';
-import { appWindow, broadcast, closeTimerWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
-import { phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
+import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
+import { mmss, phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -216,11 +220,12 @@ async function writeBriefing(runId: string, importanceRaw: number): Promise<stri
 }
 
 // ---------- notes / tasks / links ----------
-function saveLink(name: string, url: string): string {
+function saveLink(name: string, url: string, school?: boolean): string {
   if (!/^https?:\/\//i.test(url)) throw new Error('That isn’t a web link.');
   update((s) => {
-    s.links = s.links.filter((l) => l.name.toLowerCase() !== name.toLowerCase());
-    s.links.unshift({ id: id(), name, url, createdAt: Date.now() });
+    const was = s.links.find((l) => l.name.toLowerCase() === name.toLowerCase());
+    s.links = s.links.filter((l) => l !== was);
+    s.links.unshift({ id: id(), name, url, createdAt: Date.now(), school: school ?? was?.school });
   });
   return `Saved. Say “open ${name}” any time.`;
 }
@@ -236,9 +241,69 @@ function addTask(text: string, source: Task['source'] = 'you'): { task: Task; sa
   const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source };
   update((s) => s.tasks.unshift(task));
   reschedule();
+  void pushTask(task.id); // on Google Calendar too, when it has a day or time and Calendar is connected
   if (!task.at) return { task, say: `Added “${task.title}” to your tasks.` };
   const day = formatWhen(task.at, new Date()).split(' ')[0];
   return { task, say: task.dayOnly ? `Added “${task.title}”, due ${day}. I’ll remind you that morning.` : `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` };
+}
+
+// ---------- quizzes ----------
+type QuizResult = { ok: true; quizId: string } | { ok: false; ask: string; noteId?: string };
+const patchQuiz = (quizId: string, fn: (q: Quiz) => void) => update((s) => {
+  const q = s.quizzes.find((x) => x.id === quizId);
+  if (q) fn(q);
+});
+
+/** Opens the quiz panel straight away (it shows "Building your quiz…"), asks the model, checks every question, and
+ *  sets a fair A/B/C/D key in code. If the model says it doesn't know enough, the panel closes and the question goes
+ *  back to the student instead (with a study guide in Notes when the model wrote one). */
+async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string): Promise<QuizResult> {
+  const count = Math.min(20, Math.max(3, Math.round(Number(p.count) || 8)));
+  const draft: QuizDraft = { topic: String(p.topic ?? '').slice(0, 160), level: String(p.level ?? '').slice(0, 80), count, focus: p.focus ? String(p.focus).slice(0, 400) : undefined };
+  if (draft.topic.trim().length < 2) throw new Error('What should the quiz be on?');
+  const material = String(p.material ?? '').slice(-12_000);
+  const quizId = reuseId ?? id();
+  update((s) => {
+    const fresh: Quiz = { id: quizId, title: draft.topic, topic: draft.topic, level: draft.level, createdAt: Date.now(), status: 'generating', questions: [], picks: [], request: { count, focus: draft.focus, material } };
+    s.quizzes = [fresh, ...s.quizzes.filter((q) => q.id !== quizId)].slice(0, 20);
+  });
+  quizWindow(quizId);
+  cue('think-start');
+  try {
+    const ctx = buildContext();
+    const first: Turn = { role: 'user', text: quizRequest(draft, material, getState().settings.provider === 'classmate') };
+    let text = await complete('quiz', [first], ctx);
+    let r = parseQuizReply(text);
+    if (!r) {
+      // One repair attempt: models occasionally wrap the JSON in prose or drop a field.
+      text = await complete('quiz', [first, { role: 'assistant', text: text.slice(0, 20_000) }, { role: 'user', text: 'That wasn’t in the required shape. Reply again with ONLY the JSON object, exactly as specified.' }], ctx);
+      r = parseQuizReply(text);
+    }
+    if (!r) throw new Error('I couldn’t build a quiz I’d trust that time. Try again.');
+    if (!r.ok) {
+      update((s) => void (s.quizzes = s.quizzes.filter((q) => q.id !== quizId)));
+      closeQuizWindow();
+      cue('think-stop');
+      const noteId = r.studyGuide ? addNote(`Study guide: ${draft.topic}`.slice(0, 120), r.studyGuide, 'classmate') : undefined;
+      return { ok: false, ask: r.ask, noteId };
+    }
+    const questions = balanceQuiz(r.questions.slice(0, count), rng(randomInt(1, 2 ** 31)));
+    patchQuiz(quizId, (q) => {
+      q.status = 'ready';
+      q.title = r.title || draft.topic;
+      q.level = r.level || draft.level;
+      q.questions = questions;
+      q.picks = questions.map(() => null);
+      q.error = undefined;
+    });
+    cue('seal');
+    return { ok: true, quizId };
+  } catch (e) {
+    const msg = e instanceof ClassmateError ? e.message : (e as Error).message || 'Something went wrong building the quiz.';
+    patchQuiz(quizId, (q) => ((q.status = 'error'), (q.error = msg)));
+    cue('retry');
+    throw new Error(msg);
+  }
 }
 
 /** The tiny top-left Pomodoro clock follows the timer: there while one runs with "keep it on screen", gone otherwise. */
@@ -269,6 +334,7 @@ function registerIpc() {
     if ('openAtLogin' in p || 'onboarded' in p) applyLoginItem();
     if (p.onboarded || p.showOrb) showOrb();
     if (p.showOrb === false && presence().isVisible()) presence().webContents.send('presence:orb', false);
+    if (p.calendarTasks) void pushAllPending().then(pullTasks);
     return getState().settings;
   });
   handle('secret:has', (name: string) => hasSecret(name));
@@ -300,9 +366,14 @@ function registerIpc() {
   handle('calendar:connect', async () => {
     const who = await connectCalendar();
     appWindow().show();
+    void pushAllPending().then(pullTasks);
     return who;
   });
-  handle('calendar:disconnect', () => disconnectCalendar());
+  handle('calendar:disconnect', async () => {
+    await disconnectCalendar();
+    // A different account later must not try to edit this one's events.
+    update((s) => s.tasks.forEach((t) => ((t.calendarEventId = undefined), (t.calendarSynced = undefined))));
+  });
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
   handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
@@ -377,6 +448,7 @@ function registerIpc() {
     });
     if (nowDone) cue('seal');
     reschedule();
+    void pushTask(taskId); // ✓ on the calendar event too (two-way: shared/taskSync.ts)
     return nowDone;
   });
   handle('tasks:snooze', ({ taskId, minutes }: { taskId: string; minutes: number }) => {
@@ -384,17 +456,66 @@ function registerIpc() {
       const t = s.tasks.find((x) => x.id === taskId);
       if (t) {
         t.at = Date.now() + minutes * 60_000;
+        t.dayOnly = undefined;
         t.remindedAt = undefined;
       }
     });
     reschedule();
+    void pushTask(taskId);
   });
   handle('tasks:remove', (taskId: string) => {
+    const eventId = getState().tasks.find((t) => t.id === taskId)?.calendarEventId;
     update((s) => void (s.tasks = s.tasks.filter((t) => t.id !== taskId)));
     reschedule();
+    void removeTaskEvent(taskId, eventId);
   });
+  handle('tasks:pushToday', async () => {
+    const r = await pushToday();
+    cue('seal');
+    return r;
+  });
+  handle('tasks:sync', async () => ({ changed: await pullTasks(), error: taskSyncError() }));
 
-  handle('links:add', ({ name, url }: { name: string; url: string }) => saveLink(name, url));
+  handle('links:add', ({ name, url, school }: { name: string; url: string; school?: boolean }) => saveLink(name, url, school));
+  handle('links:school', ({ linkId, school }: { linkId: string; school: boolean }) => update((s) => {
+    const l = s.links.find((x) => x.id === linkId);
+    if (l) l.school = !!school || undefined;
+  }) && true);
+
+  // ----- quizzes -----
+  handle('quiz:create', (p: QuizDraft & { material?: string }) => createQuiz(p));
+  handle('quiz:retry', (quizId: string) => {
+    const q = getState().quizzes.find((x) => x.id === quizId);
+    if (!q) throw new Error('That quiz is gone.');
+    return createQuiz({ topic: q.topic, level: q.level, count: q.request?.count ?? 8, focus: q.request?.focus, material: q.request?.material }, quizId);
+  });
+  handle('quiz:answer', ({ quizId, index, choice }: { quizId: string; index: number; choice: number }) => {
+    let right = false;
+    update((s) => {
+      const q = s.quizzes.find((x) => x.id === quizId);
+      if (!q || q.status !== 'ready' || !q.questions[index] || q.picks[index] !== null || !(choice >= 0 && choice <= 3)) return;
+      q.picks[index] = choice; // first pick is final
+      right = q.questions[index].answer === choice;
+    });
+    return right;
+  });
+  handle('quiz:reset', (quizId: string) => update((s) => {
+    const q = s.quizzes.find((x) => x.id === quizId);
+    if (q) q.picks = q.questions.map(() => null);
+  }) && true);
+  handle('quiz:open', (quizId?: string) => {
+    const q = quizId ? getState().quizzes.find((x) => x.id === quizId) : getState().quizzes[0];
+    if (!q) throw new Error('No quiz yet. Ask Classmate to quiz you on something.');
+    quizWindow(q.id);
+  });
+  handle('quiz:close', () => closeQuizWindow());
+  handle('quiz:save', (quizId: string) => {
+    const q = getState().quizzes.find((x) => x.id === quizId);
+    if (!q) throw new Error('That quiz is gone.');
+    addNote(`Quiz review: ${q.title}`, reviewNote(q), 'classmate');
+    cue('seal');
+    return 'Saved your review to Notes.';
+  });
   handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
 
   handle('memory:add', (text: string) => {
@@ -572,6 +693,7 @@ function refreshTray() {
       ...(u.status === 'ready' ? [{ label: `Restart to update (${u.available})`, click: () => void installNow(flush) }, { type: 'separator' as const }] : []),
       { label: 'Hey Classmate', accelerator: getState().settings.summonShortcut, click: () => summon('shortcut') },
       { label: 'Tasks', click: () => tasksWindow().show() },
+      ...(getState().quizzes.some((q) => q.status === 'ready') ? [{ label: 'Open last quiz', click: () => void quizWindow(getState().quizzes.find((q) => q.status === 'ready')!.id) }] : []),
       { label: 'Open Classmate', click: () => appWindow().show() },
       { label: 'Show corner icon', type: 'checkbox', checked: getState().settings.showOrb, click: (i) => void (update((s) => void (s.settings.showOrb = i.checked)), i.checked ? showOrb() : presence().hide()) },
       { label: 'Quick sketch', click: () => sketchWindow() },
@@ -615,7 +737,8 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin') {
     // A real app: a Dock icon at the bottom as well as the menu-bar icon at the top. Clicking it opens Classmate.
     void app.dock?.show();
-    app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon.png')));
+    // The rounded-square version: macOS shows a Dock icon exactly as given, so a full-bleed square looks like a tile.
+    app.dock?.setIcon(nativeImage.createFromPath(join(import.meta.dirname, '../../resources/icon-mac.png')));
   }
   // The Classmate pill is always there (when "Always show Classmate" is on): bring it back if anything hid it, put it
   // back on top after full-screen apps / Space switches, and follow a display being plugged in or removed.
@@ -623,6 +746,24 @@ app.whenReady().then(async () => {
     if (agents.size === 0) showOrb();
     reassertFloating();
   }, 4000);
+  // Tasks ⇄ Google Calendar: pull what changed there every 2 minutes, on wake, and when you come back to Classmate.
+  const pull = () => void pullTasks();
+  setTimeout(pull, 8_000);
+  setInterval(pull, 120_000);
+  powerMonitor.on('resume', pull);
+  let lastFocusPull = 0;
+  app.on('browser-window-focus', () => Date.now() - lastFocusPull > 20_000 && ((lastFocusPull = Date.now()), pull()));
+  // A running timer counts down in the menu bar (macOS) / tray tooltip, so it's visible even when nothing else is.
+  let trayClock = '';
+  setInterval(() => {
+    const p = getState().pomodoro;
+    const ph = p ? phaseAt(p, Date.now()) : null;
+    const next = ph && ph.phase !== 'done' ? `${ph.phase === 'rest' ? 'Break ' : ''}${mmss(ph.remainingMs)}` : '';
+    if (next === trayClock || !tray) return;
+    trayClock = next;
+    if (process.platform === 'darwin') tray.setTitle(next ? ` ${next}` : '', { fontType: 'monospacedDigit' });
+    tray.setToolTip(next ? `Classmate · ${p?.label ?? 'Focus'} ${next}` : 'Classmate');
+  }, 1000);
   screen.on('display-removed', () => (placePresence(), showOrb()));
   screen.on('display-metrics-changed', () => presence().isVisible() && placePresence());
   onChange(() => {

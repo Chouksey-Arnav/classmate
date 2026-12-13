@@ -12,6 +12,8 @@ export const POLICY: Record<DesktopMode, RunPolicy> = {
   act: { effort: 'low', maxTokens: 8000, maxSteps: 25, screenshotLongEdge: 1366 },
   auto: { effort: 'high', maxTokens: 32000, maxSteps: 200, screenshotLongEdge: 1920 },
   briefing: { effort: 'medium', maxTokens: 6000, maxSteps: 1, screenshotLongEdge: 0 },
+  // A quiz is worth a few seconds of real thought: accurate keys and distractors that test understanding.
+  quiz: { effort: 'medium', maxTokens: 16000, maxSteps: 1, screenshotLongEdge: 0 },
 };
 
 /** Long edge of the API image limit for the computer toolset (2576 px, and <= 4784 visual tokens of 28x28). */

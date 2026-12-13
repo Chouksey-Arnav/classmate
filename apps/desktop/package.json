@@ -65,7 +65,7 @@
         }
       ],
       "category": "public.app-category.education",
-      "icon": "resources/icon.png",
+      "icon": "resources/icon-mac.png",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",

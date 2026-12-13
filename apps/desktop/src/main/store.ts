@@ -43,13 +43,15 @@ const DEFAULTS: State = {
     suggestAuto: true,
     googleClientId: __GOOGLE_CLIENT_ID__,
     calendarAccount: '',
-    orbPlacement: 'bottom-center',
+    orbPlacement: 'bottom-right',
     pomodoroFloat: 'ask',
     autoNotes: true,
     autoScope: 'finish',
     doneDays: 1,
     accurateVoice: true,
     launchAnimation: true,
+    calendarTasks: true,
+    layoutVersion: 2,
   },
   notes: [],
   tasks: [],
@@ -59,6 +61,7 @@ const DEFAULTS: State = {
   inbox: [],
   runs: [],
   pomodoro: null,
+  quizzes: [],
 };
 
 let state: State = structuredClone(DEFAULTS);
@@ -75,6 +78,13 @@ export function loadStore(dir = app.getPath('userData')): State {
       state = { ...structuredClone(DEFAULTS), ...raw, settings: { ...DEFAULTS.settings, ...(raw.settings ?? {}) } };
       // People who set up Classmate before the intro film existed shouldn't get it now.
       if (raw.settings?.onboarded && raw.settings.introSeen === undefined) state.settings.introSeen = true;
+      // v2: the pill lives bottom-right for everyone (it was bottom-center). Moves it once; a later choice sticks.
+      if ((raw.settings?.layoutVersion ?? 1) < 2) {
+        state.settings.orbPlacement = 'bottom-right';
+        state.settings.layoutVersion = 2;
+      }
+      // A quiz still "generating" when the app quit will never finish.
+      state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');
     } catch {
       // A corrupt file must never brick the app: keep a copy and start clean.
       renameSync(file, `${file}.corrupt-${Date.now()}`);

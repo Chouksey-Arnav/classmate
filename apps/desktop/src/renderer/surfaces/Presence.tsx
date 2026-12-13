@@ -13,7 +13,7 @@ import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
 import { WakeLogoRibbon } from '../brand/components/WakeLogoRibbon.tsx';
 import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
-import type { Actions, Look } from '../../shared/actions.ts';
+import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
 import { depthFor } from '../../shared/importance.ts';
 import { visionNeed } from '../../shared/vision.ts';
@@ -270,6 +270,18 @@ export function Presence() {
     for (const o of a.open) void (/^https?:\/\//i.test(o) ? invoke('open:url', o) : invoke('open:target', o)).catch(() => {});
     for (const ev of a.events) void invoke<string>('calendar:add', ev).then(flash).catch((e) => flash(errorText(e)));
     for (const n of a.notes) void invoke<string>('notes:add', { title: n.title, body: n.body, source: 'classmate' }).then(() => flash(`Saved a note: “${n.title}”. It’s in Notes.`)).catch((e) => flash(errorText(e)));
+    if (a.quiz) {
+      // What they've been studying in this chat is the quiz's material (the tags stripped, newest last).
+      const material = chat.msgs.slice(-12).map((m) => `${m.role === 'user' ? 'Student' : 'Classmate'}: ${stripActions(m.text)}`).join('\n\n');
+      void invoke<{ ok: true; quizId: string } | { ok: false; ask: string; noteId?: string }>('quiz:create', { ...a.quiz, material })
+        .then((r) => {
+          if (r.ok) return;
+          // Not enough to write a fair quiz: ask back instead of guessing.
+          reply(null, r.ask);
+          if (r.noteId) flash('I put a study guide in your Notes to go over first.');
+        })
+        .catch((e) => flash(errorText(e)));
+    }
     if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
     if (last && extractRich(last.text).visuals.length) setDetail(true);
   };
@@ -385,8 +397,14 @@ export function Presence() {
           if (settingsRef.current?.pomodoroFloat === 'ask') setCard({ type: 'pomo-float' });
           return reply(text, r);
         }
-        case 'timer':
-          return reply(text, await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer' }));
+        case 'timer': {
+          // Same choice as Pomodoro: a tiny clock top-left, or just the menu bar + a chime. It always counts down in
+          // the menu bar and in the app either way.
+          const pref = settingsRef.current?.pomodoroFloat;
+          const r = await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer', float: pref === 'float' });
+          if (pref === 'ask') setCard({ type: 'pomo-float' });
+          return reply(text, r);
+        }
         case 'reminder': {
           const r = await invoke<{ say: string }>('tasks:add', intent.text);
           cue('seal');

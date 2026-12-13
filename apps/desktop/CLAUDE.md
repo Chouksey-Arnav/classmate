@@ -24,7 +24,9 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
 | Cursor / keyboard per OS | `src/main/hands/{mac,win,linux}.ts` |
 | Permissions (one-click "Turn on all", missing list for Home) | `src/main/permissions.ts` |
-| Reminders, Pomodoro | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx` |
+| Reminders, Pomodoro, timers | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx`; menu-bar countdown + sidebar `TimerLine` |
+| Quiz mode (validation, fair A/B/C/D key) | `src/shared/quiz.ts` (pure); `createQuiz` in `src/main/index.ts`; panel `src/renderer/surfaces/QuizPanel.tsx` |
+| Tasks ⇄ Google Calendar (two-way) | rules `src/shared/taskSync.ts` (pure); network `src/main/taskCalendar.ts` + `calendar.ts` |
 | The pill / hub (camera, snap, answers, cards) | `src/renderer/surfaces/Presence.tsx` (big; grep for the component) |
 | The app window (Home, Notes, Tasks, Auto, Settings, Onboarding) | `src/renderer/surfaces/AppShell.tsx` (one file, one function per page) |
 | Shared UI controls | `src/renderer/components/ui.tsx` |
@@ -51,6 +53,10 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
   grant time. Builds before Dec 13 01:33 UTC were keyed to their exact hash, so those switches look on but don't apply
   to newer builds. `permissions.ts` `resetPermission` (tccutil reset for `app.classmate.desktop`) + the "Fix it" row
   on the Permissions page clear it. Screen Recording also needs an app restart after a fresh grant.
+- **The pill vanished over Safari / full-screen apps**: `setVisibleOnAllWorkspaces` flips the process type and hides the
+  window and Dock icon for a moment every call; it used to run every 4 s. Floating windows are now `type: 'panel'` on
+  macOS and call it once (`windows.ts` `float`). Never put it back on a timer.
+- A reused window loaded with a new `#hash` (quiz panel) is a same-page hash change, not a reload: listen to `hashchange`.
 - The pill window auto-sizes to its content (`presence:size`); make the content small, never the window.
 - No React StrictMode: effects with cleanup side effects (e.g. deleting a blank new note) rely on single mount.
 - `window:open` targets a window that may be loading: wait for `did-finish-load` before `send` (see index.ts).
