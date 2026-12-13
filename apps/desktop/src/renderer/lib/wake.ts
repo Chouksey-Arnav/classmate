@@ -12,7 +12,7 @@
 // Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { acceptWake, afterWakeWord, clean, commandAfter, hasWakeWord, wakeTurnOutcome, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
-import { DEFAULT_ENDPOINT, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
+import { DEFAULT_ENDPOINT, keepSamples, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
 import { keywordGrammar, matchKeyword } from '../../shared/keywords.ts';
 
 /** armed = listening for "Hey Classmate"; ready = push-to-talk only (wake word off). */
@@ -71,6 +71,7 @@ export class WakeListener {
   private chunks: Float32Array[] = [];
   private preroll: Float32Array[] = [];
   private ep: EndpointState | null = null;
+  private leadS = 0;
   private noise = 0.004;
   private finishing = false;
 
@@ -265,6 +266,8 @@ export class WakeListener {
     this.voskFinal = '';
     this.stable = 0;
     this.chunks = fromWake || keepPreroll ? [...this.preroll] : [];
+    // Seconds of audio held from before this turn started, so the recording can be cut at the end of real speech.
+    this.leadS = this.chunks.reduce((n, c) => n + c.length, 0) / (this.ctx?.sampleRate ?? 16000);
     this.preroll = []; // what's held from now on is only what comes after this turn
     this.ep = newEndpoint(performance.now(), this.noise);
     if (fromWake) this.ep.heardSpeech = true; // they just said the name: a pause now means "I'm done"... after the command
@@ -300,6 +303,7 @@ export class WakeListener {
     const audio = this.chunks;
     const rate = this.ctx?.sampleRate ?? 16000;
     const fromWake = this.fromWake;
+    const ep = this.ep;
     this.chunks = [];
     this.ep = null;
     let text = '';
@@ -312,7 +316,9 @@ export class WakeListener {
       let whisperRan = false;
       if (this.h.transcribe) {
         try {
-          whisper = await this.h.transcribe(to16k(audio, rate));
+          // Only up to the end of real speech (+ a short tail): trailing room noise is where Whisper invents words.
+          const pcm = to16k(audio, rate);
+          whisper = await this.h.transcribe(pcm.slice(0, keepSamples(pcm.length, 16000, ep, this.leadS)));
           whisperRan = true;
         } catch {
           whisper = '';

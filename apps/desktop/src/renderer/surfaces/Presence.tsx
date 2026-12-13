@@ -76,7 +76,7 @@ const SNAP_PROMPT = 'Here’s my work. Look at it and help me with the next step
 const PILL_W = 368;
 const LINGER_MS = 7000;
 /** Two Esc presses this close together fold Classmate away. */
-const ESC_TWICE_MS = 700;
+const ESC_TWICE_MS = 800;
 
 export function Presence() {
   const state = useAppState();
@@ -606,31 +606,46 @@ export function Presence() {
   }, [open, busyish]);
 
   // ----- keyboard -----
+  // Esc works from any app (main grabs it system-wide only while Classmate is busy; see armEscape in main/index.ts).
+  // One press stops what's happening (an answer, speech, listening, the camera, a card). A second quick press folds
+  // Classmate away and stops an Auto run: "Esc Esc" always means "I'm done", even in the middle of an answer.
   const lastEsc = useRef(0);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // One Esc stops what's happening (an answer, speech, the camera, a card). Folding Classmate away takes two
-      // quick presses, so a stray Esc meant for another app never hides it mid-thought.
-      if (chat.busy || isSpeaking()) {
-        chat.cancel();
-        hush();
-      } else if (cam) closeCamera();
-      else if (card) setCard(null);
-      else if (Date.now() - lastEsc.current < ESC_TWICE_MS) {
-        lastEsc.current = 0;
-        collapse();
-        return;
-      } else {
-        lastEsc.current = Date.now();
-        flash('Press Esc again to fold me away');
-        return;
-      }
+  const lastEscEvent = useRef(0);
+  const escRef = useRef<() => void>(() => {});
+  escRef.current = () => {
+    // The window's own keydown and the global shortcut can both see one press: handle it once.
+    if (Date.now() - lastEscEvent.current < 60) return;
+    lastEscEvent.current = Date.now();
+    if (Date.now() - lastEsc.current < ESC_TWICE_MS) {
       lastEsc.current = 0;
-    };
+      chat.cancel();
+      hush();
+      if (capturing) ears('cancel');
+      if (cam) closeCamera();
+      if (activeRun) void invoke('agents:stopAll');
+      collapse();
+      return;
+    }
+    lastEsc.current = Date.now();
+    if (chat.busy || isSpeaking()) {
+      chat.cancel();
+      hush();
+    } else if (capturing) ears('cancel');
+    else if (cam) closeCamera();
+    else if (card) setCard(null);
+    else flash(activeRun ? 'Press Esc again to stop Auto mode' : 'Press Esc again to fold me away');
+  };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && escRef.current();
     window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+    const off = on('presence:esc', () => escRef.current());
+    return () => (window.removeEventListener('keydown', k), off());
+  }, []);
+  // Ask main to hold Esc system-wide only while there's something to stop or fold.
+  const escActive = capturing || chat.busy || speaking || !!card || !!cam || typing || open || !!activeRun;
+  useEffect(() => {
+    void invoke('presence:escape', { active: escActive }).catch(() => {});
+  }, [escActive]);
 
   const mic = () => {
     if (capturing) return ears('cancel');

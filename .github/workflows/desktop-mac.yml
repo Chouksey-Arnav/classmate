@@ -19,9 +19,9 @@ name: Desktop (macOS DMG)
 # there changes the app, so it must build and ship a release too, or installed apps never get it.
 on:
   push:
-    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', '.github/workflows/desktop-mac.yml']
+    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', 'supabase/functions/api/rules.ts', '.github/workflows/desktop-mac.yml']
   pull_request:
-    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', '.github/workflows/desktop-mac.yml']
+    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', 'supabase/functions/api/rules.ts', '.github/workflows/desktop-mac.yml']
   workflow_dispatch:
 
 permissions:
@@ -67,6 +67,8 @@ jobs:
           CSC_FOR_PULL_REQUEST: 'true'
           # Repo Settings → Secrets and variables → Actions → Variables. e.g. https://classmate-xyz.vercel.app
           CLASSMATE_BACKEND_URL: ${{ vars.CLASSMATE_BACKEND_URL }}
+          # The account API (supabase/README.md). Public URL, not a secret; empty = accounts off in that build.
+          CLASSMATE_API_URL: ${{ vars.CLASSMATE_API_URL }}
           # Google Cloud → APIs & Services → Credentials → OAuth client (Desktop app). Enables Calendar.
           # For a Desktop client the "secret" is not confidential (Google's docs say so), but keep it a secret anyway.
           CLASSMATE_GOOGLE_CLIENT_ID: ${{ vars.CLASSMATE_GOOGLE_CLIENT_ID }}

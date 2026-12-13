@@ -347,3 +347,57 @@ classes, teachers and units one question at a time.
 ### "On in System Settings, still off in Classmate"
 - Home offers "Already switched on? Restart Classmate" (macOS applies Screen Recording after a restart); if it's still
   off within 15 minutes of that restart, "Fix it" clears the stale grant (tccutil) so the switch can be turned on again.
+
+## Accounts, Esc, turn end, browser permission (Dec 13, 2026, fifth pass)
+
+### Accounts: optional, email code, and the server never gets personal data
+- **Why an account at all:** settings and focus time that follow the student between computers and the web app,
+  real per-user identity for the backend (launch blocker #2 can now be closed with per-account quotas), and App Store
+  rule 5.1.1(v): an app with accounts must offer deletion in the app, which both apps now do.
+- **Sign-in is a 6-digit code emailed by Brevo.** No passwords to leak or reset. One flow for sign in and sign up:
+  a new email gets a short-lived sign-up ticket after the code, then age range + agree.
+- **"Not any personal data" taken literally:** the server stores an HMAC fingerprint of the email, not the email.
+  The cost, accepted on purpose: we can't email students anything (no newsletters, no "your account was deleted"
+  mail), and support can only find an account if the student gives us the address again. Name, notes, tasks,
+  memories, school, classes, teachers, logins, keys and everything asked stay on the device. Settings sync is an
+  allow-list of switches and numbers (`supabase/functions/api/rules.ts`), enforced on both ends and by tests.
+- **One backend, not two.** Supabase only. Adding Firebase too would mean two places personal data could leak, two
+  sets of keys, and a privacy policy that has to describe both. There was no feature that needed it.
+- **Supabase Auth was not used:** it stores the email in plain text (`auth.users`), which breaks the line above.
+  The custom flow is small, lives in SQL (`cm_*` functions, atomic, row-locked), and is tested end to end.
+- **Under 13: no accounts** (COPPA needs verified parental consent; we don't do that). 13–17 is asked to read the
+  terms with a parent. Age is self-declared; it's a band, not a birth date.
+- **Tasks don't sync.** Task titles are personal ("email Ms. Ortiz about my IEP"). Syncing them would break the
+  promise above. The honest way to sync them later is end-to-end encryption; until then the web app's tasks live in
+  the browser and the Mac's on the Mac.
+- **Web:** tasks + Pomodoro at `/app`. No AI on the web (that's the Mac app). The token sits in an httpOnly cookie
+  behind a same-site proxy, so page scripts can't read it.
+
+### Esc from any app
+The pill only heard Esc when it had focus, so "press Esc twice to get rid of it" did nothing from Chrome or Docs.
+Main now holds Esc system-wide **only while Classmate is busy** (listening, answering, speaking, a card, the camera,
+Auto) and releases it the moment it's idle: grabbing Esc permanently would break Esc in every other app. One press
+stops; two within 0.8 s fold Classmate away, also mid-answer (it used to take three) and also stop an Auto run.
+Esc presses made by Classmate's own hands (Auto pressing Esc on a page) are ignored. Works the same on Windows.
+
+### "When I'm done speaking it takes a lot of time"
+Cause: the end of a turn was decided against room noise learned before the student spoke and frozen after. Other
+students talking, a TV or a fan that came on kept "speech" going until the 30 s cap, then Whisper had all 30 s to
+do. Now: the student's own voice level is learned during the turn and sound under 30% of it (about −10 dB, which is
+where other people across a room sit) doesn't hold the turn open; the room keeps being learned; a single knock or
+click doesn't restart the wait; silence to end is 1.2 s (was 1.4 s); Whisper only gets audio up to the end of
+speech. Target from the founder: an answer starting about 4 s after they stop (1.2 s wait + transcription + first
+words). Tested on synthetic levels (`features.test.ts`); **not yet measured on a real Mac in a real classroom**: do
+that before trusting the number, and loosen `voiceShare` if quiet speakers get cut off.
+
+### "Read the page address" permission (macOS)
+Auto mode's sign-in refuses to type a password unless it can read the browser's address (anti-phishing, see the
+Logins vault). On macOS that needs Automation permission per browser, which no screen asked for, so automatic
+sign-in silently failed for anyone who never saw the prompt. It's now a row on the Permissions page and part of
+"Turn on all". It's never probed before the student clicks (probing would pop the prompt).
+
+### What was asked and not done
+- **"Full access over the computer."** Classmate asks for what Auto mode actually uses: Accessibility (cursor and
+  keys), Screen Recording (seeing), Automation for browsers (reading the address), mic and camera. It does not ask
+  for Full Disk Access or admin rights: nothing needs them, and an app that asks a teenager for everything is the
+  app a school's IT blocks first.

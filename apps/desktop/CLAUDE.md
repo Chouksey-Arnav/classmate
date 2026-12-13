@@ -34,6 +34,8 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Gemini model per job (quick / learn / vision / deep / writing / auto), live model list, move-on-limit | rules `src/shared/geminiModels.ts` (pure, tested); calls `geminiFetch` + `geminiCatalog` in `src/main/ai.ts`; picker `GeminiModels` in AppShell; setting `geminiModels` |
 | Google Classroom (read-only sync, school profile, unit notes) | rules `src/shared/classroom.ts` (pure); network `src/main/classroom.ts`; scopes `CLASSROOM_SCOPES` in `calendar.ts` |
 | Drawings the model makes (`"type":"sketch"`) | validation `../mobile/src/lib/ai/sketch.ts`; renderer `src/renderer/components/Drawing.tsx` |
+| Classmate account (email code → sign-in/sign-up, settings/focus/usage sync, devices, export, delete) | client + sync `src/main/account.ts` (token in secrets as `account:token`); rules `src/shared/account.ts` + `supabase/functions/api/rules.ts` (allow-list, tested); UI `AccountSettings`/`SignIn` in AppShell (Settings → Account, setup step 2); build var `CLASSMATE_API_URL` |
+| Esc from any app (one press stops, two fold away / stop Auto) | `armEscape` in `src/main/index.ts` (global `Escape` held only while busy, ignores Classmate's own key presses via `pressedByClassmate` in `hands/index.ts`); handler `escRef` in `Presence.tsx` |
 | Where secrets live (Keychain vs local store) | `src/main/secrets.ts` (read its header before touching it) |
 | Cursor / keyboard per OS | `src/main/hands/{mac,win,linux}.ts` |
 | Permissions (one-click "Turn on all", missing list for Home) | `src/main/permissions.ts` |
@@ -56,7 +58,8 @@ Decisions and numbers: `docs/PRODUCT.md` (third pass) and `docs/VOICE.md` (bench
    recording keeps 2 s from before the wake). Key 2 fails → `dismiss` event, the pill folds away silently.
    A confirmed wake with no question ("Hey Classmate." / "are you listening?") → `wakeTurnOutcome` says `listen`:
    the ears start the question's turn straight away (`listening` event), no second wake word.
-   Turn end by energy VAD (`src/shared/vad.ts`: 1.4 s silence, 30 s cap, ignores clicks).
+   Turn end by energy VAD (`src/shared/vad.ts`: 1.2 s silence, learns the student's own voice level so other people
+   and room noise don't hold the turn open, ignores clicks, 30 s cap); Whisper gets the audio cut at the end of speech.
 3. Keywords: `listenFor(words)` runs a small Vosk grammar for fixed phrases. Presence sends
    `ears:command {type:'keywords'}` with `SNAP_WORDS` + `CLOSE_CAMERA_WORDS` (`src/shared/keywords.ts`) while the
    camera is open; "snap" → `keyword` event → the photo is taken.
@@ -124,5 +127,7 @@ when capture starts, typing starts or the camera opens.
   Classmate Safe Storage" on every launch. Passwords open the Keychain lazily (`unlockVault`).
 - Privacy copy must stay literally true.
 - Gemini 3.5 Flash-Lite is the normal model; Flash only for hard questions, quizzes/notes and Auto (`GEMINI_DEFAULTS`).
+- The server keeps switches and numbers, never words: an account never holds the name, email, notes, tasks or anything
+  asked. A new setting syncs only if added to `SYNCED_SETTINGS` (and the privacy policy) on purpose.
 - No window navigates away from its own page (`web-contents-created` guard in index.ts). Don't remove it: a dropped
   file used to replace the pill.

@@ -1,6 +1,6 @@
 // Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
 import { randomInt } from 'node:crypto';
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
@@ -19,10 +19,11 @@ import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, va
 import { cleanPicks } from '../shared/geminiModels.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
-import { getHands } from './hands/index.ts';
+import { getHands, pressedByClassmate } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
-import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
+import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
+import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
@@ -619,6 +620,24 @@ function registerIpc() {
     update((s) => void s.memories.unshift({ id: id(), text, createdAt: Date.now() }));
     return 'Got it, I’ll remember that.';
   });
+  // ---------- Classmate account (main/account.ts) ----------
+  // Errors reach the page as plain sentences (AccountError messages); the email is only ever sent to our server.
+  handle('account:configured', () => ({ configured: accountsConfigured(), site: getState().settings.backendUrl || '' }));
+  handle('account:start', ({ email }: { email: string }) => startSignIn(String(email ?? '')));
+  handle('account:verify', ({ email, code }: { email: string; code: string }) => verifyCode(String(email ?? ''), String(code ?? '')));
+  handle('account:signup', ({ email, ticket, ageBand, agree }: { email: string; ticket: string; ageBand: string; agree: boolean }) => finishSignUp(String(email ?? ''), String(ticket ?? ''), String(ageBand ?? ''), agree === true));
+  handle('account:signout', () => signOut());
+  handle('account:refresh', () => refreshAccount());
+  handle('account:profile', (p: { grade?: string | null; focusGoalMin?: number | null }) => setProfile({ ...(p && 'grade' in p ? { grade: p.grade } : {}), ...(p && 'focusGoalMin' in p ? { focusGoalMin: p.focusGoalMin } : {}) }));
+  handle('account:devices', () => devices());
+  handle('account:revoke', (sessionId: string) => revokeDevice(String(sessionId)));
+  handle('account:delete', () => deleteAccount());
+  handle('account:export', async () => {
+    const r = await dialog.showSaveDialog({ title: 'Save your Classmate account data', defaultPath: join(app.getPath('downloads'), 'classmate-account.json'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (r.canceled || !r.filePath) return false;
+    await exportAccount(r.filePath);
+    return true;
+  });
   handle('memory:remove', (memId: string) => update((s) => void (s.memories = s.memories.filter((m) => m.id !== memId))) && true);
 
   handle('vault:add', (c: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => saveCredential(c));
@@ -743,6 +762,10 @@ function registerIpc() {
       else win.blur();
     } else win.close();
   });
+  handle('presence:escape', ({ active }: { active?: boolean } = {}) => armEscape(!!active));
+  handle('agents:stopAll', () => {
+    for (const a of agents.values()) a.stop();
+  });
   handle('presence:size', ({ width, height }: { width: number; height: number }) => sizePresence(width, height));
   handle('presence:focus', ({ focus }: { focus?: boolean } = {}) => {
     const w = presence();
@@ -812,6 +835,34 @@ function registerShortcuts() {
     cue('barge-in');
   });
   globalShortcut.register('Alt+Shift+T', () => tasksWindow().show());
+  escHeld = false;
+  armEscape(escWanted);
+}
+
+// Esc from ANY app, on macOS and Windows. The pill's own keydown only fired while the pill had focus, so pressing
+// Esc in Chrome or Docs did nothing to Classmate. Esc is grabbed system-wide only while Classmate is doing something
+// (listening, answering, talking, a card or the camera open, Auto running) and given back the moment it's idle, so
+// it's never stolen from other apps while Classmate sits quietly in the corner. One press stops what's happening;
+// two quick presses fold Classmate away (and stop an Auto run). Esc presses Classmate's own hands just made (Auto
+// pressing Esc on a web page) are ignored.
+let escWanted = false;
+let escHeld = false;
+function armEscape(want: boolean) {
+  escWanted = want;
+  if (want === escHeld) return;
+  if (want) {
+    try {
+      escHeld = globalShortcut.register('Escape', () => {
+        if (pressedByClassmate()) return;
+        sendTo('presence', 'presence:esc');
+      });
+    } catch {
+      escHeld = false; // another app owns Esc: the pill's own keydown still works while it has focus
+    }
+  } else {
+    globalShortcut.unregister('Escape');
+    escHeld = false;
+  }
 }
 
 let tray: Tray | null = null;
@@ -870,6 +921,7 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.whenReady().then(async () => {
   loadStore();
+  initBrowsersAsked(getState().settings.browsersAsked, (v) => update((s) => void (s.settings.browsersAsked = v)));
   await initSecrets();
   serveModel();
   // Camera/mic for our own pages only.
@@ -961,7 +1013,9 @@ app.whenReady().then(async () => {
       say(`${title}. ${body}`);
     },
     notify: osNotify,
+    focusDone: recordFocus,
   });
+  startAccountSync();
 });
 
 app.on('window-all-closed', () => {

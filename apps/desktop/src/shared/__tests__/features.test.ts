@@ -110,3 +110,41 @@ test('intents: study sessions and focus blocks start the Pomodoro setup', () => 
   }
   assert.notEqual(p('what is a study session').kind, 'pomodoroSetup');
 });
+
+// Dec 2026, second voice pass: "when I'm done speaking it takes a lot of time".
+test('vad: other people talking across the room after you stop does not keep the turn open', () => {
+  // 2 s of the student (0.1), then classmates/TV at 0.025 for 25 s. The old endpointer counted that as speech and ran
+  // to the 30 s cap; now the turn ends ~1.2 s after the student stops.
+  const r = run([...rep(24, [0.1, 85]), ...rep(300, [0.025, 85])]);
+  assert.equal(r.v, 'done');
+  const speechEnd = 24 * 85;
+  assert.ok(r.t <= speechEnd + DEFAULT_ENDPOINT.silenceMs + 200, `ended at ${r.t}, speech ended at ${speechEnd}`);
+});
+
+test('vad: a desk knock or click after you stop does not restart the wait', () => {
+  // student, 0.6 s quiet, one loud 85 ms knock, silence
+  const r = run([...rep(24, [0.1, 85]), ...rep(7, [0.002, 85]), [0.3, 85], ...rep(40, [0.002, 85])]);
+  assert.equal(r.v, 'done');
+  assert.ok(r.t <= 24 * 85 + DEFAULT_ENDPOINT.silenceMs + 100, `ended at ${r.t}`);
+});
+
+test('vad: a fan that comes on mid-question is learned, so the turn still ends', () => {
+  // student talks 2 s, then only a fan at 0.02 (above the absolute floor; the old floor was learned before it came on)
+  const r = run([...rep(24, [0.12, 85]), ...rep(300, [0.02, 85])]);
+  assert.equal(r.v, 'done');
+});
+
+test('vad: a quieter word at the end of your own sentence still counts as you', () => {
+  // student at 0.1, a 0.8 s pause, then a last phrase at 0.04 (40% of their level), then silence
+  const r = run([...rep(24, [0.1, 85]), ...rep(9, [0.002, 85]), ...rep(8, [0.04, 85]), ...rep(40, [0.002, 85])]);
+  assert.equal(r.v, 'done');
+  assert.ok(r.t >= 41 * 85 + DEFAULT_ENDPOINT.silenceMs - 100, `ended too early at ${r.t}`);
+});
+
+test('vad: Whisper gets the audio up to the end of speech plus a short tail', async () => {
+  const { keepSamples } = await import('../vad.ts');
+  // 2 s held from before the turn, speech ended 3 s into the turn → keep 5.35 s
+  assert.equal(keepSamples(16000 * 20, 16000, { startedAt: 1000, lastSpeechAt: 4000 }, 2), Math.ceil(5.35 * 16000));
+  assert.equal(keepSamples(1000, 16000, null, 0), 1000);
+  assert.equal(keepSamples(1000, 16000, { startedAt: 0, lastSpeechAt: 9e9 }, 0), 1000);
+});

@@ -1,3 +1,5 @@
+// Keep in step with what the apps actually do. Accounts: supabase/functions/api (rules.ts is the allow-list of what
+// the server keeps), supabase/migrations (every column), apps/desktop/src/main/account.ts, apps/web/src/app/api/account.
 // Keep in step with what the apps actually do. iPhone: apps/mobile/src/components/Consent.tsx (the in-app disclosure),
 // lib/ai/client.ts (what is sent), lib/report.ts (reports). Mac: apps/desktop/src/main/context.ts and ai.ts (what is
 // sent), secrets.ts (keys and logins), wakeModel.ts (the speech model download). Have it reviewed by a lawyer before submission; the
@@ -17,7 +19,8 @@ export default function Privacy() {
 
       <p>
         Classmate is a study app for students. We collect as little as we can, we don’t sell data, we don’t show ads, and we don’t track you across apps or
-        websites. Classmate has no accounts and no analytics or advertising SDKs.
+        websites. Classmate has no analytics or advertising SDKs. A Classmate account is optional, and it’s built so that what you write, say and
+        show Classmate never reaches our server: that stays on your device.
       </p>
 
       <h2>What stays on your phone</h2>
@@ -79,6 +82,44 @@ export default function Privacy() {
         <li>Microphone, camera, screen recording and accessibility are each asked for by macOS, and you can turn any of them off in System Settings.</li>
       </ul>
 
+      <h2>Classmate account (optional)</h2>
+      <p>
+        You can use Classmate without an account. With one, your settings and focus time follow you between your Mac, PC and the web app. You sign in
+        with a 6-digit code we email you; there’s no password.
+      </p>
+      <ul>
+        <li>
+          <strong>What our server keeps:</strong> a random account ID; your age range (13–17 or 18 and over); which version of these Terms you agreed to and
+          when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths and how Auto mode
+          handles homework); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
+          (counts only, never the questions or answers); and, for each place you’re signed in, the kind of device (Mac, Windows, Linux or web), the app
+          version and when it was last used.
+        </li>
+        <li>
+          <strong>Not your email address.</strong> We keep only a one-way fingerprint of it (a keyed hash) so we can recognise you next time. It can’t be
+          turned back into your address. Sign-in codes and session keys are also stored only as hashes. Codes expire after 10 minutes.
+        </li>
+        <li>
+          <strong>Never on our server:</strong> your name, notes, tasks, memories, school, classes, teachers, saved logins, API keys, Google account, photos,
+          screenshots, and anything you ask or tell Classmate. Those stay on your computer (or, for the web app’s tasks and timer, in your browser).
+        </li>
+        <li>
+          <strong>Email delivery:</strong> to send your code, your address goes to <strong>Brevo</strong> (Sendinblue SAS, France), our email provider. Brevo
+          uses it only to deliver that email and keeps delivery logs for a limited time under its own privacy policy.
+        </li>
+        <li>
+          <strong>Where it’s stored:</strong> in a database run by <strong>Supabase</strong> (servers in the United States). Only our server code can read it.
+        </li>
+        <li>
+          <strong>Abuse protection:</strong> to stop someone guessing codes or flooding inboxes, we count sign-in attempts per address fingerprint and per
+          fingerprint of your IP address. Those counts are deleted after a day; we never store your IP address itself.
+        </li>
+        <li>
+          <strong>Your controls:</strong> in Settings → Account (Mac) or on the web app you can see where you’re signed in and sign any of them out, download
+          everything your account holds, and delete your account. Deleting removes it from our server right away. Nothing on your computer is deleted.
+        </li>
+      </ul>
+
       <h2>Reports</h2>
       <p>
         If you report a reply, we receive the text of that reply and the reason you picked, nothing else from your chat. We use reports only to make
@@ -87,7 +128,7 @@ export default function Privacy() {
 
       <h2>Technical data</h2>
       <p>
-        Like any website, our hosting provider (Vercel) processes your IP address and request times to deliver the service, and we use IP addresses
+        Like any website, our hosting provider processes your IP address and request times to deliver the service, and we use IP addresses
         briefly to stop abuse (rate limiting). We don’t use them to identify you.
       </p>
 
@@ -96,15 +137,16 @@ export default function Privacy() {
 
       <h2>Children and teens</h2>
       <p>
-        Classmate is for students 13 and older. If you are under 13, please don’t use Classmate. If you believe a child under 13 has sent us information,
-        contact us and we’ll delete it.
+        Classmate is for students 13 and older. If you are under 13, please don’t use Classmate. Making an account asks your age range, and accounts
+        can’t be made by anyone who says they’re under 13. If you’re 13 to 17, please go over this policy with a parent or guardian. If you believe a child
+        under 13 has sent us information, contact us and we’ll delete it.
       </p>
 
       <h2>Your choices</h2>
       <ul>
         <li>Turn off AI answers in Settings: nothing more is sent to an AI service.</li>
         <li>Delete any memory item or link, or use Settings → Erase everything.</li>
-        <li>Because we don’t keep your chats or have accounts, there is nothing of yours stored on our servers to delete. Ask us anything at the address below.</li>
+        <li>We don’t keep your chats. If you made an account, delete it in Settings → Account or the web app, or ask us at the address below.</li>
       </ul>
 
       <h2>Changes</h2>

@@ -4,11 +4,14 @@
 import { Notification } from 'electron';
 import { boundaries, phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import type { Task } from '../shared/types.ts';
+import { isWorkEnd } from '../shared/account.ts';
 import { getState, id, update } from './store.ts';
 
 type Emit = {
   reminder(task: Task): void;
   pomodoro(title: string, body: string): void;
+  /** A work block ran to its end (not stopped early): its minutes count as focus time. */
+  focusDone?(minutes: number): void;
   notify(title: string, body: string, onClick: () => void): void;
 };
 
@@ -52,6 +55,7 @@ function tick() {
     for (const b of edges) {
       if (b.at <= lastPomodoroEdge) continue;
       lastPomodoroEdge = b.at;
+      if (isWorkEnd(s.pomodoro, b.at)) emit.focusDone?.(s.pomodoro.work);
       emit.pomodoro(b.title, b.body);
       emit.notify(b.title, b.body, () => emit.pomodoro(b.title, b.body));
     }
