@@ -4,29 +4,24 @@
 import { DEFAULT_TINKER, SOUND_PRESETS, differentSoundsEngine, type SoundCategoryId, type SoundPreset, type TinkerParams } from '../brand/animation/differentSoundsEngine.ts';
 import type { Cue, Settings } from '../../shared/types.ts';
 
+// Fewer sounds, on purpose. Classmate is used while studying, so it only makes a sound when the sound tells you
+// something you'd otherwise miss: it heard its name, it has your question, it needs you, a job finished, or
+// something went wrong. No thinking loop, no "answer starts" blip (the voice already says that), no camera
+// clicks, no dismiss swoosh.
+
 /** Categories where the student picks which preset plays (Settings → Sounds). */
 export const PICKABLE: { category: SoundCategoryId; label: string; role: string; fallback: string }[] = [
-  { category: 'waking', label: 'Waking', role: 'When you say “Hey Classmate” or a reminder fires', fallback: 'wake-studio-fifth' },
-  { category: 'listening', label: 'Listening', role: 'When Classmate has your question', fallback: 'listen-soft-commit' },
-  { category: 'thinking', label: 'Thinking', role: 'Soft loop while Classmate works', fallback: 'think-crystalline-pendulum' },
-  { category: 'answering', label: 'Answering', role: 'When the answer starts', fallback: 'answer-air-pickup' },
+  { category: 'waking', label: 'Waking', role: 'When you say “Hey Classmate” or a reminder fires', fallback: 'wake-library-marimba' },
+  { category: 'listening', label: 'Got your question', role: 'When Classmate has heard what you asked', fallback: 'listen-soft-commit' },
 ];
 
-/** Fixed roles: these moments always use the library's sound written for them. */
+/** Fixed roles. Every other cue is silent. */
 const FIXED: Partial<Record<Cue, string>> = {
-  'listen-heard': 'listen-warm-dip',
-  'answer-handoff': 'answer-open-handoff',
-  'vision-lock': 'vision-optical-lock',
-  'vision-drop': 'vision-photo-drop',
-  'vision-pinpoint': 'vision-inline-pinpoint',
-  guardrail: 'guardrail-double-tap',
-  unlock: 'guardrail-unlock-ascent',
-  seal: 'guardrail-dmaj9-seal',
-  'barge-in': 'edge-barge-in',
-  retry: 'edge-polite-retry',
-  dismiss: 'edge-quiet-dismiss',
+  guardrail: 'guardrail-double-tap', // Classmate needs you (Auto question, yes/no)
+  seal: 'answer-open-handoff', // a job or task finished
+  retry: 'edge-polite-retry', // didn't catch that / something failed
 };
-const PICKED: Partial<Record<Cue, SoundCategoryId>> = { wake: 'waking', 'listen-commit': 'listening', 'think-start': 'thinking', 'answer-start': 'answering' };
+const PICKED: Partial<Record<Cue, SoundCategoryId>> = { wake: 'waking', 'listen-commit': 'listening' };
 
 export const presetById = (id: string) => SOUND_PRESETS.find((p) => p.id === id);
 export const presetsIn = (c: SoundCategoryId) => SOUND_PRESETS.filter((p) => p.category === c);

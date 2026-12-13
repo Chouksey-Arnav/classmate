@@ -1,6 +1,7 @@
 // One conversation: streams a reply from the main process, speaks it sentence by sentence, keeps the history short.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { extractRich, visibleWhileStreaming } from '../../../../mobile/src/lib/ai/rich.ts';
+import { actionsOf, stripActions, type Actions } from '../../shared/actions.ts';
 import { errorText, invoke, on, uid } from './api.ts';
 import { hush, speaker } from './speech.ts';
 
@@ -9,7 +10,7 @@ type SendOpts = { mode: 'ask' | 'learn'; image?: { base64: string; mediaType: 'i
 
 const KEEP_TURNS = 16;
 
-export function useChat(onEvent?: (e: 'start' | 'first' | 'done' | 'error') => void) {
+export function useChat(onEvent?: (e: 'start' | 'first' | 'done' | 'error') => void, onActions?: (a: Actions) => void) {
   const [msgs, setMsgsState] = useState<Msg[]>([]);
   const msgsRef = useRef<Msg[]>([]);
   const setMsgs = useCallback((fn: (m: Msg[]) => Msg[]) => {
@@ -22,23 +23,28 @@ export function useChat(onEvent?: (e: 'start' | 'first' | 'done' | 'error') => v
   const voice = useRef<ReturnType<typeof speaker> | null>(null);
   const eventRef = useRef(onEvent);
   eventRef.current = onEvent;
+  const actionsRef = useRef(onActions);
+  actionsRef.current = onActions;
 
   useEffect(() => {
     const offD = on('chat:delta', ({ chatId, text }: { chatId: string; text: string }) => {
       if (chatId !== active.current) return;
       if (!buf.current) eventRef.current?.('first');
       buf.current += text;
-      const full = buf.current;
+      const full = stripActions(buf.current, true);
       voice.current?.push(visibleWhileStreaming(full));
       setMsgs((m) => m.map((x) => (x.id === chatId ? { ...x, text: full } : x)));
     });
     const offF = on('chat:done', ({ chatId }: { chatId: string }) => {
       if (chatId !== active.current) return;
-      voice.current?.finish(extractRich(buf.current).visible.replace(/⁣\d+⁣/g, ''));
-      setMsgs((m) => m.map((x) => (x.id === chatId ? { ...x, streaming: false } : x)));
+      const raw = buf.current;
+      const clean = stripActions(raw);
+      voice.current?.finish(extractRich(clean).visible.replace(/⁣\d+⁣/g, ''));
+      setMsgs((m) => m.map((x) => (x.id === chatId ? { ...x, text: clean, streaming: false } : x)));
       active.current = null;
       setBusy(false);
       eventRef.current?.('done');
+      actionsRef.current?.(actionsOf(raw));
     });
     const offE = on('chat:error', ({ chatId, error }: { chatId: string; error: string }) => {
       if (chatId !== active.current) return;

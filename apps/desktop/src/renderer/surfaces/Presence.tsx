@@ -1,17 +1,25 @@
-// The hub: what appears when you say "Hey Classmate" or press the shortcut. One floating bar, top-centre, over
-// whatever you're working in. It understands short commands itself (open my tasks, save this link, pomodoro…),
-// asks the model everything else, and shows the cards the main process sends (reminders, Auto questions, briefings).
+// The hub. Not a chat window: a small Classmate icon in the bottom-right corner of the screen that grows into a
+// single quiet pill while it listens, thinks and talks, then folds back into the icon. It speaks its answers; the
+// pill shows one line of what it's saying. Diagrams, choices and questions that need you open just above the pill.
+//
+// It decides things itself and asks before anything big:
+//  - needs to see your paper? it opens the camera and snaps when the page is steady (shared/vision.ts, <look>);
+//  - a multi-step job? it offers Auto mode, out loud and as a notification, and waits for "yes";
+//  - links, searches and calendar events it was asked for happen straight away (shared/actions.ts).
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Camera, Check, Clock3, Mic, Monitor, Pause, Play, Square, X, Zap } from 'lucide-react';
-import { WakeLogoRibbon, type WakePhase } from '../brand/components/WakeLogoRibbon.tsx';
+import { Camera, Check, ChevronDown, ChevronUp, Clock3, Mic, Monitor, Pause, Play, Square, X } from 'lucide-react';
+import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
+import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
+import type { Actions, Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
 import { depthFor } from '../../shared/importance.ts';
+import { visionNeed } from '../../shared/vision.ts';
 import type { Cue, Run, State } from '../../shared/types.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { playCue, stopThinking } from '../lib/sound.ts';
-import { hush, isSpeaking, onSpeaking, say } from '../lib/speech.ts';
+import { configureVoice, hush, isSpeaking, onSpeaking, onVoiceNotice, say } from '../lib/speech.ts';
 import { useChat } from '../lib/useChat.ts';
 import type { WakeState } from '../lib/wake.ts';
 import { Answer } from '../components/Answer.tsx';
@@ -31,7 +39,12 @@ type Card =
   | { type: 'save-link'; url: string; title: string };
 
 type Mode = 'learn' | 'ask';
+/** Camera session: who asked (the student, the model, or an Auto run waiting on a photo) and for what. */
+type Cam = { question: string | null; auto: boolean; reqId?: string; reason?: string };
+
 const SNAP_PROMPT = 'Here’s my work. Look at it and help me with the next step.';
+const PILL_W = 368;
+const LINGER_MS = 7000;
 
 export function Presence() {
   const state = useAppState();
@@ -39,34 +52,48 @@ export function Presence() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem('cm.mode') as Mode) || 'learn');
   const [input, setInput] = useState('');
+  const [typing, setTyping] = useState(false);
   const [card, setCard] = useState<Card | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [camera, setCamera] = useState(false);
+  const [cam, setCam] = useState<Cam | null>(null);
   const [wake, setWake] = useState<WakeState>('off');
   const [wakeNote, setWakeNote] = useState<string | undefined>();
   const [partial, setPartial] = useState('');
-  const [level, setLevel] = useState({ v: 0, bins: [] as number[] });
+  const [level, setLevel] = useState(0);
   const [speaking, setSpeaking] = useState(false);
-  const [wokeAt, setWokeAt] = useState(0);
+  const [hint, setHint] = useState<string | null>(null);
+  const [detail, setDetail] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [hands, setHands] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
+  const lastLook = useRef<Look | null>(null);
+  const lastUserText = useRef('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const ears = (type: 'capture' | 'cancel' | 'muted', value?: boolean) => void invoke('ears:command', { type, value });
-  const pendingSnapQuestion = useRef<string | null>(null);
+  const mac = platform === 'darwin';
+
+  useEffect(() => void invoke<string>('platform').then(setPlatform), []);
+  useEffect(() => {
+    if (settings) configureVoice(settings);
+  }, [settings]);
 
   const cue = useCallback((c: Cue) => settingsRef.current && playCue(c, settingsRef.current), []);
-  const chat = useChat((e) => {
-    if (e === 'start') cue('think-start');
-    if (e === 'first') cue('answer-start');
-    if (e === 'error') cue('retry');
-    if (e === 'done' || e === 'error') stopThinking();
-  });
+  const onActionsRef = useRef<(a: Actions) => void>(() => {});
+  const chat = useChat(
+    (e) => {
+      if (e === 'error') cue('retry');
+      if (e === 'done' || e === 'error') stopThinking();
+    },
+    (a) => onActionsRef.current(a),
+  );
 
   const flash = useCallback((t: string) => {
     setToast(t);
-    window.setTimeout(() => setToast((x) => (x === t ? null : x)), 3200);
+    window.setTimeout(() => setToast((x) => (x === t ? null : x)), 4200);
   }, []);
   const reply = useCallback(
     (userText: string | null, text: string, speakIt = voiceTurn.current || !!settingsRef.current?.speakReplies) => {
@@ -76,18 +103,24 @@ export function Presence() {
     [chat],
   );
 
-  // ----- body background + auto height -----
+  // ----- the window is exactly the size of what it shows, pinned to the bottom-right corner -----
   useEffect(() => void (document.body.className = 'clear'), []);
   const ready = !!settings;
   useLayoutEffect(() => {
-    const el = panelRef.current; // exists once settings have loaded (the panel isn't rendered before that)
+    const el = rootRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => void invoke('presence:size', { height: Math.ceil(el.getBoundingClientRect().height) + 24 }));
+    const send = () => {
+      const r = el.getBoundingClientRect();
+      void invoke('presence:size', { width: Math.ceil(r.width), height: Math.ceil(r.height) });
+    };
+    const ro = new ResizeObserver(send);
     ro.observe(el);
+    send();
     return () => ro.disconnect();
   }, [ready]);
   // While Classmate talks, the ears ignore what they hear, so it can't wake itself up.
-  useEffect(() => onSpeaking((on) => (setSpeaking(on), ears('muted', on))), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onSpeaking((v) => (setSpeaking(v), ears('muted', v))), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onVoiceNotice(flash), [flash]);
 
   // ----- events from the main process -----
   useEffect(() => {
@@ -95,10 +128,21 @@ export function Presence() {
       on('cue', (c: Cue) => cue(c)),
       on('speak', (t: string) => settingsRef.current?.speakReplies !== false && say(t)),
       on('presence:show', ({ reason, card: c }: { reason: string; card?: Card }) => {
+        setOpen(true);
         if (c) setCard(c);
-        if (reason === 'shortcut') window.setTimeout(() => inputRef.current?.focus(), 30);
+        if (reason === 'shortcut') {
+          setTyping(true);
+          window.setTimeout(() => inputRef.current?.focus(), 40);
+        }
       }),
-      on('presence:toggle', () => void invoke('window:hide')),
+      on('presence:toggle', () => collapse()),
+      on('presence:hands', (v: boolean) => setHands(v)),
+      on('presence:orb', (v: boolean) => !v && void invoke('window:hide')),
+      on('camera:request', ({ reqId, reason }: { reqId: string; reason: string }) => {
+        setOpen(true);
+        setCam({ question: null, auto: true, reqId, reason });
+        say(reason);
+      }),
       on('stop', () => {
         chat.cancel();
         hush();
@@ -107,82 +151,152 @@ export function Presence() {
       }),
     ];
     return () => offs.forEach((f) => f());
-  }, [chat, cue]);
+  }, [chat, cue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ----- wake word (heard by the hidden ears page; see src/renderer/ears.ts) -----
   const handleRef = useRef<(text: string, voice: boolean) => void>(() => {});
   useEffect(
     () =>
-      on('ears', (e: { type: string; state?: WakeState; detail?: string; text?: string; v?: number; bins?: number[] }) => {
+      on('ears', (e: { type: string; state?: WakeState; detail?: string; text?: string; v?: number }) => {
         switch (e.type) {
           case 'state':
             setWake(e.state!);
             setWakeNote(e.detail);
-            if (e.state !== 'capturing') setPartial('');
+            if (e.state !== 'capturing') (setPartial(''), setLevel(0));
             break;
           case 'wake':
-            setWokeAt(Date.now());
             hush();
             cue('wake');
+            setOpen(true);
             void invoke('presence:focus', { focus: false });
             break;
           case 'partial':
             setPartial(e.text ?? '');
             break;
           case 'level':
-            setLevel({ v: e.v ?? 0, bins: e.bins ?? [] });
+            setLevel(e.v ?? 0);
             break;
           case 'command':
-            if (!e.text) cue('dismiss');
-            else {
+            if (e.text) {
               cue('listen-commit');
               handleRef.current(e.text, true);
             }
             break;
           case 'unavailable':
-            chat.local(null, 'Turn on “Hey Classmate” in Settings → Voice first (it downloads a small offline speech model once).');
+            flash('Turn on “Hey Classmate” in Classmate → Settings → Voice (a small offline speech model downloads once).');
             break;
         }
       }),
-    [chat, cue],
+    [cue, flash],
   );
-
-  const phase: WakePhase = wake === 'capturing' ? 'listening' : Date.now() - wokeAt < 500 ? 'waking' : chat.busy || speaking ? 'guiding' : 'dormant';
-  const ribbonLevel = wake === 'capturing' ? level.v : speaking ? 0.35 + 0.25 * Math.sin(Date.now() / 140) : chat.busy ? 0.18 : 0;
 
   // ----- asking the model -----
   const ask = useCallback(
     (text: string, opts: { image?: { base64: string; mediaType: 'image/jpeg' | 'image/png' }; mode?: Mode } = {}) => {
       const s = settingsRef.current;
-      chat.send(text, { mode: opts.mode ?? (opts.image ? 'learn' : mode), image: opts.image, wantsAnswer: wantsAnswerNow(text), speak: voiceTurn.current || !!s?.speakReplies });
+      setDetail(false);
+      // Spoken answers stay short (quick) unless they're working something through (learn).
+      const learn = !!opts.image || /\b(explain|how do (?:i|you)|walk me|help me (?:understand|with|solve)|stuck|step by step|why does|practice|quiz me)\b/i.test(text);
+      chat.send(text, { mode: opts.mode ?? (learn ? 'learn' : 'ask'), image: opts.image, wantsAnswer: wantsAnswerNow(text), speak: voiceTurn.current || !!s?.speakReplies });
     },
-    [chat, mode],
+    [chat],
   );
 
   const runAgent = useCallback(
     async (m: 'auto' | 'act', task: string) => {
       try {
         await invoke('agent:start', { mode: m, task });
-        if (m === 'auto') reply(null, 'On it. I’ll work while you’re away and ping you when it’s done. Press ⌥⇧Esc any time to stop me.');
+        if (m === 'auto') reply(null, `On it. I’ll ping you when it’s done. ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'} stops me any time.`);
         setCard(null);
       } catch (e) {
         reply(null, errorText(e));
         cue('retry');
       }
     },
-    [cue, reply],
+    [cue, mac, reply],
   );
 
   const snapScreen = useCallback(
     async (question: string) => {
+      lastLook.current = 'screen';
       try {
         const shot = await invoke<{ base64: string; mediaType: 'image/jpeg' }>('screen:capture');
         ask(question, { image: shot, mode: 'learn' });
       } catch (e) {
-        reply(question, `I couldn’t see your screen: ${errorText(e)} Check Settings → Permissions → Screen.`);
+        reply(question, `I couldn’t see your screen: ${errorText(e)}`);
       }
     },
     [ask, reply],
+  );
+
+  /** Open the camera on its own: say so once, then snap when the page holds still. */
+  const lookAtPaper = useCallback(
+    (question: string | null, line = 'Hold your paper up to the camera. I’ll snap it when it’s steady.') => {
+      lastLook.current = 'camera';
+      setOpen(true);
+      setCam({ question, auto: true });
+      say(line);
+    },
+    [],
+  );
+
+  // The model asked for something in its reply (shared/actions.ts).
+  onActionsRef.current = (a: Actions) => {
+    const s = settingsRef.current;
+    const last = chat.msgs[chat.msgs.length - 1];
+    const prevUser = [...chat.msgs].reverse().find((m) => m.role === 'user');
+    if (a.look && s?.autoLook !== false && !prevUser?.image) {
+      if (a.look === 'camera') lookAtPaper(lastUserText.current || null, '');
+      else void snapScreen(lastUserText.current || 'Look at my screen and help me with what I’m working on.');
+    }
+    for (const l of a.links) void invoke<string>('links:add', l).then(() => flash(`Saved link “${l.name}”. Say “open ${l.name}” any time.`)).catch((e) => flash(errorText(e)));
+    for (const o of a.open) void (/^https?:\/\//i.test(o) ? invoke('open:url', o) : invoke('open:target', o)).catch(() => {});
+    for (const ev of a.events) void invoke<string>('calendar:add', ev).then(flash).catch((e) => flash(errorText(e)));
+    if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
+    if (last && extractRich(last.text).visuals.length) setDetail(true);
+  };
+
+  /** "Want me to run this on Auto?" on screen, out loud, and as a notification if they're in another app. */
+  const offerAuto = useCallback((task: string) => {
+    setOpen(true);
+    setCard({ type: 'auto-confirm', task });
+    cue('guardrail');
+    if (!document.hasFocus() && 'Notification' in window) {
+      const n = new Notification('Run this on Auto?', { body: task, silent: true });
+      n.onclick = () => void invoke('presence:focus', { focus: true });
+    }
+  }, [cue]);
+
+  // After Classmate asks a yes/no out loud, listen for the answer without needing "Hey Classmate" again.
+  const awaitingAnswer = card?.type === 'auto-confirm' || card?.type === 'confirm' || card?.type === 'briefing-offer';
+  const listenedFor = useRef<Card | null>(null);
+  useEffect(() => {
+    if (!awaitingAnswer || speaking || wake !== 'armed' || listenedFor.current === card) return;
+    listenedFor.current = card;
+    const t = window.setTimeout(() => ears('capture'), 350);
+    return () => window.clearTimeout(t);
+  }, [awaitingAnswer, card, speaking, wake]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const answerCard = useCallback(
+    async (yes: boolean): Promise<boolean> => {
+      if (!card) return false;
+      if (card.type === 'auto-confirm') {
+        if (yes) await runAgent('auto', card.task);
+        else (setCard(null), reply(null, 'Okay, I won’t.', false));
+        return true;
+      }
+      if (card.type === 'confirm') {
+        void invoke('agent:confirm', { runId: card.runId, ok: yes });
+        setCard(null);
+        return true;
+      }
+      if (card.type === 'briefing-offer') {
+        setCard(yes ? { type: 'briefing-depth', runId: card.runId } : null);
+        return true;
+      }
+      return false;
+    },
+    [card, reply, runAgent],
   );
 
   const handle = useCallback(
@@ -191,13 +305,17 @@ export function Presence() {
       if (!text) return;
       voiceTurn.current = voice;
       setInput('');
+      setTyping(false);
+      setOpen(true);
       const intent = parseDesktopIntent(text);
+      if ((intent.kind === 'yes' || intent.kind === 'no') && (await answerCard(intent.kind === 'yes'))) return;
       switch (intent.kind) {
         case 'stop':
           chat.cancel();
           hush();
           await invoke('agent:stop');
           setCard(null);
+          setCam(null);
           return;
         case 'done': {
           if (card?.type === 'reminder') {
@@ -217,28 +335,26 @@ export function Presence() {
           return reply(text, 'Opening your notes.');
         case 'sketch':
           await invoke('window:open', 'sketch');
-          void invoke('window:hide');
-          return;
+          return collapse();
         case 'camera':
-          pendingSnapQuestion.current = /paper|work|math|problem/i.test(text) ? text : null;
-          setCamera(true);
-          return reply(text, 'Camera’s on. Hold your paper up and say “click the picture” when it’s in frame.');
+          lastUserText.current = text;
+          return lookAtPaper(/paper|work|math|problem|sheet|notebook/i.test(text) ? text : null);
         case 'capture':
-          if (camera) return void document.dispatchEvent(new Event('cm-snap'));
+          if (cam) return void document.dispatchEvent(new Event('cm-snap'));
           return snapScreen('Here’s my screen. Help me with what I’m working on.');
         case 'screen':
+          lastUserText.current = text;
           return snapScreen(intent.question);
+        case 'search':
+          await invoke('open:search', { query: intent.query, site: intent.site });
+          return reply(text, `Searching ${intent.site === 'youtube' ? 'YouTube' : 'Google'} for ${intent.query}.`);
         case 'pomodoroSetup':
           setCard({ type: 'pomo-setup' });
           return reply(text, 'How long do you want to focus, and how long a break? Or go with your normal.');
-        case 'pomodoro': {
-          const r = await invoke<string>('pomodoro:start', { work: intent.work, rest: intent.rest, rounds: intent.rounds, save: false });
-          return reply(text, r);
-        }
-        case 'timer': {
-          const r = await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer' });
-          return reply(text, r);
-        }
+        case 'pomodoro':
+          return reply(text, await invoke<string>('pomodoro:start', { work: intent.work, rest: intent.rest, rounds: intent.rounds, save: false }));
+        case 'timer':
+          return reply(text, await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer' }));
         case 'reminder': {
           const r = await invoke<{ say: string }>('tasks:add', intent.text);
           cue('seal');
@@ -246,7 +362,7 @@ export function Presence() {
         }
         case 'saveLink': {
           const tab = intent.url ? { url: intent.url, title: '' } : await invoke<{ url: string; title: string } | null>('browser:tab');
-          if (!tab?.url) return reply(text, 'I couldn’t find a link. Open the page in your browser (or copy its address) and try again.');
+          if (!tab?.url) return reply(text, 'I couldn’t find a link. Open the page in your browser, or copy its address, and try again.');
           if (!intent.name) {
             setCard({ type: 'save-link', url: tab.url, title: tab.title });
             return reply(text, 'What should I call it?');
@@ -269,17 +385,48 @@ export function Presence() {
             return reply(text, errorText(e));
           }
         case 'auto':
-          setCard({ type: 'auto-confirm', task: intent.task || text });
+          offerAuto(intent.task || text);
           return reply(text, 'Want me to run this on Auto?');
         case 'act':
           return runAgent('act', intent.task);
-        case 'ask':
+        case 'yes':
+        case 'no':
+        case 'ask': {
+          lastUserText.current = text;
+          // Decide whether to look first: paper → camera, screen → screenshot, otherwise just answer.
+          const need = settingsRef.current?.autoLook !== false ? visionNeed(text, lastLook.current) : null;
+          if (need === 'camera') return lookAtPaper(text);
+          if (need === 'screen') return snapScreen(text);
           return ask(text);
+        }
       }
     },
-    [ask, camera, card, chat, cue, reply, runAgent, snapScreen, state],
+    [answerCard, ask, cam, card, chat, cue, lookAtPaper, offerAuto, reply, runAgent, snapScreen, state], // eslint-disable-line react-hooks/exhaustive-deps
   );
   handleRef.current = (t, v) => void handle(t, v);
+
+  // ----- folding back into the icon -----
+  const activeRun = state?.runs.find((r) => r.status === 'running' || r.status === 'paused' || r.status === 'waiting');
+  const pomodoroOn = !!state?.pomodoro && phaseAt(state.pomodoro, Date.now()).phase !== 'done';
+  const capturing = wake === 'capturing';
+  const busyish = capturing || chat.busy || speaking || !!card || !!cam || typing || detail || hover || !!activeRun;
+  function collapse() {
+    setTyping(false);
+    setDetail(false);
+    setCard(null);
+    setCam(null);
+    setOpen(false);
+    hush();
+    if (!settingsRef.current?.showOrb) void invoke('window:hide');
+  }
+  useEffect(() => {
+    if (!open || busyish) return;
+    const t = window.setTimeout(() => {
+      setOpen(false);
+      if (!settingsRef.current?.showOrb) void invoke('window:hide');
+    }, LINGER_MS);
+    return () => window.clearTimeout(t);
+  }, [open, busyish]);
 
   // ----- keyboard -----
   useEffect(() => {
@@ -288,129 +435,212 @@ export function Presence() {
       if (chat.busy || isSpeaking()) {
         chat.cancel();
         hush();
-        cue('barge-in');
-      } else if (camera) setCamera(false);
+      } else if (cam) closeCamera();
       else if (card) setCard(null);
-      else void invoke('window:hide');
+      else collapse();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [camera, card, chat, cue]);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mic = () => {
-    if (wake === 'capturing') return ears('cancel');
+    if (capturing) return ears('cancel');
     hush();
-    cue('listen-heard');
+    setOpen(true);
     ears('capture'); // answers "unavailable" if the voice model isn't set up
   };
+  const closeCamera = () => {
+    if (cam?.reqId) void invoke('camera:result', { reqId: cam.reqId, base64: null });
+    setCam(null);
+  };
+  const startTyping = () => {
+    setOpen(true);
+    setTyping(true);
+    void invoke('presence:focus', { focus: true });
+    window.setTimeout(() => inputRef.current?.focus(), 40);
+  };
 
-  const activeRun = state?.runs.find((r) => r.status === 'running' || r.status === 'paused' || r.status === 'waiting');
-  const visibleMsgs = chat.msgs.slice(-6);
-  const thread = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [chat.msgs]);
+  const lastAnswer = [...chat.msgs].reverse().find((m) => m.role === 'assistant');
+  const answerHasMore = !!lastAnswer && !lastAnswer.streaming && !lastAnswer.error && (() => {
+    const r = extractRich(lastAnswer.text);
+    return r.visuals.length > 0 || r.choices.length > 0 || !!r.timerMinutes || plainText(r.visible).length > 150;
+  })();
+  const caption = useMemo(() => {
+    if (hint) return { text: hint, tone: 'hint' as const };
+    if (capturing) return { text: partial || 'Listening…', tone: partial ? ('live' as const) : ('quiet' as const) };
+    if (cam) return { text: cam.reason || (cam.auto ? 'Hold your page up. I’ll snap when it’s steady.' : 'Camera is on.'), tone: 'quiet' as const };
+    if (activeRun && hands) return { text: `${activeRun.mode === 'auto' ? 'Auto' : 'Working'} · ${lastStep(activeRun)}`, tone: 'quiet' as const };
+    if (toast) return { text: toast, tone: 'quiet' as const };
+    if (lastAnswer?.streaming && !lastAnswer.text) return { text: 'Thinking…', tone: 'quiet' as const };
+    if (lastAnswer) return { text: lastAnswer.error ? lastAnswer.text : plainText(extractRich(lastAnswer.text).visible).replace(/\s+/g, ' '), tone: lastAnswer.error ? ('error' as const) : ('live' as const) };
+    if (wake === 'error' && wakeNote) return { text: wakeNote, tone: 'error' as const };
+    return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : 'Click here to type a question', tone: 'quiet' as const };
+  }, [activeRun, cam, capturing, hands, hint, lastAnswer, partial, toast, wake, wakeNote]);
 
   if (!settings) return null;
+  const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || !!activeRun;
+  const shortcut = mac ? '⌥⇧Space' : 'Alt+Shift+Space';
+  const tip = (t: string | null) => () => setHint(t);
+
   return (
-    <div className="flex justify-center px-3 pt-2">
-      <motion.div
-        ref={panelRef}
-        initial={{ opacity: 0, y: -10, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-        className="w-full max-w-[596px] overflow-hidden rounded-[22px] border border-white/10 bg-[#141618]/95 text-white shadow-[0_18px_50px_-12px_rgba(0,0,0,0.55)] backdrop-blur-xl"
-      >
-        {/* input row */}
-        <div className="drag flex items-center gap-2 px-3 py-2.5">
-          <div className="grid h-9 w-[86px] shrink-0 place-items-center">
-            <WakeLogoRibbon phase={phase} audioLevel={Math.max(0, ribbonLevel)} spectrumBins={wake === 'capturing' ? level.bins : undefined} surfaceTone="obsidian" />
-          </div>
-          <form
-            className="no-drag flex-1"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handle(input, false);
-            }}
+    <div ref={rootRef} className="inline-flex flex-col items-end gap-2 p-1.5" onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))}>
+      <AnimatePresence initial={false}>
+        {expanded && (cam || card || (detail && lastAnswer)) && (
+          <motion.div
+            key="stack"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+            style={{ width: PILL_W }}
+            className="glass overflow-hidden rounded-[18px] text-white"
           >
-            <input
-              ref={inputRef}
-              autoFocus
-              value={wake === 'capturing' ? partial : input}
-              readOnly={wake === 'capturing'}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={wake === 'capturing' ? 'Listening…' : wake === 'armed' ? 'Say “Hey Classmate”, or type…' : 'Ask Classmate anything…'}
-              className="w-full bg-transparent text-[15px] text-white placeholder:text-white/40 focus:outline-none"
-            />
-          </form>
-          <div className="no-drag flex items-center gap-0.5">
-            <Seg value={mode} onChange={(m) => (setMode(m), localStorage.setItem('cm.mode', m))} />
-            <Btn title="Talk (or say “Hey Classmate”)" active={wake === 'capturing'} onClick={mic}><Mic size={16} /></Btn>
-            <Btn title="Camera: work on paper" active={camera} onClick={() => setCamera((c) => !c)}><Camera size={16} /></Btn>
-            <Btn title="Look at my screen" onClick={() => void snapScreen(input.trim() || 'Look at my screen and help me with what I’m working on.')}><Monitor size={16} /></Btn>
-            <Btn title="Hide (Esc)" onClick={() => void invoke('window:hide')}><X size={16} /></Btn>
-          </div>
-        </div>
-        {wakeNote && wake === 'error' && <div className="px-4 pb-2 text-[12px] text-[#ffb59e]">{wakeNote}</div>}
+            {cam && (
+              <CameraPanel
+                key={cam.reqId ?? 'cam'}
+                auto={cam.auto}
+                onClose={closeCamera}
+                onSnap={(img) => {
+                  setCam(null);
+                  if (cam.reqId) return void invoke('camera:result', { reqId: cam.reqId, base64: img.base64 });
+                  ask(cam.question ?? SNAP_PROMPT, { image: img, mode: 'learn' });
+                }}
+              />
+            )}
+            {card && <CardView card={card} state={state} close={() => setCard(null)} setCard={setCard} reply={reply} ask={ask} runAgent={runAgent} cue={cue} />}
+            {detail && lastAnswer && !card && !cam && (
+              <div className="no-drag max-h-[52vh] overflow-y-auto px-4 py-3 text-white/95">
+                <Answer m={lastAnswer} tone="dark" onToast={flash} onChoice={(c) => void handle(c, false)} />
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-        <PomodoroStrip state={state} />
-        {activeRun && <RunStrip run={activeRun} />}
-
-        <AnimatePresence>{camera && <CameraPanel key="cam" onClose={() => setCamera(false)} onSnap={(img) => {
-          cue('vision-lock');
-          setCamera(false);
-          ask(pendingSnapQuestion.current ?? SNAP_PROMPT, { image: img, mode: 'learn' });
-          pendingSnapQuestion.current = null;
-        }} />}</AnimatePresence>
-
-        {card && <CardView card={card} state={state} close={() => setCard(null)} setCard={setCard} reply={reply} ask={ask} runAgent={runAgent} cue={cue} />}
-
-        {visibleMsgs.length > 0 && (
-          <div ref={thread} style={{ maxHeight: Math.round(window.screen.availHeight * 0.55) }} className="no-drag space-y-3 overflow-y-auto border-t border-white/[0.07] px-4 py-3">
-            {visibleMsgs.map((m) =>
-              m.role === 'user' ? (
-                <div key={m.id} className="flex justify-end">
-                  <div className="max-w-[80%] rounded-2xl rounded-br-md bg-white/[0.09] px-3 py-1.5 text-[13.5px] text-white/90">
-                    {m.image && <img src={m.image} alt="" className="mb-1.5 max-h-28 rounded-lg" />}
-                    {m.text}
-                  </div>
-                </div>
-              ) : (
-                <div key={m.id} className="rise text-white/95">
-                  <Answer m={m} tone="dark" onToast={flash} onChoice={(c) => void handle(c, false)} />
-                </div>
-              ),
+      {expanded ? (
+        <motion.div
+          layout
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+          style={{ width: PILL_W }}
+          className="glass flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-white"
+        >
+          <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
+          <div className="min-w-0 flex-1">
+            {typing && !capturing ? (
+              <form
+                className="no-drag"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handle(input, false);
+                }}
+              >
+                <input
+                  ref={inputRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onBlur={() => !input && setTyping(false)}
+                  placeholder="Ask Classmate…"
+                  aria-label="Ask Classmate"
+                  className="w-full bg-transparent text-[14px] text-white placeholder:text-white/40 focus:outline-none"
+                />
+              </form>
+            ) : (
+              <button
+                className="no-drag block w-full text-left"
+                onClick={() => (answerHasMore ? setDetail((d) => !d) : startTyping())}
+                title={answerHasMore ? 'Show the whole answer' : 'Type a question'}
+              >
+                <Caption text={caption.text} tone={caption.tone} />
+              </button>
             )}
           </div>
-        )}
-        {toast && <div className="border-t border-white/[0.07] px-4 py-2 text-[12.5px] text-white/70">{toast}</div>}
-      </motion.div>
+          <div className="no-drag flex shrink-0 items-center">
+            {answerHasMore && !typing && <Icon label={detail ? 'Hide the answer' : 'Show the whole answer'} onHover={tip(detail ? 'Hide the full answer' : 'Show diagrams and the full answer')} onClick={() => setDetail((d) => !d)}>{detail ? <ChevronDown size={15} /> : <ChevronUp size={15} />}</Icon>}
+            {(chat.busy || speaking) && <Icon label="Stop talking" onHover={tip('Stop · Esc')} onClick={() => (chat.cancel(), hush())}><Square size={12} /></Icon>}
+            {!chat.busy && !speaking && (
+              <>
+                <Icon label="Talk" active={capturing} onHover={tip(capturing ? 'Listening · click to stop' : 'Talk to Classmate')} onClick={mic}><Mic size={15} /></Icon>
+                <Icon label="Look at my paper" active={!!cam} onHover={tip('Camera · show Classmate your paper')} onClick={() => (cam ? closeCamera() : lookAtPaper(input.trim() || null, ''))}><Camera size={15} /></Icon>
+                <Icon label="Look at my screen" onHover={tip('Screen · Classmate looks at what you’re working on')} onClick={() => void snapScreen(input.trim() || 'Look at my screen and help me with what I’m working on.')}><Monitor size={15} /></Icon>
+              </>
+            )}
+            <Icon label="Close" onHover={tip('Fold away · Esc')} onClick={collapse}><X size={15} /></Icon>
+          </div>
+        </motion.div>
+      ) : (
+        <div className="flex items-center gap-2">
+          {pomodoroOn && <PomodoroChip state={state} />}
+          <Orb size={44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />
+        </div>
+      )}
+
+      {expanded && (pomodoroOn || (activeRun && !hands)) && (
+        <div style={{ width: PILL_W }} className="glass overflow-hidden rounded-[16px] text-white">
+          <PomodoroStrip state={state} />
+          {activeRun && !hands && <RunStrip run={activeRun} />}
+        </div>
+      )}
     </div>
   );
 }
 
-function Btn({ children, title, onClick, active }: { children: React.ReactNode; title: string; onClick: () => void; active?: boolean }) {
+const lastStep = (run: Run) => ([...run.steps].reverse().find((s) => s.kind !== 'action') ?? run.steps[run.steps.length - 1])?.text ?? run.task;
+
+/** The Classmate mark in a small dark disc. A thin ring shows state; nothing moves unless you're talking to it. */
+function Orb({ size, state, level, armed, onClick, label, onHover }: { size: number; state: 'idle' | 'listening' | 'thinking' | 'speaking'; level: number; armed: boolean; onClick: () => void; label: string; onHover?: () => void }) {
+  const ring = state === 'listening' ? 'ring-[#E86A42]' : state === 'thinking' ? 'ring-[#E86A42]/50' : state === 'speaking' ? 'ring-white/35' : 'ring-white/10';
   return (
-    <button title={title} aria-label={title} onClick={onClick} className={`grid h-8 w-8 place-items-center rounded-xl transition ${active ? 'bg-ember text-white' : 'text-white/60 hover:bg-white/10 hover:text-white'}`}>
+    <button
+      onClick={onClick}
+      onMouseEnter={onHover}
+      title={label}
+      aria-label={label}
+      className={`no-drag relative grid shrink-0 place-items-center rounded-full bg-[#15171A] shadow-[0_6px_20px_-6px_rgba(0,0,0,0.6)] ring-1 transition-[box-shadow,transform] duration-150 hover:scale-[1.04] ${ring}`}
+      style={{ width: size, height: size, boxShadow: state === 'listening' ? `0 0 0 ${2 + level * 7}px rgba(232,106,66,${0.18 + level * 0.25})` : undefined }}
+    >
+      <ClassmateMarkSeal progress={1} darkMode size={Math.round(size * 0.56)} />
+      {armed && state === 'idle' && <span className="absolute bottom-[3px] right-[3px] h-2 w-2 rounded-full border border-[#15171A] bg-[#34D399]" title="Listening for “Hey Classmate”" />}
+    </button>
+  );
+}
+
+function Caption({ text, tone }: { text: string; tone: 'live' | 'quiet' | 'hint' | 'error' }) {
+  // Long answers: show the end of what's being said, the way live captions do.
+  const shown = text.length > 140 ? `…${text.slice(-138)}` : text;
+  const color = tone === 'live' ? 'text-white/92' : tone === 'error' ? 'text-[#ffb59e]' : tone === 'hint' ? 'text-white/75' : 'text-white/50';
+  return <div className={`line-clamp-2 text-[13px] leading-[1.3] ${color}`}>{shown}</div>;
+}
+
+function Icon({ children, label, onClick, active, onHover }: { children: React.ReactNode; label: string; onClick: () => void; active?: boolean; onHover?: () => void }) {
+  return (
+    <button
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      onMouseEnter={onHover}
+      className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${active ? 'bg-[#D85934] text-white' : 'text-white/55 hover:bg-white/10 hover:text-white'}`}
+    >
       {children}
     </button>
   );
 }
 
-function Seg({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+function PomodoroChip({ state }: { state: State | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const p = state?.pomodoro;
+  if (!p) return null;
+  const ph = phaseAt(p, now);
+  if (ph.phase === 'done') return null;
   return (
-    <div className="mr-1 flex rounded-xl bg-white/[0.07] p-0.5 text-[11.5px]" role="radiogroup" aria-label="Mode">
-      {(
-        [
-          ['learn', 'Learn', <BookOpen key="l" size={12} />],
-          ['ask', 'Quick', <Zap key="q" size={12} />],
-        ] as const
-      ).map(([m, label, icon]) => (
-        <button key={m} role="radio" aria-checked={value === m} title={m === 'learn' ? 'Learn: walks you through it' : 'Quick: short, direct answers'} onClick={() => onChange(m)} className={`flex items-center gap-1 rounded-[10px] px-2 py-1 ${value === m ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white/80'}`}>
-          {icon}
-          {label}
-        </button>
-      ))}
+    <div className="glass flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] text-white" title={ph.phase === 'work' ? 'Focus time left' : 'Break time left'}>
+      <Clock3 size={12} className={ph.phase === 'work' ? 'text-[#E86A42]' : 'text-[#7fd1a8]'} />
+      <span className="tabular-nums">{mmss(ph.remainingMs)}</span>
     </div>
   );
 }
@@ -426,39 +656,44 @@ function PomodoroStrip({ state }: { state: State | null }) {
   const ph = phaseAt(p, now);
   if (ph.phase === 'done') return null;
   return (
-    <div className="no-drag flex items-center gap-2 border-t border-white/[0.07] px-4 py-2 text-[12.5px]">
-      <Clock3 size={14} className={ph.phase === 'work' ? 'text-ember' : 'text-[#7fd1a8]'} />
-      <span className="font-medium">{ph.phase === 'work' ? p.label ?? 'Focus' : 'Break'}</span>
+    <div className="no-drag flex items-center gap-2 px-4 py-2 text-[12.5px]">
+      <Clock3 size={14} className={ph.phase === 'work' ? 'text-[#E86A42]' : 'text-[#7fd1a8]'} />
+      <span className="font-medium">{ph.phase === 'work' ? (p.label ?? 'Focus') : 'Break'}</span>
       <span className="tabular-nums text-white/70">{mmss(ph.remainingMs)}</span>
       {p.rounds > 1 && <span className="text-white/40">round {ph.round} of {p.rounds}</span>}
       <div className="flex-1" />
-      <button onClick={() => void invoke('pomodoro:stop')} className="rounded-lg px-2 py-0.5 text-white/60 hover:bg-white/10 hover:text-white">End</button>
+      <button title="End the timer" onClick={() => void invoke('pomodoro:stop')} className="rounded-lg px-2 py-0.5 text-white/60 hover:bg-white/10 hover:text-white">End</button>
     </div>
   );
 }
 
 function RunStrip({ run }: { run: Run }) {
-  const last = [...run.steps].reverse().find((s) => s.kind !== 'action') ?? run.steps[run.steps.length - 1];
   return (
-    <div className="no-drag flex items-center gap-2 border-t border-white/[0.07] px-4 py-2 text-[12.5px]">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${run.status === 'running' ? 'animate-pulse bg-ember' : 'bg-white/40'}`} />
+    <div className="no-drag flex items-center gap-2 border-t border-white/[0.07] px-4 py-2 text-[12.5px] first:border-t-0">
+      <span className={`h-2 w-2 shrink-0 rounded-full ${run.status === 'running' ? 'bg-[#E86A42]' : 'bg-white/40'}`} />
       <span className="shrink-0 font-medium">{run.mode === 'auto' ? 'Auto' : 'On screen'}</span>
-      <span className="truncate text-white/60">{last?.text ?? run.task}</span>
+      <span className="truncate text-white/60">{lastStep(run)}</span>
       <div className="flex-1" />
       {run.status === 'paused' ? (
-        <button onClick={() => void invoke('agent:resume', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-white/10"><Play size={12} /> Resume</button>
+        <button title="Let Classmate carry on" onClick={() => void invoke('agent:resume', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-white/10"><Play size={12} /> Resume</button>
       ) : (
-        <button onClick={() => void invoke('agent:pause', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-white/70 hover:bg-white/10"><Pause size={12} /> Pause</button>
+        <button title="Pause Classmate’s hands" onClick={() => void invoke('agent:pause', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-white/70 hover:bg-white/10"><Pause size={12} /> Pause</button>
       )}
-      <button onClick={() => void invoke('agent:stop', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[#ffb59e] hover:bg-white/10"><Square size={11} /> Stop</button>
+      <button title="Stop this run" onClick={() => void invoke('agent:stop', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[#ffb59e] hover:bg-white/10"><Square size={11} /> Stop</button>
     </div>
   );
 }
 
-function CameraPanel({ onClose, onSnap }: { onClose: () => void; onSnap: (img: { base64: string; mediaType: 'image/jpeg' }) => void }) {
+/**
+ * The camera. With `auto`, it snaps by itself once the page has been held still for a moment (small, bright enough,
+ * not moving), so the student never has to reach for a button with paper in their hands.
+ */
+function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => void; onSnap: (img: { base64: string; mediaType: 'image/jpeg' }) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [steady, setSteady] = useState(0); // 0..1, how close to the auto-snap
   const [flash, setFlash] = useState(false);
+  const snapped = useRef(false);
   useEffect(() => {
     let stream: MediaStream | null = null;
     navigator.mediaDevices
@@ -467,46 +702,81 @@ function CameraPanel({ onClose, onSnap }: { onClose: () => void; onSnap: (img: {
         stream = s;
         if (video.current) video.current.srcObject = s;
       })
-      .catch((e: Error) => setErr(e.name === 'NotAllowedError' ? 'Camera access is off for Classmate. Turn it on in Settings → Permissions.' : 'No camera found.'));
+      .catch((e: Error) => setErr(e.name === 'NotAllowedError' ? 'Camera access is off for Classmate. Turn it on in Classmate → Settings → Permissions.' : 'No camera found.'));
     return () => stream?.getTracks().forEach((t) => t.stop());
   }, []);
   const snap = useCallback(() => {
     const v = video.current;
-    if (!v || !v.videoWidth) return;
+    if (!v || !v.videoWidth || snapped.current) return;
+    snapped.current = true;
     const scale = Math.min(1, 1568 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(v.videoWidth * scale);
     c.height = Math.round(v.videoHeight * scale);
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
     setFlash(true);
-    window.setTimeout(() => onSnap({ base64: c.toDataURL('image/jpeg', 0.86).split(',')[1], mediaType: 'image/jpeg' }), 160);
+    window.setTimeout(() => onSnap({ base64: c.toDataURL('image/jpeg', 0.86).split(',')[1], mediaType: 'image/jpeg' }), 140);
   }, [onSnap]);
   useEffect(() => {
     const f = () => snap();
     document.addEventListener('cm-snap', f);
     return () => document.removeEventListener('cm-snap', f);
   }, [snap]);
+  // Steadiness: compare tiny greyscale frames; ~1.2 s of little change (after a 1.5 s settle) and enough light → snap.
+  useEffect(() => {
+    if (!auto) return;
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 36;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    let prev: Uint8ClampedArray | null = null;
+    let still = 0;
+    const started = Date.now();
+    const t = window.setInterval(() => {
+      const v = video.current;
+      if (!v || !v.videoWidth || snapped.current) return;
+      g.drawImage(v, 0, 0, 64, 36);
+      const d = g.getImageData(0, 0, 64, 36).data;
+      let diff = 0;
+      let light = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const y = (d[i] + d[i + 1] + d[i + 2]) / 3;
+        light += y;
+        if (prev) diff += Math.abs(y - prev[i]);
+      }
+      const n = d.length / 4;
+      prev = new Uint8ClampedArray(d.length);
+      for (let i = 0; i < d.length; i += 4) prev[i] = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      const calm = diff / n < 4.5 && light / n > 45;
+      still = calm && Date.now() - started > 1500 ? still + 1 : 0;
+      setSteady(Math.min(1, still / 6));
+      if (still >= 6) snap();
+    }, 200);
+    return () => window.clearInterval(t);
+  }, [auto, snap]);
   return (
-    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="no-drag border-t border-white/[0.07] px-4 py-3">
+    <div className="no-drag px-3 pb-3 pt-3">
       {err ? (
-        <div className="text-[13px] text-[#ffb59e]">{err}</div>
+        <div className="px-1 text-[13px] text-[#ffb59e]">{err}</div>
       ) : (
-        <div className="relative overflow-hidden rounded-2xl bg-black">
-          <video ref={video} autoPlay playsInline muted className="block max-h-[300px] w-full object-contain" />
-          {flash && <div className="absolute inset-0 animate-[cm-rise_.2s_reverse] bg-white" />}
+        <div className="relative overflow-hidden rounded-xl bg-black">
+          <video ref={video} autoPlay playsInline muted className="block aspect-video w-full object-cover" />
+          {auto && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10"><div className="h-full bg-[#E86A42] transition-[width] duration-200" style={{ width: `${steady * 100}%` }} /></div>}
+          {flash && <div className="absolute inset-0 bg-white/80" />}
         </div>
       )}
       <div className="mt-2 flex items-center gap-2">
-        <button onClick={snap} disabled={!!err} className="flex items-center gap-1.5 rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium disabled:opacity-40">
-          <Camera size={14} /> Click the picture
+        <button title="Take the photo now" onClick={snap} disabled={!!err} className="flex items-center gap-1.5 rounded-full bg-[#D85934] px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40">
+          <Camera size={13} /> Snap
         </button>
-        <span className="text-[12px] text-white/50">or say “click the picture”</span>
+        <span className="text-[11.5px] text-white/45">{auto ? 'Hold it still, or say “snap”' : 'or say “snap”'}</span>
         <div className="flex-1" />
-        <button onClick={onClose} className="rounded-xl px-3 py-1.5 text-[13px] text-white/60 hover:bg-white/10">Close</button>
+        <button title="Close the camera" onClick={onClose} className="rounded-full px-3 py-1.5 text-[12.5px] text-white/60 hover:bg-white/10">Close</button>
       </div>
-    </motion.div>
+    </div>
   );
 }
+
 
 type CardProps = {
   card: Card;
@@ -538,7 +808,7 @@ function CardView(p: CardProps) {
   switch (card.type) {
     case 'reminder':
       return wrap(
-        '⏰ Reminder',
+        'Reminder',
         <>
           <div className="chime text-[15px]">{card.title}</div>
           <div className="text-[12.5px] text-white/55">Do it now, and check it off when you’re done.</div>
@@ -590,14 +860,14 @@ function CardView(p: CardProps) {
         </>,
       );
     case 'done':
-      return wrap('Done ✓', <div className="text-[13.5px] text-white/85">{card.text}</div>);
+      return wrap('Done', <div className="text-[13.5px] text-white/85">{card.text}</div>);
     case 'error':
       return wrap('Something went wrong', <div className="text-[13px] text-[#ffb59e]">{card.text}</div>);
     case 'pomodoro':
       return wrap(card.title, <div className="text-[13px] text-white/70">{card.body}</div>, true);
     case 'briefing-offer':
       return wrap(
-        'Auto mode finished ✓',
+        'Auto mode finished',
         <>
           <div className="text-[13.5px] text-white/85">{card.text}</div>
           <div className="mt-2 text-[13px]">Want a briefing of what’s done and the key learning points?</div>

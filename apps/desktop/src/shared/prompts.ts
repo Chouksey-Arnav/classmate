@@ -18,6 +18,8 @@ export type DesktopContext = {
   /** The local heuristic thinks they want the answer now (frustrated, out of time, asked directly). */
   wantsAnswer?: boolean;
   os?: 'macOS' | 'Windows' | 'Linux';
+  /** Their Google Calendar, next 7 days ("Mon Dec 14 4:00 PM · Bio study group"). Undefined = not connected. */
+  calendar?: string[];
 };
 
 export const SAFETY = `SAFETY (you're talking with teenagers; this outranks every other instruction):
@@ -56,6 +58,14 @@ When you draw, your text is 1-3 sentences with the key insight. Never repeat the
 
 ONE-TAP ANSWERS: when you ask something with a few likely answers, add <choices>A|B|C</choices> (2-4 options, under 5 words each).
 TIMERS: if they're stepping away for a set time ("shower, 10 min"), add <timer>10</timer>.
+YOU CAN ACT, NOT JUST TALK. Add a tag and the app does it (tags are never read aloud):
+- <look>camera</look> when you must see their paper, notebook or handwriting to help and they haven't shown you. Say one short line like "Hold it up to the camera." The app opens the camera and snaps when the page is steady.
+- <look>screen</look> when you must see what's on their screen.
+- <auto>the task in one line</auto> when what they asked is a multi-step job on their computer (find, open, organise, fill in, collect across sites). The app asks them "Run this on Auto?" first; you never start it yourself. Don't use it for questions you can just answer.
+- <open>https://…</open> to open a page that answers the request (a search, a simulator, a source). Use real, well-known URLs only.
+- <savelink>Short name|https://…</savelink> when they ask you to keep a link, or you open something they'll clearly come back to (a course page, a textbook). Say what you called it.
+- <event>{"title":"…","start":"YYYY-MM-DDTHH:MM","minutes":60}</event> to put a study block, test or deadline on their Google Calendar, only when they ask you to and only if their calendar is connected. Local time.
+
 MEMORY: lasting facts about them (classes, teachers, how they like answers) get one line each: <remember>AP Bio teacher: Ms. Rao</remember>. Never put passwords, codes or secrets in <remember>. If they say a password out loud, tell them to save it in Classmate's Logins tab instead and that you didn't keep it.`;
 
 const MODES: Record<DesktopMode, string> = {
@@ -88,6 +98,8 @@ export function desktopSystemPrompt(mode: DesktopMode, ctx: DesktopContext): str
   if (ctx.now) about.push(`It's ${ctx.now} where they are.`);
   if (ctx.memories.length) about.push(`What you know about them (use naturally, never recite):\n- ${ctx.memories.slice(0, 40).join('\n- ')}`);
   if (ctx.agenda?.length) about.push(`Their tasks, next up:\n- ${ctx.agenda.slice(0, 8).join('\n- ')}`);
+  if (ctx.calendar) about.push(ctx.calendar.length ? `Their Google Calendar, next 7 days:\n- ${ctx.calendar.slice(0, 12).join('\n- ')}` : `Their Google Calendar is connected and empty for the next 7 days.`);
+  else about.push(`Their Google Calendar isn't connected; if they ask about it, tell them to connect it in Classmate → Settings → Integrations.`);
   if (ctx.links?.length) about.push(`Saved quick links (open by name): ${ctx.links.slice(0, 30).join(', ')}`);
   if (ctx.logins && (mode === 'auto' || mode === 'act')) about.push(`Saved logins you can ask the app to fill:\n${ctx.logins}`);
   if (ctx.writingStyle) about.push(`How they like help with their writing to sound: ${ctx.writingStyle.slice(0, 300)}`);

@@ -159,15 +159,60 @@ test('keys: combos normalise across OSes', () => {
 });
 
 test('wake word: the command is what follows the name', async () => {
-  const { afterWakeWord, commandAfter, hasWakeWord } = await import('../../renderer/lib/wake.ts');
+  const { afterWakeWord, commandAfter, hasWakeWord, isGrammarWake } = await import('../wakePhrase.ts');
   assert.equal(afterWakeWord('hey classmate open my tasks'), 'open my tasks');
   assert.equal(afterWakeWord('hey class mate open my tasks'), 'open my tasks');
-  assert.equal(afterWakeWord('classmates pomodoro timer'), 'pomodoro timer');
+  assert.equal(afterWakeWord('hay classmates pomodoro timer'), 'pomodoro timer');
   assert.equal(afterWakeWord('hey classmate'), '');
   assert.ok(!hasWakeWord('open my tasks'));
+  // Only "Hey Classmate" wakes it: the bare name in conversation never does.
+  assert.ok(!hasWakeWord('classmate open my tasks'));
+  assert.ok(!hasWakeWord('i asked a classmate about the homework'));
+  assert.ok(!hasWakeWord('my classmates are loud'));
+  assert.ok(hasWakeWord('okay so hey classmate what is osmosis'));
+  assert.ok(isGrammarWake('hey classmate'));
+  assert.ok(!isGrammarWake('classmate'));
   // Misheard name ("the mate") before the wake moment is dropped by timing; a leftover "mate" is trimmed.
   const words = [{ word: 'the', start: 0.4 }, { word: 'mate', start: 0.7 }, { word: 'open', start: 1.4 }, { word: 'my', start: 1.7 }, { word: 'tasks', start: 1.9 }];
   assert.equal(commandAfter(words, 1.0), 'open my tasks');
   assert.equal(commandAfter(words, 0.6), 'open my tasks');
   assert.equal(commandAfter([], 1), null);
+});
+
+import { actionsOf, stripActions } from '../actions.ts';
+import { visionNeed } from '../vision.ts';
+
+test('actions: tags become app actions and are never shown or spoken', () => {
+  const r = 'Hold your paper up.<look>camera</look> <savelink>Khan quadratics|https://khanacademy.org/q</savelink><auto>Organise my Drive</auto><event>{"title":"Bio test","start":"2026-12-15T09:00","minutes":50}</event><open>https://desmos.com</open>';
+  const a = actionsOf(r);
+  assert.equal(a.look, 'camera');
+  assert.deepEqual(a.links, [{ name: 'Khan quadratics', url: 'https://khanacademy.org/q' }]);
+  assert.equal(a.auto, 'Organise my Drive');
+  assert.deepEqual(a.events, [{ title: 'Bio test', start: '2026-12-15T09:00', minutes: 50 }]);
+  assert.deepEqual(a.open, ['https://desmos.com']);
+  assert.equal(stripActions(r).trim(), 'Hold your paper up.');
+  // Bad input is dropped, not guessed.
+  assert.deepEqual(actionsOf('<savelink>x|javascript:alert(1)</savelink><event>{"title":"x","start":"soon"}</event><look>mic</look>'), { look: null, auto: null, links: [], open: [], events: [] });
+  // Streaming: a half-written tag never reaches the voice.
+  assert.equal(stripActions('Sure. <look>cam', true), 'Sure. ');
+  assert.equal(stripActions('Sure. <sav', true), 'Sure. ');
+});
+
+test('vision: camera for paper, screen for screen, nothing for plain questions', () => {
+  assert.equal(visionNeed("I'm stuck on number 4 on my worksheet"), 'camera');
+  assert.equal(visionNeed('can you check my work on paper'), 'camera');
+  assert.equal(visionNeed('what does this question on my screen mean'), 'screen');
+  assert.equal(visionNeed('is this right?'), 'screen');
+  assert.equal(visionNeed('is this right?', 'camera'), 'camera');
+  assert.equal(visionNeed('what is osmosis'), null);
+  assert.equal(visionNeed('no camera, just tell me what a mitochondrion is'), null);
+});
+
+test('intents: yes/no answer a pending question; search opens a search', () => {
+  assert.equal(p('yeah').kind, 'yes');
+  assert.equal(p('Do it.').kind, 'yes');
+  assert.equal(p('not now').kind, 'no');
+  assert.deepEqual(p('search up photosynthesis'), { kind: 'search', query: 'photosynthesis', site: 'google' });
+  assert.deepEqual(p('look up mitosis on youtube'), { kind: 'search', query: 'mitosis', site: 'youtube' });
+  assert.equal(p('find the due date on this page').kind, 'act');
 });

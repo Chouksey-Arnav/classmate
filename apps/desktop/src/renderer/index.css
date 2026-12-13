@@ -50,3 +50,12 @@ input, textarea, [contenteditable], .selectable { user-select: text; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* The hub's surface: dark glass that reads on any wallpaper or app, light or dark. */
+.glass {
+  background: rgba(21, 23, 26, 0.9);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 14px 40px -14px rgba(0, 0, 0, 0.6);
+}

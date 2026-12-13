@@ -2,6 +2,7 @@
 import { formatWhen } from '../../../mobile/src/lib/plan/when.ts';
 import type { DesktopContext } from '../shared/prompts.ts';
 import { describeForModel } from '../shared/vault.ts';
+import { cachedEventLines, calendarConnected } from './calendar.ts';
 import { getState } from './store.ts';
 
 export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContext {
@@ -20,6 +21,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}): DesktopContex
     links: s.links.map((l) => l.name),
     logins: describeForModel(s.credentials),
     writingStyle: s.settings.writingStyle || undefined,
+    calendar: calendarConnected() ? cachedEventLines() : undefined,
     ...extra,
   };
 }

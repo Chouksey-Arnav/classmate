@@ -26,6 +26,30 @@ export type Settings = {
   /** Classmate backend (apps/web) for students without their own key. */
   backendUrl: string;
   summonShortcut: string;
+  /** Which setup step to come back to. Survives macOS's "Quit & Reopen" after granting a permission. */
+  onboardingStep: number;
+  /** The first-run intro film has played once on this computer. */
+  introSeen: boolean;
+  /** Start Classmate (quietly, as the corner icon) when you log in. */
+  openAtLogin: boolean;
+  /** Keep the small Classmate icon in the bottom-right corner when it isn't talking. */
+  showOrb: boolean;
+  /** Fish Audio (recommended, needs a free key) or the computer's own voice. */
+  voice: 'fish' | 'system';
+  /** fish.audio voice ID (empty = Classmate's default voice). */
+  fishVoice: string;
+  /** Name of the computer voice to use (empty = Classmate picks the best one installed). */
+  systemVoice: string;
+  /** 0.8–1.3, 1 = natural. */
+  speechRate: number;
+  /** Open the camera or look at the screen on its own when the question needs it. */
+  autoLook: boolean;
+  /** Offer Auto mode on its own when a request is a multi-step job (it always asks first). */
+  suggestAuto: boolean;
+  /** Google OAuth client for Calendar (Desktop app type). Empty = the build's own, if it has one. */
+  googleClientId: string;
+  /** The Google account Calendar is connected to, for display. Tokens are in secrets. */
+  calendarAccount: string;
 };
 
 export type Note = { id: string; title: string; body: string; createdAt: number; updatedAt: number; importance?: number; source: 'you' | 'briefing' | 'sketch' | 'camera'; image?: string };

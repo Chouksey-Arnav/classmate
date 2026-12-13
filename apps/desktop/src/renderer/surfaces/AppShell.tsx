@@ -1,44 +1,62 @@
 // Classmate's home base: everything the hub creates lives here (notes and briefings, tasks, saved links, logins,
-// Auto runs, the inbox) plus Settings. First launch plays the Classmate launch sequence, then a short setup.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Bot, Check, ChevronRight, Copy, ExternalLink, Inbox as InboxIcon, KeyRound, Link2, ListChecks, Lock, NotebookPen, Play, Plus, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
-import { LaunchSequenceOverlay } from '../brand/components/LaunchSequenceOverlay.tsx';
+// Auto runs, the inbox) plus Settings. First launch plays the intro film once, then a short setup that remembers
+// where you were, so macOS's "Quit & Reopen" after granting a permission brings you straight back to that step.
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, ExternalLink, Inbox as InboxIcon, KeyRound,
+  Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Play, Plus, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Trash2, Volume2,
+} from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
-import { SOUND_PRESETS } from '../brand/animation/differentSoundsEngine.ts';
 import { formatWhen } from '../../../../mobile/src/lib/plan/when.ts';
+import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice/fish.ts';
 import type { Note, Run, State } from '../../shared/types.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
+import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
+import { IntroFilm } from '../components/IntroFilm.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Visual } from '../components/Visual.tsx';
+import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 
-type Tab = 'home' | 'notes' | 'tasks' | 'links' | 'logins' | 'auto' | 'inbox' | 'settings';
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  { id: 'home', label: 'Home', icon: <Sparkles size={16} /> },
-  { id: 'notes', label: 'Notes', icon: <NotebookPen size={16} /> },
-  { id: 'tasks', label: 'Tasks', icon: <ListChecks size={16} /> },
-  { id: 'auto', label: 'Auto', icon: <Bot size={16} /> },
-  { id: 'links', label: 'Links', icon: <Link2 size={16} /> },
-  { id: 'logins', label: 'Logins', icon: <KeyRound size={16} /> },
-  { id: 'inbox', label: 'Inbox', icon: <InboxIcon size={16} /> },
-  { id: 'settings', label: 'Settings', icon: <Cog size={16} /> },
+type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings';
+const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
+  {
+    group: '',
+    items: [
+      { id: 'home', label: 'Home', icon: <Sparkles size={15} />, tip: 'Today at a glance: what’s next, your calendar and recent notes' },
+      { id: 'inbox', label: 'Inbox', icon: <InboxIcon size={15} />, tip: 'What Classmate finished, and anything it needs from you' },
+    ],
+  },
+  {
+    group: 'Study',
+    items: [
+      { id: 'notes', label: 'Notes', icon: <NotebookPen size={15} />, tip: 'Briefings, camera snaps, sketches and saved diagrams' },
+      { id: 'tasks', label: 'Tasks', icon: <ListChecks size={15} />, tip: 'Your to-dos. Give one a time and Classmate reminds you' },
+    ],
+  },
+  {
+    group: 'Automation',
+    items: [
+      { id: 'auto', label: 'Auto mode', icon: <Bot size={15} />, tip: 'Hand Classmate a job on your computer and walk away' },
+      { id: 'links', label: 'Links', icon: <Link2 size={15} />, tip: 'Pages you saved. Say “open <name>” to jump back' },
+      { id: 'logins', label: 'Logins', icon: <KeyRound size={15} />, tip: 'School logins Auto mode can fill in, encrypted on this computer' },
+    ],
+  },
 ];
+
+const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
 
 export function AppShell() {
   const state = useAppState();
   const [tab, setTab] = useState<Tab>('home');
   const [noteId, setNoteId] = useState<string | null>(null);
-  const [intro, setIntro] = useState(false);
   const [platform, setPlatform] = useState('darwin');
   useEffect(() => void (document.body.className = 'solid'), []);
   useEffect(() => void invoke<string>('platform').then(setPlatform), []);
-  useEffect(() => on('app:tab', (t: Tab) => TABS.some((x) => x.id === t) && setTab(t)), []);
+  useEffect(() => on('app:tab', (t: Tab) => (['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings'] as Tab[]).includes(t) && setTab(t)), []);
   useEffect(() => {
-    if (state && !state.settings.onboarded && !sessionStorage.getItem('cm.introShown')) {
-      sessionStorage.setItem('cm.introShown', '1');
-      setIntro(true);
-    }
+    if (state) configureVoice(state.settings);
   }, [state]);
   // A new briefing opens straight to it.
   const newestBriefing = state?.notes.find((n) => n.source === 'briefing')?.id;
@@ -47,75 +65,94 @@ export function AppShell() {
   }, [tab, newestBriefing, noteId]);
 
   if (!state) return null;
+  const s = state.settings;
+  const mac = platform === 'darwin';
+  if (!s.introSeen) return <IntroFilm onDone={() => void setSettings({ introSeen: true })} />;
+  if (!s.onboarded) return <Onboarding state={state} platform={platform} />;
+
   const unread = state.inbox.filter((i) => !i.read).length;
   const running = state.runs.some((r) => r.status === 'running' || r.status === 'waiting' || r.status === 'paused');
-  const mac = platform === 'darwin';
+  const shortcut = mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space';
+  const openNote = (id: string) => (setNoteId(id), setTab('notes'));
 
   return (
     <div className="flex h-full bg-paper text-ink">
-      {intro && <LaunchSequenceOverlay darkMode={false} onEnterApp={() => setIntro(false)} />}
-      <nav className={`drag flex w-[210px] shrink-0 flex-col border-r border-line bg-[#F4F4F0] px-3 pb-3 ${mac ? 'pt-11' : 'pt-4'}`}>
-        <div className="mb-5 flex items-center gap-2 px-2">
-          <ClassmateMarkSeal progress={1} size={24} />
-          <span className="text-[16px] font-semibold tracking-tight">Classmate</span>
+      <nav className={`drag flex w-[228px] shrink-0 flex-col border-r border-line bg-[#F5F5F2] px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <ClassmateMarkSeal progress={1} size={22} />
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">Classmate</span>
         </div>
-        <div className={`no-drag space-y-0.5 ${state.settings.onboarded ? '' : 'pointer-events-none opacity-40'}`}>
-          {TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] ${tab === t.id ? 'bg-surface font-medium shadow-sm' : 'text-ink-muted hover:bg-ink/[0.04]'}`}>
-              {t.icon}
-              <span className="flex-1 text-left">{t.label}</span>
-              {t.id === 'inbox' && unread > 0 && <span className="rounded-full bg-ember px-1.5 text-[11px] font-semibold text-white">{unread}</span>}
-              {t.id === 'auto' && running && <span className="h-2 w-2 animate-pulse rounded-full bg-ember" />}
-            </button>
+        <div className="no-drag space-y-4">
+          {NAV.map((g) => (
+            <div key={g.group || 'top'}>
+              {g.group && <div className="mb-1 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-faint">{g.group}</div>}
+              <div className="space-y-px">
+                {g.items.map((t) => (
+                  <Tip key={t.id} label={t.tip} side="right" className="w-full">
+                    <button onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === t.id ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
+                      <span className={tab === t.id ? 'text-ember' : ''}>{t.icon}</span>
+                      <span className="flex-1 text-left">{t.label}</span>
+                      {t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
+                      {t.id === 'auto' && running && <span className="h-1.5 w-1.5 rounded-full bg-ember" />}
+                    </button>
+                  </Tip>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
         <div className="flex-1" />
-        <button onClick={() => void invoke('presence:focus', { focus: true })} className="no-drag rounded-xl border border-line bg-surface px-3 py-2.5 text-left text-[12.5px] text-ink-muted hover:border-ember/40">
-          <div className="font-medium text-ink">Hey Classmate</div>
-          <div>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'} from anywhere</div>
-        </button>
+        <div className="no-drag space-y-1.5">
+          <StatusLine state={state} />
+          <Tip label="Open the Classmate bar from any app" keys={shortcut} side="right" className="w-full">
+            <button onClick={() => void invoke('presence:focus', { focus: true })} className="flex w-full items-center gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-ember/40">
+              <Mic size={14} className="text-ember" />
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.5px] font-medium">Hey Classmate</div>
+                <div className="text-[11px] text-ink-faint">or {shortcut}</div>
+              </div>
+            </button>
+          </Tip>
+          <button onClick={() => setTab('settings')} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === 'settings' ? 'bg-surface font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
+            <Cog size={15} className={tab === 'settings' ? 'text-ember' : ''} /> Settings
+          </button>
+        </div>
       </nav>
       <main className="min-w-0 flex-1 overflow-y-auto">
-        {!state.settings.onboarded && !intro ? (
-          <Onboarding state={state} platform={platform} />
-        ) : (
-          <div className="mx-auto max-w-[860px] px-8 py-8">
-            {tab === 'home' && <Home state={state} go={setTab} openNote={(id) => (setNoteId(id), setTab('notes'))} mac={mac} />}
-            {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
-            {tab === 'tasks' && <Tasks state={state} />}
-            {tab === 'auto' && <Auto state={state} openNote={(id) => (setNoteId(id), setTab('notes'))} />}
-            {tab === 'links' && <Links state={state} />}
-            {tab === 'logins' && <Logins state={state} />}
-            {tab === 'inbox' && <Inbox state={state} openNote={(id) => (setNoteId(id), setTab('notes'))} go={setTab} />}
-            {tab === 'settings' && <Settings state={state} platform={platform} />}
-          </div>
-        )}
+        <div className={`drag sticky top-0 z-10 h-8 ${mac ? '' : 'hidden'}`} />
+        <div className="mx-auto max-w-[880px] px-10 pb-12 pt-4">
+          {tab === 'home' && <Home state={state} go={setTab} openNote={openNote} mac={mac} />}
+          {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
+          {tab === 'tasks' && <Tasks state={state} />}
+          {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
+          {tab === 'links' && <Links state={state} />}
+          {tab === 'logins' && <Logins state={state} />}
+          {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
+          {tab === 'settings' && <Settings state={state} platform={platform} />}
+        </div>
       </main>
     </div>
   );
 }
 
-// ---------- small pieces ----------
-const H = ({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) => (
-  <div className="mb-6">
-    <h1 className="text-[24px] font-semibold tracking-tight">{children}</h1>
-    {sub && <p className="mt-1 text-[13.5px] text-ink-muted">{sub}</p>}
-  </div>
-);
-const Card = ({ children, className = '' }: { children: React.ReactNode; className?: string }) => <div className={`rounded-2xl border border-line bg-surface p-5 ${className}`}>{children}</div>;
-const Label = ({ children }: { children: React.ReactNode }) => <div className="mb-1 text-[12px] font-medium text-ink-muted">{children}</div>;
-const input = 'w-full rounded-xl border border-line bg-paper px-3 py-2 text-[13.5px] focus:border-ember/50 focus:outline-none focus:ring-2 focus:ring-ember/15';
-const primary = 'rounded-xl bg-ink px-3.5 py-2 text-[13px] font-medium text-white hover:bg-ink/90 disabled:opacity-40';
-const ghost = 'rounded-xl border border-line px-3 py-2 text-[13px] hover:bg-ink/[0.03] disabled:opacity-40';
-const Empty = ({ children }: { children: React.ReactNode }) => <div className="rounded-2xl border border-dashed border-line px-6 py-10 text-center text-[13.5px] text-ink-faint">{children}</div>;
-function Toggle({ on: value, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
+/** Sidebar footer: is Classmate listening, and with which voice. Hover explains; click fixes. */
+function StatusLine({ state }: { state: State }) {
+  const s = state.settings;
+  const [fish, setFish] = useState(false);
+  useEffect(() => void invoke<boolean>('secret:has', 'fish').then(setFish), [s.voice]);
+  const fishOn = s.voice === 'fish' && fish;
   return (
-    <button role="switch" aria-checked={value} aria-label={label} onClick={() => set(!value)} className={`relative h-6 w-10 shrink-0 rounded-full transition ${value ? 'bg-ember' : 'bg-line'}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${value ? 'left-[18px]' : 'left-0.5'}`} />
-    </button>
+    <div className="space-y-1 px-2.5 pb-1 text-[11.5px] text-ink-muted">
+      <Tip label={s.wakeWord ? 'Listening for “Hey Classmate” on this computer. Your voice stays here.' : 'Turn on “Hey Classmate” in Settings → Voice'} side="right">
+        <span className="flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${s.wakeWord ? 'bg-success' : 'bg-ink-faint/50'}`} />{s.wakeWord ? 'Listening for “Hey Classmate”' : 'Wake word off'}</span>
+      </Tip>
+      <Tip label={fishOn ? 'Speaking with Fish Audio’s natural voice' : 'Using this computer’s voice. Add a free Fish Audio key in Settings → Voice for a much more natural one.'} side="right">
+        <span className="flex items-center gap-2"><AudioLines size={11} className={fishOn ? 'text-ember' : ''} />{fishOn ? 'Fish Audio voice' : 'Computer voice'}</span>
+      </Tip>
+    </div>
   );
 }
-const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
+
 const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return 'just now';
@@ -124,59 +161,112 @@ const ago = (t: number) => {
   return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
 
+type CalEvent = { id: string; title: string; start: number; end: number; allDay: boolean; link?: string };
+function useCalendar(state: State) {
+  const [events, setEvents] = useState<CalEvent[]>([]);
+  const connected = !!state.settings.calendarAccount;
+  useEffect(() => {
+    if (!connected) return setEvents([]);
+    void invoke<CalEvent[]>('calendar:events', { days: 7 }).then(setEvents).catch(() => {});
+  }, [connected]);
+  return { connected, events };
+}
+
 // ---------- Home ----------
 function Home({ state, go, openNote, mac }: { state: State; go: (t: Tab) => void; openNote: (id: string) => void; mac: boolean }) {
   const hour = new Date().getHours();
-  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const hello = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const upcoming = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 5);
   const run = state.runs[0];
   const now = new Date();
+  const cal = useCalendar(state);
+  const [fish, setFish] = useState(true);
+  useEffect(() => void invoke<boolean>('secret:has', 'fish').then(setFish), []);
+  const s = state.settings;
+  const setup = [
+    !fish && { key: 'voice', icon: <AudioLines size={16} />, title: 'Give Classmate a natural voice', body: 'Fish Audio is free and sounds human. Recommended.', cta: 'Set up voice' },
+    !s.wakeWord && { key: 'wake', icon: <Mic size={16} />, title: 'Turn on “Hey Classmate”', body: 'Talk to it from any app, hands-free.', cta: 'Turn on' },
+    !cal.connected && { key: 'cal', icon: <CalendarDays size={16} />, title: 'Connect Google Calendar', body: 'So it knows what’s due and can add study blocks.', cta: 'Connect' },
+  ].filter(Boolean) as { key: string; icon: React.ReactNode; title: string; body: string; cta: string }[];
   return (
     <>
-      <H sub="Say “Hey Classmate”, or press the shortcut, from any app.">{hello}{state.settings.name ? `, ${state.settings.name}` : ''}.</H>
+      <PageHeader title={`${hello}${s.name ? `, ${s.name}` : ''}.`} sub={<>Say <b className="font-medium text-ink">“Hey Classmate”</b> from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>. It answers out loud from the corner of your screen.</>} />
+      {setup.length > 0 && (
+        <div className="mb-5 grid grid-cols-3 gap-3">
+          {setup.map((x) => (
+            <button key={x.key} onClick={() => go('settings')} className="group rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,18,20,0.04)] transition hover:border-ember/40">
+              <div className="mb-3 grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember">{x.icon}</div>
+              <div className="text-[13.5px] font-semibold">{x.title}</div>
+              <div className="mt-0.5 text-[12.5px] text-ink-muted">{x.body}</div>
+              <div className="mt-3 flex items-center gap-1 text-[12.5px] font-medium text-ember">{x.cta}<ArrowRight size={13} className="transition group-hover:translate-x-0.5" /></div>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4">
-        <Card>
-          <div className="mb-3 flex items-center"><div className="font-semibold">Up next</div><div className="flex-1" /><button className="text-[12.5px] text-ink-muted hover:text-ink" onClick={() => go('tasks')}>All tasks</button></div>
-          {upcoming.length === 0 ? <div className="text-[13px] text-ink-faint">No tasks. Add one, or say “remind me to… at 9pm”.</div> : upcoming.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 py-1 text-[13.5px]">
-              <button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-4 w-4 rounded-full border-2 border-ink-faint/60 hover:border-ember" />
+        <Panel title="Up next" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('tasks')}>All tasks</button>}>
+          {upcoming.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing due. Try “Hey Classmate, remind me to study bio at 9pm”.</div> : upcoming.map((t) => (
+            <div key={t.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+              <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-4 w-4 rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
               <span className="flex-1 truncate">{t.title}</span>
-              {t.at && <span className="text-[11.5px] text-ink-faint">{formatWhen(t.at, now)}</span>}
+              {t.at && <span className={`text-[11.5px] ${t.at < Date.now() ? 'text-ember' : 'text-ink-faint'}`}>{formatWhen(t.at, now)}</span>}
             </div>
           ))}
-        </Card>
-        <Card>
-          <div className="mb-3 flex items-center"><div className="font-semibold">Recent notes</div><div className="flex-1" /><button className="text-[12.5px] text-ink-muted hover:text-ink" onClick={() => go('notes')}>All notes</button></div>
-          {state.notes.length === 0 ? <div className="text-[13px] text-ink-faint">Briefings from Auto mode, sketches and saved diagrams land here.</div> : state.notes.slice(0, 5).map((n) => (
-            <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-2 py-1 text-left text-[13.5px] hover:text-ember">
+        </Panel>
+        <Panel title="This week" sub={cal.connected ? state.settings.calendarAccount : undefined} action={!cal.connected ? <button className="text-[12px] text-ember hover:underline" onClick={() => go('settings')}>Connect calendar</button> : undefined}>
+          {!cal.connected ? <div className="text-[13px] text-ink-faint">Connect Google Calendar and your classes, tests and study blocks show up here, and Classmate plans around them.</div> : cal.events.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing on your calendar this week.</div> : cal.events.slice(0, 5).map((e) => (
+            <div key={e.id} className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+              <span className="h-4 w-1 rounded-full bg-[#4C8DF6]" />
+              <span className="flex-1 truncate">{e.title}</span>
+              <span className="text-[11.5px] text-ink-faint">{e.allDay ? new Date(e.start).toLocaleDateString([], { weekday: 'short' }) : formatWhen(e.start, now)}</span>
+            </div>
+          ))}
+        </Panel>
+        <Panel title="Recent notes" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('notes')}>All notes</button>}>
+          {state.notes.length === 0 ? <div className="text-[13px] text-ink-faint">Briefings from Auto mode, camera snaps, sketches and saved diagrams land here.</div> : state.notes.slice(0, 5).map((n) => (
+            <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-2 py-1.5 text-left text-[13.5px] hover:text-ember">
               <span className="flex-1 truncate">{n.title}</span>
               <span className="text-[11.5px] text-ink-faint">{ago(n.updatedAt)}</span>
             </button>
           ))}
-        </Card>
-        {run && (
-          <Card className="col-span-2">
-            <div className="flex items-center gap-2">
-              <Bot size={16} className="text-ember" />
-              <div className="font-semibold">Last Auto run</div>
-              <span className="text-[12px] text-ink-faint">{run.status}</span>
-              <div className="flex-1" />
-              <button className="text-[12.5px] text-ink-muted hover:text-ink" onClick={() => go('auto')}>Details</button>
-            </div>
-            <div className="mt-1 text-[13.5px]">{run.task}</div>
-            {run.summary && <div className="mt-1 text-[13px] text-ink-muted">{run.summary}</div>}
-          </Card>
-        )}
-        <Card className="col-span-2">
-          <div className="mb-2 font-semibold">Try saying</div>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-[13px] text-ink-muted">
-            {['“Hey Classmate, open my tasks”', '“I’m working through math on paper”', '“Save this link as TED Talk link”', '“Open Perplexity”', '“Pomodoro timer”', '“Remind me to study bio at 9pm”', '“Look at my screen, I’m stuck”', '“Take care of organising my Drive while I shower”'].map((s) => <div key={s}>{s}</div>)}
+        </Panel>
+        <Panel title="Last Auto run" action={<button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => go('auto')}>Auto mode</button>}>
+          {!run ? <div className="text-[13px] text-ink-faint">Nothing yet. Try “Hey Classmate, organise my Drive while I shower”. It always asks before it starts.</div> : (
+            <>
+              <div className="flex items-center gap-2"><StatusBadge status={run.status} /><span className="text-[11.5px] text-ink-faint">{ago(run.startedAt)}</span></div>
+              <div className="mt-1.5 line-clamp-2 text-[13.5px]">{run.task}</div>
+              {run.summary && <div className="mt-1 line-clamp-2 text-[12.5px] text-ink-muted">{run.summary}</div>}
+            </>
+          )}
+        </Panel>
+        <Panel className="col-span-2" title="Things to say">
+          <div className="flex flex-wrap gap-2">
+            {[
+              ['I’m stuck on number 4 on my worksheet', 'Opens the camera by itself and snaps when your page is steady'],
+              ['Look at my screen, what does this mean?', 'Takes one look at your screen and explains'],
+              ['Search up the Krebs cycle on YouTube', 'Opens the search straight away'],
+              ['Save this link as bio textbook', 'Saves the page you’re on. Later: “open bio textbook”'],
+              ['Put a study block for chem on my calendar tomorrow at 4', 'Adds it to Google Calendar'],
+              ['Organise my history notes while I shower', 'Offers Auto mode, and waits for your yes'],
+              ['Pomodoro 50/10', 'Starts a focus timer'],
+              ['Remind me to submit the lab at 9pm', 'Adds a task that chimes at 9'],
+            ].map(([say, what]) => (
+              <Tip key={say} label={what}>
+                <span className="rounded-full border border-line bg-paper px-3 py-1.5 text-[12.5px] text-ink-muted">“{say}”</span>
+              </Tip>
+            ))}
           </div>
-          <div className="mt-3 text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with {mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}.</div>
-        </Card>
+          <div className="mt-4 text-[12px] text-ink-faint">Stop anything Classmate is doing on screen with <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, or just move your mouse.</div>
+        </Panel>
       </div>
     </>
   );
+}
+
+function StatusBadge({ status }: { status: Run['status'] }) {
+  const map: Record<Run['status'], [string, 'neutral' | 'ember' | 'success' | 'warn']> = { running: ['Running', 'ember'], waiting: ['Needs you', 'warn'], paused: ['Paused', 'neutral'], done: ['Done', 'success'], stopped: ['Stopped', 'neutral'], error: ['Problem', 'warn'] };
+  const [label, tone] = map[status];
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 // ---------- Notes ----------
@@ -186,25 +276,29 @@ function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | nu
   const note = state.notes.find((n) => n.id === noteId) ?? null;
   return (
     <>
-      <H sub="Briefings, sketches, camera snaps and diagrams you saved.">Notes</H>
-      <div className="grid grid-cols-[260px_1fr] gap-4">
-        <div className="space-y-2">
-          <div className="flex gap-2">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes" className={input} />
-            <button aria-label="New note" title="New note" className={ghost} onClick={async () => setNoteId(await invoke<string>('notes:add', { title: 'Untitled', body: '' }))}><Plus size={15} /></button>
+      <PageHeader
+        title="Notes"
+        sub="Briefings from Auto mode, camera snaps, sketches and diagrams you saved."
+        actions={<Tip label="Write a new note"><button className={primary} onClick={async () => setNoteId(await invoke<string>('notes:add', { title: 'Untitled', body: '' }))}><Plus size={14} />New note</button></Tip>}
+      />
+      <div className="grid grid-cols-[270px_1fr] gap-5">
+        <div className="space-y-1.5">
+          <div className="relative mb-2">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes" className={`${input} pl-8`} />
           </div>
           {list.length === 0 && <div className="px-1 py-4 text-[13px] text-ink-faint">{q ? 'No matches.' : 'No notes yet.'}</div>}
           {list.map((n) => (
-            <button key={n.id} onClick={() => setNoteId(n.id)} className={`w-full rounded-xl border px-3 py-2 text-left ${n.id === noteId ? 'border-ember/40 bg-surface' : 'border-transparent hover:bg-surface'}`}>
+            <button key={n.id} onClick={() => setNoteId(n.id)} className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${n.id === noteId ? 'border-ember/40 bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04)]' : 'border-transparent hover:bg-surface'}`}>
               <div className="flex items-center gap-1.5">
                 <span className="flex-1 truncate text-[13.5px] font-medium">{n.title}</span>
-                {n.importance && <span className="rounded-md bg-ember-soft px-1.5 text-[10.5px] font-semibold text-ember">{n.importance}/10</span>}
+                {n.importance && <Badge tone="ember">{n.importance}/10</Badge>}
               </div>
-              <div className="truncate text-[12px] text-ink-faint">{n.source === 'briefing' ? 'Briefing · ' : n.source === 'sketch' ? 'Sketch · ' : ''}{ago(n.updatedAt)}</div>
+              <div className="truncate text-[11.5px] text-ink-faint">{n.source === 'briefing' ? 'Briefing · ' : n.source === 'sketch' ? 'Sketch · ' : n.source === 'camera' ? 'Camera · ' : ''}{ago(n.updatedAt)}</div>
             </button>
           ))}
         </div>
-        {note ? <NoteEditor key={note.id} note={note} onDelete={() => setNoteId(null)} /> : <Empty>Pick a note.</Empty>}
+        {note ? <NoteEditor key={note.id} note={note} onDelete={() => setNoteId(null)} /> : <Empty icon={<NotebookPen size={18} />} title="Pick a note">Or say “Hey Classmate, save this diagram” when it draws one.</Empty>}
       </div>
     </>
   );
@@ -221,13 +315,13 @@ function NoteEditor({ note, onDelete }: { note: Note; onDelete: () => void }) {
     return () => window.clearTimeout(t);
   }, [title, body, note]);
   return (
-    <Card className="min-h-[420px]">
+    <Panel className="min-h-[440px]">
       <div className="flex items-center gap-2">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className="flex-1 bg-transparent text-[19px] font-semibold tracking-tight focus:outline-none" aria-label="Note title" />
-        <button className={ghost} onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button>
-        <button aria-label="Delete note" className={ghost} onClick={() => void invoke('notes:remove', note.id).then(onDelete)}><Trash2 size={14} /></button>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} className="flex-1 bg-transparent text-[20px] font-semibold tracking-[-0.01em] focus:outline-none" aria-label="Note title" />
+        <Tip label={editing ? 'Show the formatted note' : 'Edit the text (Markdown works)'}><button className={ghost} onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button></Tip>
+        <Tip label="Delete this note"><button aria-label="Delete note" className={iconBtn} onClick={() => void invoke('notes:remove', note.id).then(onDelete)}><Trash2 size={14} /></button></Tip>
       </div>
-      <div className="mb-4 mt-0.5 text-[12px] text-ink-faint">{new Date(note.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{note.importance ? ` · importance ${note.importance}/10` : ''}</div>
+      <div className="mb-5 mt-0.5 text-[12px] text-ink-faint">{new Date(note.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}{note.importance ? ` · importance ${note.importance}/10` : ''}</div>
       {note.image && <img src={note.image} alt="" className="mb-4 max-h-[420px] w-full rounded-xl border border-line object-contain" />}
       {editing ? (
         <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={18} className={`${input} font-mono text-[13px] leading-relaxed`} placeholder="Write anything. Markdown works." />
@@ -236,7 +330,7 @@ function NoteEditor({ note, onDelete }: { note: Note; onDelete: () => void }) {
       ) : (
         !note.image && <div className="text-[13px] text-ink-faint">Empty note.</div>
       )}
-    </Card>
+    </Panel>
   );
 }
 
@@ -244,7 +338,7 @@ function NoteEditor({ note, onDelete }: { note: Note; onDelete: () => void }) {
 function NoteBody({ text }: { text: string }) {
   const r = extractRich(text);
   return (
-    <div className="space-y-1">
+    <div className="selectable space-y-1">
       {segments(r.visible).map((s, i) => ('text' in s ? <Markdown key={i} text={s.text} className="text-[14px]" /> : r.visuals[s.visual] ? <Visual key={i} v={r.visuals[s.visual]} /> : null))}
     </div>
   );
@@ -259,9 +353,9 @@ function Tasks({ state }: { state: State }) {
   const now = new Date();
   return (
     <>
-      <H sub="Add a time and Classmate chimes then. The little list also opens top-right: say “open my tasks”.">Tasks</H>
+      <PageHeader title="Tasks" sub="Add a time and Classmate chimes then. Say “open my tasks” for the little list in the corner." actions={<Tip label="A small always-on-top list, top-right of your screen" keys="⌥ ⇧ T"><button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Mini list</button></Tip>} />
       <form
-        className="mb-4 flex gap-2"
+        className="mb-5 flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!text.trim()) return;
@@ -271,30 +365,30 @@ function Tasks({ state }: { state: State }) {
         }}
       >
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Finish lab report tomorrow at 4pm" className={input} />
-        <button className={primary}>Add</button>
-        <button type="button" className={ghost} onClick={() => void invoke('window:open', 'tasks')}>Open mini list</button>
+        <button className={primary}><Plus size={14} />Add</button>
       </form>
       {msg && <div className="mb-3 text-[13px] text-ink-muted">{msg}</div>}
-      <Card>
-        {open.length === 0 && <div className="text-[13px] text-ink-faint">All clear.</div>}
-        {open.map((t) => (
-          <div key={t.id} className="group flex items-center gap-3 border-b border-line/60 py-2 last:border-0">
-            <button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-2 border-ink-faint/60 hover:border-ember" />
-            <div className="flex-1">
-              <div className="text-[14px]">{t.title}</div>
-              {t.at && <div className={`flex items-center gap-1 text-[12px] ${t.at < Date.now() ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{formatWhen(t.at, now)}</div>}
+      {open.length === 0 ? <Empty icon={<ListChecks size={18} />} title="All clear">Nothing open. Add one above or just say it.</Empty> : (
+        <Panel className="p-0">
+          {open.map((t) => (
+            <div key={t.id} className="group flex items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
+              <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
+              <div className="flex-1">
+                <div className="text-[14px]">{t.title}</div>
+                {t.at && <div className={`flex items-center gap-1 text-[12px] ${t.at < Date.now() ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{formatWhen(t.at, now)}</div>}
+              </div>
+              {t.source !== 'you' && <Badge>{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</Badge>}
+              <Tip label="Delete"><button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={14} /></button></Tip>
             </div>
-            {t.source !== 'you' && <span className="text-[11px] text-ink-faint">{t.source === 'auto' ? 'from Auto' : 'from Classmate'}</span>}
-            <button aria-label="Delete task" onClick={() => void invoke('tasks:remove', t.id)} className="opacity-0 group-hover:opacity-100"><Trash2 size={14} className="text-ink-faint hover:text-danger" /></button>
-          </div>
-        ))}
-      </Card>
+          ))}
+        </Panel>
+      )}
       {done.length > 0 && (
-        <div className="mt-6">
-          <div className="mb-2 text-[13px] font-medium text-ink-muted">Done</div>
+        <div className="mt-7">
+          <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Done</div>
           {done.slice(0, 30).map((t) => (
             <div key={t.id} className="flex items-center gap-3 py-1 text-[13.5px] text-ink-faint">
-              <button aria-label={`Uncheck ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success text-white"><Check size={11} /></button>
+              <Tip label="Mark as not done"><button aria-label={`Uncheck ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success text-white"><Check size={11} /></button></Tip>
               <span className="line-through">{t.title}</span>
             </div>
           ))}
@@ -305,15 +399,25 @@ function Tasks({ state }: { state: State }) {
 }
 
 // ---------- Auto ----------
-function Auto({ state, openNote }: { state: State; openNote: (id: string) => void }) {
+function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) => void; mac: boolean }) {
   const [task, setTask] = useState('');
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(state.runs[0]?.id ?? null);
   return (
     <>
-      <H sub="Hand Classmate a task and walk away. It uses your screen like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse.">Auto mode</H>
+      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." />
+      <div className="mb-5 grid grid-cols-4 gap-2 text-[12px] text-ink-muted">
+        {[
+          [<MousePointer2 key="m" size={14} />, 'Moves your cursor', 'Clicks, scrolls and drags on your screen. Needs Accessibility permission on a Mac.'],
+          [<Search key="s" size={14} />, 'Searches and opens links', 'Opens Google or YouTube searches and pages directly, and can save links for you.'],
+          [<Camera key="c" size={14} />, 'Takes pictures', 'Asks you to hold up your paper and photographs it when it needs what’s on it.'],
+          [<ShieldCheck key="sh" size={14} />, 'Asks before anything final', 'Never submits, sends, buys or deletes on its own.'],
+        ].map(([icon, t, tip]) => (
+          <Tip key={t as string} label={tip as string} className="w-full"><div className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5"><span className="text-ember">{icon}</span>{t}</div></Tip>
+        ))}
+      </div>
       <form
-        className="mb-6 flex gap-2"
+        className="mb-7 flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           setErr('');
@@ -327,10 +431,10 @@ function Auto({ state, openNote }: { state: State; openNote: (id: string) => voi
         }}
       >
         <input value={task} onChange={(e) => setTask(e.target.value)} placeholder="e.g. Find the bio worksheet in Google Classroom, open it, and make me a study guide in Notes" className={input} />
-        <button className={primary}>Start</button>
+        <Tip label={`Starts now. Stop any time with ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'}`}><button className={accent}><Play size={13} />Start</button></Tip>
       </form>
-      {err && <div className="mb-4 text-[13px] text-danger">{err}</div>}
-      {state.runs.length === 0 && <Empty>No runs yet.</Empty>}
+      {err && <div className="mb-4 flex items-center gap-2 text-[13px] text-danger"><CircleAlert size={14} />{err}</div>}
+      {state.runs.length === 0 && <Empty icon={<Bot size={18} />} title="No runs yet">Classmate also offers Auto mode by itself when you ask for something that’s a multi-step job, and waits for your yes.</Empty>}
       <div className="space-y-3">
         {state.runs.map((r) => (
           <RunCard key={r.id} run={r} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)} openNote={openNote} />
@@ -344,19 +448,18 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
   const [imp, setImp] = useState(5);
   const [busy, setBusy] = useState(false);
   const live = run.status === 'running' || run.status === 'waiting' || run.status === 'paused';
-  const color = { running: 'text-ember', waiting: 'text-ember', paused: 'text-ink-muted', done: 'text-success', stopped: 'text-ink-faint', error: 'text-danger' }[run.status];
   return (
-    <Card className="p-0">
+    <section className="rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(16,18,20,0.04)]">
       <button onClick={toggle} className="flex w-full items-center gap-3 px-5 py-3.5 text-left">
         <ChevronRight size={15} className={`text-ink-faint transition ${open ? 'rotate-90' : ''}`} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-medium">{run.task}</div>
-          <div className="text-[12px] text-ink-faint">{run.mode === 'auto' ? 'Auto' : 'On screen'} · {ago(run.startedAt)} · <span className={color}>{run.status}</span></div>
+          <div className="mt-0.5 flex items-center gap-2 text-[12px] text-ink-faint"><StatusBadge status={run.status} />{run.mode === 'auto' ? 'Auto' : 'On screen'} · {ago(run.startedAt)}</div>
         </div>
         {live && (
           <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {run.status === 'paused' ? <button className={ghost} onClick={() => void invoke('agent:resume', run.id)}><Play size={13} className="mr-1 inline" />Resume</button> : <button className={ghost} onClick={() => void invoke('agent:pause', run.id)}>Pause</button>}
-            <button className={ghost} onClick={() => void invoke('agent:stop', run.id)}><Square size={12} className="mr-1 inline" />Stop</button>
+            {run.status === 'paused' ? <Tip label="Let it carry on"><button className={ghost} onClick={() => void invoke('agent:resume', run.id)}><Play size={13} />Resume</button></Tip> : <Tip label="Stop touching the screen for now"><button className={ghost} onClick={() => void invoke('agent:pause', run.id)}>Pause</button></Tip>}
+            <Tip label="End this run"><button className={ghost} onClick={() => void invoke('agent:stop', run.id)}><Square size={12} />Stop</button></Tip>
           </div>
         )}
       </button>
@@ -364,7 +467,7 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
         <div className="border-t border-line px-5 py-4">
           {run.question && <div className="mb-3 rounded-xl bg-ember-soft px-3 py-2 text-[13px]">Waiting on you: {run.question} (answer in the Classmate bar)</div>}
           {run.summary && <div className="mb-3 text-[13.5px]">{run.summary}</div>}
-          <div className="max-h-[300px] space-y-1 overflow-y-auto font-mono text-[12px]">
+          <div className="selectable max-h-[300px] space-y-1 overflow-y-auto rounded-xl bg-paper p-3 font-mono text-[12px]">
             {run.steps.map((s, i) => (
               <div key={i} className={s.kind === 'error' || s.kind === 'blocked' ? 'text-danger' : s.kind === 'say' || s.kind === 'done' ? 'text-ink' : 'text-ink-muted'}>
                 <span className="mr-2 text-ink-faint">{new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</span>
@@ -378,7 +481,7 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
                 <button className={ghost} onClick={() => openNote(run.briefingNoteId!)}>Open briefing</button>
               ) : (
                 <>
-                  <span className="text-[13px] text-ink-muted">Briefing importance</span>
+                  <Tip label="Higher means a fuller study sheet: key points, flashcards, practice"><span className="text-[13px] text-ink-muted">Briefing depth</span></Tip>
                   <input type="range" min={1} max={10} value={imp} onChange={(e) => setImp(Number(e.target.value))} className="accent-[#D85934]" aria-label="Importance" />
                   <span className="w-8 text-[13px] font-semibold text-ember">{imp}/10</span>
                   <button disabled={busy} className={primary} onClick={async () => { setBusy(true); try { openNote(await invoke<string>('briefing:write', { runId: run.id, importance: imp })); } finally { setBusy(false); } }}>{busy ? 'Writing…' : 'Write briefing'}</button>
@@ -388,7 +491,7 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
           )}
         </div>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -399,7 +502,7 @@ function Links({ state }: { state: State }) {
   const [err, setErr] = useState('');
   return (
     <>
-      <H sub="Say “Hey Classmate, save this link as TED Talk link” on any page, then “open TED Talk link” any time.">Saved links</H>
+      <PageHeader title="Links" sub="Say “Hey Classmate, save this link as TED Talk” on any page, then “open TED Talk” any time. Classmate also saves links itself when you ask it to keep something." />
       <form
         className="mb-5 grid grid-cols-[1fr_2fr_auto] gap-2"
         onSubmit={async (e) => {
@@ -419,20 +522,20 @@ function Links({ state }: { state: State }) {
         <button className={primary}>Save</button>
       </form>
       {err && <div className="mb-3 text-[13px] text-danger">{err}</div>}
-      {state.links.length === 0 ? <Empty>No saved links yet.</Empty> : (
-        <Card className="p-2">
+      {state.links.length === 0 ? <Empty icon={<Link2 size={18} />} title="No saved links yet" /> : (
+        <Panel className="p-2">
           {state.links.map((l) => (
-            <div key={l.id} className="group flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-paper">
-              <Link2 size={15} className="text-ember" />
+            <div key={l.id} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-paper">
+              <div className="grid h-8 w-8 place-items-center rounded-[9px] bg-ember-soft text-ember"><Link2 size={14} /></div>
               <div className="min-w-0 flex-1">
                 <div className="text-[14px] font-medium">{l.name}</div>
                 <div className="truncate text-[12px] text-ink-faint">{l.url}</div>
               </div>
-              <button aria-label={`Open ${l.name}`} className={ghost} onClick={() => void invoke('open:url', l.url)}><ExternalLink size={14} /></button>
-              <button aria-label={`Delete ${l.name}`} className="opacity-0 group-hover:opacity-100" onClick={() => void invoke('links:remove', l.id)}><Trash2 size={14} className="text-ink-faint hover:text-danger" /></button>
+              <Tip label="Open in your browser"><button aria-label={`Open ${l.name}`} className={iconBtn} onClick={() => void invoke('open:url', l.url)}><ExternalLink size={14} /></button></Tip>
+              <Tip label="Delete"><button aria-label={`Delete ${l.name}`} className={`${iconBtn} opacity-0 group-hover:opacity-100`} onClick={() => void invoke('links:remove', l.id)}><Trash2 size={14} /></button></Tip>
             </div>
           ))}
-        </Card>
+        </Panel>
       )}
     </>
   );
@@ -445,21 +548,17 @@ function Logins({ state }: { state: State }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <H sub="So Auto mode can sign in to school sites for you.">Logins</H>
-      <Card className="mb-5 bg-[#F7F7F3]">
-        <div className="flex gap-3">
-          <ShieldCheck size={20} className="mt-0.5 shrink-0 text-success" />
-          <div className="space-y-1 text-[13px] text-ink-muted">
-            <div className="font-medium text-ink">How Classmate keeps these safe</div>
-            <div>Passwords are encrypted with your computer’s own keychain and never leave this computer. The AI never sees them: it can only ask to “use the Canvas login”, and Classmate types it in itself, only on the exact site you saved (https only). On any other site it refuses, with no “fill anyway” button, because that button is what fake login pages count on.</div>
-            <div className="text-ink-faint">Use this for school accounts. Don’t save banking or your main email password here.</div>
-          </div>
+      <PageHeader title="Logins" sub="So Auto mode can sign in to school sites for you." actions={!adding && <button className={primary} onClick={() => setAdding(true)}><Plus size={14} />Add a login</button>} />
+      <div className="mb-5 flex gap-3 rounded-2xl border border-line bg-[#F7F7F3] p-4">
+        <ShieldCheck size={18} className="mt-0.5 shrink-0 text-success" />
+        <div className="space-y-1 text-[12.5px] leading-relaxed text-ink-muted">
+          <div className="font-medium text-ink">How Classmate keeps these safe</div>
+          <div>Passwords are encrypted with your computer’s own keychain and never leave it. The AI never sees them: it can only ask to “use the Canvas login”, and Classmate types it itself, only on the exact site you saved (https only). On any other site it refuses, with no “fill anyway” button, because that button is what fake login pages count on.</div>
+          <div className="text-ink-faint">Use this for school accounts. Don’t save banking or your main email password here.</div>
         </div>
-      </Card>
-      {!adding ? (
-        <button className={`${primary} mb-5`} onClick={() => setAdding(true)}><Plus size={14} className="mr-1 inline" />Add a login</button>
-      ) : (
-        <Card className="mb-5">
+      </div>
+      {adding && (
+        <Panel className="mb-5" title="New login">
           <form
             className="grid grid-cols-2 gap-3"
             onSubmit={async (e) => {
@@ -482,10 +581,10 @@ function Logins({ state }: { state: State }) {
             {err && <div className="col-span-2 text-[13px] text-danger">{err}</div>}
             <div className="col-span-2 flex gap-2"><button className={primary}>Save login</button><button type="button" className={ghost} onClick={() => setAdding(false)}>Cancel</button></div>
           </form>
-        </Card>
+        </Panel>
       )}
-      {state.credentials.length === 0 ? <Empty>No logins saved.</Empty> : (
-        <Card className="p-2">
+      {state.credentials.length === 0 ? <Empty icon={<KeyRound size={18} />} title="No logins saved" /> : (
+        <Panel className="p-2">
           {state.credentials.map((c) => (
             <div key={c.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-paper">
               <Lock size={15} className="text-ink-muted" />
@@ -493,12 +592,12 @@ function Logins({ state }: { state: State }) {
                 <div className="text-[14px] font-medium">{c.label}</div>
                 <div className="text-[12px] text-ink-faint">{c.origin}{c.username ? ` · ${c.username}` : ''}</div>
               </div>
-              <label className="flex items-center gap-2 text-[12px] text-ink-muted">Auto may use <Toggle on={c.allowInAuto} label={`Auto may use ${c.label}`} set={(v) => void invoke('vault:update', { credId: c.id, allowInAuto: v })} /></label>
-              <button aria-label="Copy username" title="Copy username" className={ghost} onClick={() => void invoke('vault:copyUsername', c.id)}><Copy size={13} /></button>
-              <button aria-label={`Delete ${c.label}`} className={ghost} onClick={() => void invoke('vault:remove', c.id)}><Trash2 size={13} /></button>
+              <Tip label="When on, Auto mode signs in without asking you first"><label className="flex items-center gap-2 text-[12px] text-ink-muted">Auto may use <Toggle on={c.allowInAuto} label={`Auto may use ${c.label}`} set={(v) => void invoke('vault:update', { credId: c.id, allowInAuto: v })} /></label></Tip>
+              <Tip label="Copy the username"><button aria-label="Copy username" className={iconBtn} onClick={() => void invoke('vault:copyUsername', c.id)}><Copy size={13} /></button></Tip>
+              <Tip label="Delete this login"><button aria-label={`Delete ${c.label}`} className={iconBtn} onClick={() => void invoke('vault:remove', c.id)}><Trash2 size={13} /></button></Tip>
             </div>
           ))}
-        </Card>
+        </Panel>
       )}
     </>
   );
@@ -512,15 +611,14 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
   }, []);
   return (
     <>
-      <H sub="What Classmate did and needs from you.">Inbox</H>
-      {state.inbox.length > 0 && <button className={`${ghost} mb-4`} onClick={() => void invoke('inbox:clear')}>Clear all</button>}
-      {state.inbox.length === 0 ? <Empty>All caught up.</Empty> : (
+      <PageHeader title="Inbox" sub="What Classmate did, and what it needs from you." actions={state.inbox.length > 0 && <button className={ghost} onClick={() => void invoke('inbox:clear')}>Clear all</button>} />
+      {state.inbox.length === 0 ? <Empty icon={<InboxIcon size={18} />} title="All caught up" /> : (
         <div className="space-y-2">
           {state.inbox.map((i) => (
             <button
               key={i.id}
               onClick={() => (i.kind === 'briefing' && i.ref ? openNote(i.ref) : i.kind === 'auto-done' || i.kind === 'needs-you' ? go('auto') : i.kind === 'reminder' ? go('tasks') : undefined)}
-              className={`flex w-full gap-3 rounded-2xl border bg-surface px-4 py-3 text-left ${i.read ? 'border-line' : 'border-ember/40'}`}
+              className={`flex w-full gap-3 rounded-2xl border bg-surface px-4 py-3 text-left transition hover:shadow-[0_1px_3px_rgba(0,0,0,0.06)] ${i.read ? 'border-line' : 'border-ember/40'}`}
             >
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i.read ? 'bg-transparent' : 'bg-ember'}`} />
               <div className="min-w-0 flex-1">
@@ -537,135 +635,167 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
 
 // ---------- Settings ----------
 type Perms = Record<'microphone' | 'camera' | 'screen' | 'accessibility', string>;
+const SECTIONS = [
+  ['general', 'General'],
+  ['voice', 'Voice'],
+  ['ai', 'AI'],
+  ['integrations', 'Integrations'],
+  ['sounds', 'Sounds'],
+  ['permissions', 'Permissions'],
+  ['memory', 'Memory'],
+] as const;
 function Settings({ state, platform }: { state: State; platform: string }) {
   const s = state.settings;
+  const [sec, setSec] = useState<(typeof SECTIONS)[number][0]>('general');
   return (
     <>
-      <H>Settings</H>
-      <div className="space-y-5">
-        <Card>
-          <div className="mb-3 font-semibold">You</div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><Label>What should Classmate call you?</Label><Debounced value={s.name} onSave={(v) => setSettings({ name: v })} placeholder="First name" /></div>
-            <div><Label>After Auto mode finishes</Label>
-              <select className={input} value={s.briefingDefault} onChange={(e) => void setSettings({ briefingDefault: e.target.value as State['settings']['briefingDefault'] })}>
-                <option value="ask">Ask if I want a briefing</option>
-                <option value="always">Always write one for me</option>
-                <option value="never">Just tell me it’s done</option>
-              </select>
-            </div>
-            <div className="col-span-2"><Label>How you write (Classmate matches this in notes and briefings)</Label><Debounced area value={s.writingStyle} onSave={(v) => setSettings({ writingStyle: v })} placeholder="e.g. short sentences, casual, I say “basically” a lot" /></div>
-          </div>
-        </Card>
-        <AiSettings state={state} />
-        <VoiceSettings state={state} platform={platform} />
-        <SoundSettings state={state} />
-        <PermissionSettings platform={platform} />
-        <Card>
-          <div className="mb-3 font-semibold">What Classmate remembers</div>
+      <PageHeader title="Settings" />
+      <div className="mb-6 flex gap-1 border-b border-line">
+        {SECTIONS.map(([id, label]) => (
+          <button key={id} onClick={() => setSec(id)} className={`-mb-px border-b-2 px-3 pb-2.5 text-[13px] transition ${sec === id ? 'border-ember font-medium text-ink' : 'border-transparent text-ink-muted hover:text-ink'}`}>{label}</button>
+        ))}
+      </div>
+      {sec === 'general' && (
+        <Panel>
+          <Row title="Your name" desc="What Classmate calls you, now and then."><Debounced value={s.name} onSave={(v) => setSettings({ name: v })} placeholder="First name" className="w-56" /></Row>
+          <Row title="Open when I log in" desc="Starts quietly as the small icon in the corner, ready for “Hey Classmate”."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
+          <Row title="Corner icon" desc="Keep the Classmate icon in the bottom-right of your screen when it isn’t talking. Click it to type a question."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Corner icon" /></Row>
+          <Row title="Look when it needs to" desc="Opens the camera by itself when you mention your paper or worksheet, and looks at your screen when you mention it. It snaps the photo when the page is steady."><Toggle on={s.autoLook} set={(v) => void setSettings({ autoLook: v })} label="Look when needed" /></Row>
+          <Row title="Suggest Auto mode" desc="When you ask for a multi-step job, Classmate offers to do it on Auto. It always asks first and never starts by itself."><Toggle on={s.suggestAuto} set={(v) => void setSettings({ suggestAuto: v })} label="Suggest Auto" /></Row>
+          <Row title="After Auto mode finishes">
+            <select className={`${input} w-60`} value={s.briefingDefault} onChange={(e) => void setSettings({ briefingDefault: e.target.value as State['settings']['briefingDefault'] })}>
+              <option value="ask">Ask if I want a briefing</option>
+              <option value="always">Always write one for me</option>
+              <option value="never">Just tell me it’s done</option>
+            </select>
+          </Row>
+          <Row title="Shortcut" desc="Opens the Classmate bar from any app.">
+            <select className={`${input} w-56`} value={s.summonShortcut} onChange={(e) => void setSettings({ summonShortcut: e.target.value })}>
+              {['Alt+Shift+Space', 'CommandOrControl+Shift+Space', 'Alt+Space', 'CommandOrControl+Shift+K'].map((k) => <option key={k} value={k}>{platform === 'darwin' ? k.replace('CommandOrControl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧').replace(/\+/g, ' ') : k.replace('CommandOrControl', 'Ctrl')}</option>)}
+            </select>
+          </Row>
+          <Row title="How you write" desc="Classmate matches this in notes and briefings."><Debounced area value={s.writingStyle} onSave={(v) => setSettings({ writingStyle: v })} placeholder="e.g. short sentences, casual" className="w-72" /></Row>
+        </Panel>
+      )}
+      {sec === 'voice' && <VoiceSettings state={state} />}
+      {sec === 'ai' && <AiSettings state={state} />}
+      {sec === 'integrations' && <CalendarSettings state={state} />}
+      {sec === 'sounds' && <SoundSettings state={state} />}
+      {sec === 'permissions' && <PermissionSettings platform={platform} />}
+      {sec === 'memory' && (
+        <Panel title="What Classmate remembers" sub="It uses these naturally. Say “forget that my bio teacher is…” to remove one.">
           {state.memories.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing yet. Say “remember that my bio teacher is Ms. Ortiz”.</div> : state.memories.map((m) => (
-            <div key={m.id} className="group flex items-center gap-2 py-1 text-[13.5px]">
+            <div key={m.id} className="group flex items-center gap-2 border-b border-line/60 py-2 text-[13.5px] last:border-0">
               <span className="flex-1">{m.text}</span>
-              <button aria-label="Forget" onClick={() => void invoke('memory:remove', m.id)} className="opacity-0 group-hover:opacity-100"><Trash2 size={13} className="text-ink-faint hover:text-danger" /></button>
+              <Tip label="Forget this"><button aria-label="Forget" onClick={() => void invoke('memory:remove', m.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={13} /></button></Tip>
             </div>
           ))}
-        </Card>
-      </div>
+        </Panel>
+      )}
     </>
   );
 }
 
-function Debounced({ value, onSave, placeholder, area }: { value: string; onSave: (v: string) => unknown; placeholder?: string; area?: boolean }) {
+function Debounced({ value, onSave, placeholder, area, className = '' }: { value: string; onSave: (v: string) => unknown; placeholder?: string; area?: boolean; className?: string }) {
   const [v, setV] = useState(value);
   useEffect(() => {
     if (v === value) return;
     const t = window.setTimeout(() => void onSave(v), 500);
     return () => window.clearTimeout(t);
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
-  return area ? <textarea rows={2} className={input} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} /> : <input className={input} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} />;
+  return area ? <textarea rows={2} className={`${input} ${className}`} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} /> : <input className={`${input} ${className}`} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} />;
 }
 
-function AiSettings({ state }: { state: State }) {
-  const s = state.settings;
-  const [has, setHas] = useState<{ anthropic: boolean; gemini: boolean }>({ anthropic: false, gemini: false });
+function KeyField({ name, placeholder, has, onSaved, validateNote }: { name: 'anthropic' | 'gemini' | 'fish'; placeholder: string; has: boolean; onSaved: () => void; validateNote?: string }) {
   const [key, setKey] = useState('');
-  const [gkey, setGkey] = useState('');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const refresh = useCallback(async () => setHas({ anthropic: await invoke<boolean>('secret:has', 'anthropic'), gemini: await invoke<boolean>('secret:has', 'gemini') }), []);
-  useEffect(() => void refresh(), [refresh]);
-  const saveKey = async (name: 'anthropic' | 'gemini', value: string | null) => {
+  const save = async (value: string | null) => {
     setBusy(true);
-    setMsg('');
+    setMsg(null);
     try {
       const r = await invoke<{ ok: boolean; reason?: string; weak?: boolean }>('secret:set', { name, value });
-      setMsg(r.ok ? (value ? `Key saved and checked. ✓${r.weak ? ' Note: this computer has no keyring, so the key is only lightly scrambled on disk.' : ''}` : 'Key removed.') : r.reason ?? 'That key didn’t work.');
-      if (r.ok) (setKey(''), setGkey(''));
-      await refresh();
+      setMsg(r.ok ? { ok: true, text: value ? `Saved and checked.${r.weak ? ' This computer has no keyring, so it’s only lightly scrambled on disk.' : ''}` : 'Removed.' } : { ok: false, text: r.reason ?? 'That key didn’t work.' });
+      if (r.ok) setKey('');
+      onSaved();
     } catch (e) {
-      setMsg(errorText(e));
+      setMsg({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Card>
-      <div className="mb-1 font-semibold">AI</div>
-      <div className="mb-4 text-[13px] text-ink-muted">Use your own key: you pay the AI company directly for what you use, and your questions go straight from this computer to them.</div>
-      <div className="mb-4 grid grid-cols-3 gap-2">
-        {(
-          [
-            ['claude', 'Claude (your key)', 'Needed for Auto mode and on-screen help'],
-            ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this test build'],
-            ['gemini', 'Gemini (your key)', 'Questions only · 18+ (Google’s terms)'],
-          ] as const
-        ).map(([id, label, sub]) => (
-          <button key={id} onClick={() => void setSettings({ provider: id })} className={`rounded-xl border px-3 py-2.5 text-left ${s.provider === id ? 'border-ember bg-ember-soft/50' : 'border-line hover:bg-paper'}`}>
-            <div className="text-[13.5px] font-medium">{label}</div>
-            <div className="text-[11.5px] text-ink-muted">{sub}</div>
-          </button>
-        ))}
+    <div>
+      <div className="flex gap-2">
+        <input className={input} type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={has ? '••••••••••••  saved, encrypted' : placeholder} autoComplete="off" />
+        <button className={primary} disabled={!key.trim() || busy} onClick={() => void save(key.trim())}>{busy ? 'Checking…' : 'Save'}</button>
+        {has && <button className={ghost} onClick={() => void save(null)}>Remove</button>}
       </div>
-      {s.provider === 'claude' && (
-        <div className="space-y-2">
-          <Label>Anthropic API key {has.anthropic && <span className="text-success">· saved</span>}</Label>
-          <div className="flex gap-2">
-            <input className={input} type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={has.anthropic ? '••••••••••••  (saved, encrypted)' : 'sk-ant-…'} autoComplete="off" />
-            <button className={primary} disabled={!key.trim() || busy} onClick={() => void saveKey('anthropic', key.trim())}>{busy ? 'Checking…' : 'Save'}</button>
-            {has.anthropic && <button className={ghost} onClick={() => void saveKey('anthropic', null)}>Remove</button>}
-          </div>
-          <div className="text-[12px] text-ink-faint">Get one at console.anthropic.com → API keys. It’s stored encrypted with your computer’s keychain.</div>
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <div><Label>Model for Learn, Auto and on-screen help</Label><Debounced value={s.model} onSave={(v) => setSettings({ model: v.trim() || 'claude-opus-5-5' })} /></div>
-            <div><Label>Model for quick questions</Label><Debounced value={s.quickModel} onSave={(v) => setSettings({ quickModel: v.trim() || 'claude-opus-5-5' })} /></div>
-          </div>
-        </div>
-      )}
-      {s.provider === 'gemini' && (
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={s.gemini18} onChange={(e) => void setSettings({ gemini18: e.target.checked })} className="accent-[#D85934]" /> I’m 18 or older (Google doesn’t allow the Gemini API for under-18s)</label>
-          <div className="flex gap-2">
-            <input className={input} type="password" value={gkey} onChange={(e) => setGkey(e.target.value)} placeholder={has.gemini ? '•••••••• (saved)' : 'Gemini API key'} />
-            <button className={primary} disabled={!gkey.trim() || busy || !s.gemini18} onClick={() => void saveKey('gemini', gkey.trim())}>Save</button>
-          </div>
-        </div>
-      )}
-      {s.provider === 'classmate' && (
-        <div><Label>Classmate server</Label><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></div>
-      )}
-      {msg && <div className="mt-2 text-[13px] text-ink-muted">{msg}</div>}
-    </Card>
+      {msg ? <div className={`mt-1.5 text-[12px] ${msg.ok ? 'text-success' : 'text-danger'}`}>{msg.text}</div> : validateNote && <div className="mt-1.5 text-[12px] text-ink-faint">{validateNote}</div>}
+    </div>
   );
 }
 
-function VoiceSettings({ state, platform }: { state: State; platform: string }) {
+function AiSettings({ state }: { state: State }) {
+  const s = state.settings;
+  const [has, setHas] = useState({ anthropic: false, gemini: false });
+  const refresh = useCallback(async () => setHas({ anthropic: await invoke<boolean>('secret:has', 'anthropic'), gemini: await invoke<boolean>('secret:has', 'gemini') }), []);
+  useEffect(() => void refresh(), [refresh]);
+  const options = [
+    ['claude', 'Claude', 'Your Anthropic key · needed for Auto mode and on-screen help', 'Recommended'],
+    ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this build yet', ''],
+    ['gemini', 'Gemini', 'Your Google key · questions only · 18+', ''],
+  ] as const;
+  return (
+    <div className="space-y-4">
+      <Panel title="Which AI answers" sub="With your own key you pay the AI company directly, and questions go straight from this computer to them.">
+        <div className="grid grid-cols-3 gap-2">
+          {options.map(([id, label, sub, badge]) => (
+            <button key={id} onClick={() => void setSettings({ provider: id })} className={`rounded-xl border px-3.5 py-3 text-left transition ${s.provider === id ? 'border-ember bg-ember-soft/40 shadow-[0_0_0_3px_rgba(216,89,52,0.08)]' : 'border-line hover:bg-paper'}`}>
+              <div className="flex items-center gap-2 text-[13.5px] font-medium">{label}{badge && <Badge tone="ember">{badge}</Badge>}</div>
+              <div className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">{sub}</div>
+            </button>
+          ))}
+        </div>
+      </Panel>
+      {s.provider === 'claude' && (
+        <Panel title={<span className="flex items-center gap-2">Anthropic API key {has.anthropic && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Get one at console.anthropic.com → API keys. Stored encrypted with your computer’s keychain.">
+          <KeyField name="anthropic" placeholder="sk-ant-…" has={has.anthropic} onSaved={() => void refresh()} />
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div><Label>Model for Learn, Auto and on-screen help</Label><Debounced value={s.model} onSave={(v) => setSettings({ model: v.trim() || 'claude-opus-5-5' })} /></div>
+            <div><Label>Model for quick questions</Label><Debounced value={s.quickModel} onSave={(v) => setSettings({ quickModel: v.trim() || 'claude-opus-5-5' })} /></div>
+          </div>
+        </Panel>
+      )}
+      {s.provider === 'gemini' && (
+        <Panel title="Gemini API key">
+          <label className="mb-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={s.gemini18} onChange={(e) => void setSettings({ gemini18: e.target.checked })} className="accent-[#D85934]" /> I’m 18 or older (Google doesn’t allow the Gemini API for under-18s)</label>
+          {s.gemini18 && <KeyField name="gemini" placeholder="Gemini API key" has={has.gemini} onSaved={() => void refresh()} />}
+        </Panel>
+      )}
+      {s.provider === 'classmate' && (
+        <Panel title="Classmate server"><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></Panel>
+      )}
+    </div>
+  );
+}
+
+function VoiceSettings({ state }: { state: State }) {
   const s = state.settings;
   const [ready, setReady] = useState<boolean | null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [err, setErr] = useState('');
+  const [hasFish, setHasFish] = useState(false);
+  const [voices, setVoices] = useState(listVoices());
+  const refreshFish = useCallback(() => void invoke<boolean>('secret:has', 'fish').then(setHasFish), []);
   useEffect(() => void invoke<{ ready: boolean }>('wake:status').then((r) => setReady(r.ready)), []);
   useEffect(() => on('wake:progress', (p: number) => setPct(p)), []);
-  const enable = async (v: boolean) => {
+  useEffect(refreshFish, [refreshFish]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setVoices(listVoices()), 300); // voices load asynchronously in Chromium
+    return () => window.clearTimeout(t);
+  }, []);
+  const enableWake = async (v: boolean) => {
     setErr('');
     if (v && !ready) {
       try {
@@ -680,150 +810,243 @@ function VoiceSettings({ state, platform }: { state: State; platform: string }) 
     }
     await setSettings({ wakeWord: v });
   };
+  const test = (text = `Hi${s.name ? ` ${s.name}` : ''}, I’m Classmate. Ask me anything, any time.`) => {
+    hush();
+    say(text);
+  };
   return (
-    <Card>
-      <div className="mb-3 font-semibold">Voice</div>
-      <div className="space-y-4">
-        <div className="flex items-start gap-3">
-          <div className="flex-1">
-            <div className="text-[14px] font-medium">“Hey Classmate”</div>
-            <div className="text-[12.5px] text-ink-muted">Listens for its name using a small speech model that runs on this computer (a one-time ~40 MB download). Your voice never leaves the computer for this.</div>
-            {pct !== null && !ready && <div className="mt-2 h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${pct}%` }} /></div>}
-            {err && <div className="mt-1 text-[12.5px] text-danger">{err}</div>}
-          </div>
-          <Toggle on={s.wakeWord && !!ready} set={(v) => void enable(v)} label="Hey Classmate" />
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="flex-1">
-            <div className="text-[14px] font-medium">Speak answers out loud</div>
-            <div className="text-[12.5px] text-ink-muted">When you talk to Classmate it always answers out loud; this makes typed questions spoken too.</div>
-          </div>
+    <div className="space-y-4">
+      <Panel>
+        <Row title="“Hey Classmate”" desc="Listens only for the full phrase “Hey Classmate”: saying “classmate” on its own never wakes it. A small speech model runs on this computer (one-time ~40 MB download); your voice never leaves it for this.">
+          <Toggle on={s.wakeWord && !!ready} set={(v) => void enableWake(v)} label="Hey Classmate" />
+        </Row>
+        {pct !== null && !ready && <div className="mb-2 h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${pct}%` }} /></div>}
+        {err && <div className="mb-2 text-[12.5px] text-danger">{err}</div>}
+        <Row title="Speak typed answers too" desc="When you talk to Classmate it always answers out loud. This makes typed questions spoken as well.">
           <Toggle on={s.speakReplies} set={(v) => void setSettings({ speakReplies: v })} label="Speak answers" />
+        </Row>
+        <Row title="Speaking speed">
+          <input type="range" min={0.85} max={1.25} step={0.05} value={s.speechRate} onChange={(e) => void setSettings({ speechRate: Number(e.target.value) })} className="w-40 accent-[#D85934]" aria-label="Speaking speed" />
+          <span className="w-10 text-right text-[12px] tabular-nums text-ink-muted">{s.speechRate.toFixed(2)}×</span>
+        </Row>
+      </Panel>
+
+      <Panel title={<span className="flex items-center gap-2">Fish Audio voice <Badge tone="ember">Recommended</Badge>{hasFish && s.voice === 'fish' && <Badge tone="success"><Check size={10} />In use</Badge>}</span>} sub="A natural, human-sounding voice. Free: make a key at fish.audio (no card needed). Under 18? Fish asks for a parent’s OK.">
+        <KeyField name="fish" placeholder="Paste your Fish Audio API key" has={hasFish} onSaved={refreshFish} validateNote="Checked with Fish Audio before it’s saved. Encrypted on this computer." />
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+          <button className={ghost} onClick={() => void invoke('open:external', FISH_KEYS_URL)}><ExternalLink size={13} />Get a free key</button>
+          <button className={ghost} onClick={() => void invoke('open:external', FISH_VOICES_URL)}><ExternalLink size={13} />Browse voices</button>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <div className="text-[14px] font-medium">Shortcut</div>
-            <div className="text-[12.5px] text-ink-muted">Opens the Classmate bar from any app.</div>
+        {hasFish && (
+          <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-2">
+            <div><Label>Voice (paste a fish.audio voice link, or leave empty for Classmate’s voice)</Label><Debounced value={s.fishVoice} onSave={(v) => setSettings({ fishVoice: v.trim() })} placeholder="https://fish.audio/m/…" /></div>
+            <div className="flex gap-2">
+              {s.voice !== 'fish' && <button className={primary} onClick={() => void setSettings({ voice: 'fish' })}>Use Fish</button>}
+              <button className={ghost} onClick={() => test()}><Play size={13} />Test</button>
+            </div>
           </div>
-          <select className={`${input} w-56`} value={s.summonShortcut} onChange={(e) => void setSettings({ summonShortcut: e.target.value })}>
-            {['Alt+Shift+Space', 'CommandOrControl+Shift+Space', 'Alt+Space', 'CommandOrControl+Shift+K'].map((k) => <option key={k} value={k}>{platform === 'darwin' ? k.replace('CommandOrControl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧').replace(/\+/g, ' ') : k.replace('CommandOrControl', 'Ctrl')}</option>)}
-          </select>
+        )}
+      </Panel>
+
+      <Panel title={<span className="flex items-center gap-2">Computer voice {(!hasFish || s.voice === 'system') && <Badge>{hasFish ? 'In use' : 'In use until Fish is set up'}</Badge>}</span>} sub="The fallback when there’s no Fish key or Fish is unreachable. Classmate picks the most natural voice installed and skips the novelty ones.">
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <Label>Voice</Label>
+            <select className={input} value={s.systemVoice} onChange={(e) => void setSettings({ systemVoice: e.target.value })}>
+              <option value="">Best available{currentSystemVoice() && !s.systemVoice ? ` (${currentSystemVoice()})` : ''}</option>
+              {voices.map((v) => <option key={v.name} value={v.name}>{v.name} · {v.lang}{v.quality === 'great' ? ' · natural' : ''}</option>)}
+            </select>
+          </div>
+          {hasFish && s.voice === 'fish' && <button className={ghost} onClick={() => void setSettings({ voice: 'system' })}>Use instead</button>}
+          <button className={ghost} onClick={() => { configureVoice({ ...s, voice: 'system' }); test(); window.setTimeout(() => configureVoice(s), 50); }}><Play size={13} />Test</button>
         </div>
-      </div>
-    </Card>
+        {voices.every((v) => v.quality !== 'great') && (
+          <div className="mt-3 rounded-xl bg-paper px-3 py-2.5 text-[12px] leading-relaxed text-ink-muted">
+            For a better built-in voice: {navigator.platform.startsWith('Mac') ? 'System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and download “Ava (Premium)” or “Zoe (Premium)”.' : 'Settings → Time & language → Speech → Add voices, and add a “Natural” English voice.'} Then restart Classmate.
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function CalendarSettings({ state }: { state: State }) {
+  const s = state.settings;
+  const [status, setStatus] = useState<{ configured: boolean; connected: boolean; account: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [client, setClient] = useState({ id: s.googleClientId, secret: '' });
+  const refresh = useCallback(() => void invoke<typeof status>('calendar:status').then(setStatus), []);
+  useEffect(refresh, [refresh, s.calendarAccount, s.googleClientId]);
+  if (!status) return null;
+  return (
+    <div className="space-y-4">
+      <Panel title={<span className="flex items-center gap-2"><CalendarDays size={15} className="text-[#4C8DF6]" />Google Calendar {status.connected && <Badge tone="success"><Check size={10} />Connected</Badge>}</span>} sub="Classmate reads your next 7 days so it can plan around classes and tests, and adds study blocks when you ask. It only gets your calendar events, nothing else in your Google account.">
+        {status.connected ? (
+          <Row title={status.account} desc="Say “what’s on my calendar this week?” or “put a chem study block on my calendar tomorrow at 4”.">
+            <button className={ghost} onClick={async () => { await invoke('calendar:disconnect'); refresh(); }}>Disconnect</button>
+          </Row>
+        ) : (
+          <div className="flex items-center gap-3">
+            <button className={primary} disabled={!status.configured || busy} onClick={async () => {
+              setBusy(true);
+              setMsg('Finish signing in in your browser…');
+              try {
+                setMsg(`Connected as ${await invoke<string>('calendar:connect')}.`);
+              } catch (e) {
+                setMsg(errorText(e));
+              } finally {
+                setBusy(false);
+                refresh();
+              }
+            }}>{busy ? 'Waiting for Google…' : 'Connect Google Calendar'}</button>
+            {msg && <span className="text-[12.5px] text-ink-muted">{msg}</span>}
+          </div>
+        )}
+      </Panel>
+      {!status.configured && (
+        <Panel title="Google sign-in setup" sub="This build doesn’t include Classmate’s Google sign-in yet. Until it does, you can use your own: in Google Cloud Console create an OAuth client of type “Desktop app” with the Google Calendar API enabled, then paste it here.">
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label>Client ID</Label><input className={input} value={client.id} onChange={(e) => setClient({ ...client, id: e.target.value })} placeholder="…apps.googleusercontent.com" /></div>
+            <div><Label>Client secret</Label><input className={input} type="password" value={client.secret} onChange={(e) => setClient({ ...client, secret: e.target.value })} placeholder="GOCSPX-…" /></div>
+          </div>
+          <button className={`${primary} mt-3`} disabled={!/\.apps\.googleusercontent\.com$/.test(client.id.trim())} onClick={async () => { await invoke('calendar:client', { clientId: client.id, clientSecret: client.secret || null }); refresh(); }}>Save</button>
+        </Panel>
+      )}
+    </div>
   );
 }
 
 function SoundSettings({ state }: { state: State }) {
   const s = state.settings;
-  const [showAll, setShowAll] = useState(false);
   return (
-    <Card>
-      <div className="mb-3 flex items-center gap-3">
-        <div className="flex-1 font-semibold">Sounds</div>
-        <Volume2 size={15} className="text-ink-muted" />
-        <input type="range" min={0} max={1} step={0.05} value={s.soundVolume} onChange={(e) => void setSettings({ soundVolume: Number(e.target.value) })} className="w-32 accent-[#D85934]" aria-label="Volume" />
-        <Toggle on={s.sounds} set={(v) => void setSettings({ sounds: v })} label="Sounds" />
-      </div>
-      <div className="space-y-4">
-        {PICKABLE.map((p) => {
-          const current = s.soundPicks[p.category] ?? p.fallback;
-          return (
-            <div key={p.category}>
-              <div className="text-[13.5px] font-medium">{p.label}</div>
-              <div className="mb-1.5 text-[12px] text-ink-faint">{p.role}</div>
-              <div className="flex flex-wrap gap-2">
-                {presetsIn(p.category).map((preset) => (
+    <Panel title={<span className="flex items-center gap-2">Sounds</span>} sub="Kept to a minimum: Classmate only makes a sound when it heard you, needs you, finished something, or couldn’t do something." action={<div className="flex items-center gap-3"><Volume2 size={15} className="text-ink-muted" /><input type="range" min={0} max={1} step={0.05} value={s.soundVolume} onChange={(e) => void setSettings({ soundVolume: Number(e.target.value) })} className="w-28 accent-[#D85934]" aria-label="Volume" /><Toggle on={s.sounds} set={(v) => void setSettings({ sounds: v })} label="Sounds" /></div>}>
+      {PICKABLE.map((p) => {
+        const current = s.soundPicks[p.category] ?? p.fallback;
+        return (
+          <Row key={p.category} title={p.label} desc={p.role}>
+            <div className="flex gap-1.5">
+              {presetsIn(p.category).map((preset) => (
+                <Tip key={preset.id} label={preset.description}>
                   <button
-                    key={preset.id}
                     onClick={() => {
                       void setSettings({ soundPicks: { ...s.soundPicks, [p.category]: preset.id } });
                       preview(preset, s.soundVolume);
                     }}
-                    className={`rounded-xl border px-3 py-1.5 text-left text-[12.5px] ${current === preset.id ? 'border-ember bg-ember-soft/50' : 'border-line hover:bg-paper'}`}
-                    title={preset.description}
+                    className={`rounded-[9px] border px-2.5 py-1.5 text-[12px] transition ${current === preset.id ? 'border-ember bg-ember-soft/50 text-ink' : 'border-line text-ink-muted hover:bg-paper'}`}
                   >
                     {preset.name}
                   </button>
-                ))}
-              </div>
+                </Tip>
+              ))}
             </div>
-          );
-        })}
-        <button className="text-[12.5px] text-ink-muted hover:text-ink" onClick={() => setShowAll((x) => !x)}>{showAll ? 'Hide' : 'Hear'} the whole library ({SOUND_PRESETS.length} sounds)</button>
-        {showAll && (
-          <div className="grid grid-cols-2 gap-2">
-            {SOUND_PRESETS.map((p) => (
-              <button key={p.id} onClick={() => preview(p, s.soundVolume)} className="flex items-start gap-2 rounded-xl border border-line px-3 py-2 text-left hover:bg-paper">
-                <Play size={13} className="mt-0.5 shrink-0 text-ember" />
-                <div><div className="text-[12.5px] font-medium">{p.categoryLabel} · {p.name}</div><div className="text-[11.5px] text-ink-faint">{p.whenUsed}</div></div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </Card>
+          </Row>
+        );
+      })}
+    </Panel>
   );
 }
 
-const PERM_TEXT: Record<keyof Perms, { label: string; why: string }> = {
-  microphone: { label: 'Microphone', why: 'To hear “Hey Classmate” and your questions.' },
-  camera: { label: 'Camera', why: 'Only when you ask it to look at your paper.' },
-  screen: { label: 'Screen recording', why: 'To see your screen when you ask, and during Auto mode.' },
-  accessibility: { label: 'Accessibility', why: 'To move the cursor, click and type for you (Auto mode and on-screen help).' },
+const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.ReactNode }> = {
+  microphone: { label: 'Microphone', why: 'To hear “Hey Classmate” and your questions.', icon: <Mic size={15} /> },
+  camera: { label: 'Camera', why: 'To look at your paper when you mention it or show it.', icon: <Camera size={15} /> },
+  screen: { label: 'Screen recording', why: 'To see your screen when you ask, and during Auto mode.', icon: <Monitor size={15} /> },
+  accessibility: { label: 'Accessibility', why: 'To move the cursor, click and type for you in Auto mode.', icon: <MousePointer2 size={15} /> },
 };
 function PermissionSettings({ platform }: { platform: string }) {
   const [p, setP] = useState<Perms | null>(null);
+  const [asked, setAsked] = useState<Set<string>>(new Set());
   const refresh = useCallback(() => void invoke<Perms>('permissions:status').then(setP), []);
   useEffect(() => {
     refresh();
+    // System Settings is another app: poll while this page is open so a switch flipped there shows up here.
+    const t = window.setInterval(refresh, 1500);
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    return () => (window.clearInterval(t), window.removeEventListener('focus', refresh));
   }, [refresh]);
   if (!p) return null;
+  const mac = platform === 'darwin';
+  const needsRestart = mac && asked.has('screen') && p.screen !== 'granted';
   return (
-    <Card>
-      <div className="mb-1 font-semibold">Permissions</div>
-      <div className="mb-3 text-[12.5px] text-ink-muted">{platform === 'darwin' ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right page.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}</div>
+    <Panel title="Permissions" sub={mac ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right page for you.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}>
       {(Object.keys(PERM_TEXT) as (keyof Perms)[]).map((k) => (
-        <div key={k} className="flex items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
-          <div className="flex-1">
-            <div className="text-[13.5px] font-medium">{PERM_TEXT[k].label}</div>
-            <div className="text-[12px] text-ink-faint">{PERM_TEXT[k].why}</div>
-          </div>
-          {p[k] === 'granted' ? <span className="flex items-center gap-1 text-[12.5px] text-success"><Check size={13} /> On</span> : <button className={ghost} onClick={() => void invoke('permissions:request', k).then(refresh)}>Turn on</button>}
-        </div>
+        <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={PERM_TEXT[k].why}>
+          {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>Turn on</button>}
+        </Row>
       ))}
-    </Card>
+      {mac && (
+        <div className={`mt-4 flex items-start gap-3 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed ${needsRestart ? 'bg-ember-soft text-ink' : 'bg-paper text-ink-muted'}`}>
+          <RotateCw size={14} className="mt-0.5 shrink-0" />
+          <div className="flex-1">
+            After you switch on Screen recording, macOS may say Classmate has to <b>Quit &amp; Reopen</b>. That’s normal: click it, and Classmate opens right back here with your setup kept. {needsRestart && 'Switched it on but it still says off? Restart Classmate once.'}
+          </div>
+          {needsRestart && <button className={primary} onClick={() => void invoke('app:relaunch')}>Restart Classmate</button>}
+        </div>
+      )}
+    </Panel>
   );
 }
 
 // ---------- first run ----------
+// The step lives in settings (not component state), so quitting mid-setup — macOS's "Quit & Reopen" after
+// granting Screen Recording, a crash, a restart — resumes at the same step instead of starting over.
+const STEPS = ['name', 'ai', 'voice', 'permissions', 'calendar', 'ready'] as const;
+const STEP_TITLE: Record<(typeof STEPS)[number], string> = { name: 'You', ai: 'AI', voice: 'Voice', permissions: 'Permissions', calendar: 'Calendar', ready: 'Ready' };
 function Onboarding({ state, platform }: { state: State; platform: string }) {
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState(state.settings.name);
-  const steps = useMemo(() => ['name', 'ai', 'voice', 'permissions'] as const, []);
-  const cur = steps[step];
-  const next = () => (step < steps.length - 1 ? setStep(step + 1) : void setSettings({ onboarded: true }));
+  const s = state.settings;
+  const step = Math.min(Math.max(0, s.onboardingStep), STEPS.length - 1);
+  const [name, setName] = useState(s.name);
+  const cur = STEPS[step];
+  const go = (n: number) => void setSettings({ onboardingStep: n });
+  const next = () => (step < STEPS.length - 1 ? go(step + 1) : void setSettings({ onboarded: true, onboardingStep: 0 }));
+  const mac = platform === 'darwin';
   return (
-    <div className="mx-auto flex min-h-full max-w-[620px] flex-col justify-center px-8 py-10">
-      <div className="mb-6 flex items-center gap-2 text-[12px] text-ink-faint">{steps.map((_, i) => <span key={i} className={`h-1.5 w-8 rounded-full ${i <= step ? 'bg-ember' : 'bg-line'}`} />)}</div>
-      {cur === 'name' && (
-        <>
-          <H sub="Classmate lives in the corner of your screen. Ask it anything, show it your paper, or hand it a task and walk away.">Hi, I’m Classmate.</H>
-          <Label>What should I call you?</Label>
-          <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
-        </>
-      )}
-      {cur === 'ai' && <AiSettings state={state} />}
-      {cur === 'voice' && <VoiceSettings state={state} platform={platform} />}
-      {cur === 'permissions' && <PermissionSettings platform={platform} />}
-      <div className="mt-6 flex gap-2">
-        {step > 0 && <button className={ghost} onClick={() => setStep(step - 1)}>Back</button>}
-        <button className={primary} onClick={() => { if (cur === 'name' && name.trim()) void setSettings({ name: name.trim() }); next(); }}>{step === steps.length - 1 ? 'Start using Classmate' : 'Continue'}</button>
-        {cur !== 'name' && <button className="px-3 text-[13px] text-ink-faint hover:text-ink" onClick={next}>Skip for now</button>}
-      </div>
+    <div className="flex h-full bg-paper">
+      <aside className={`drag flex w-[260px] shrink-0 flex-col border-r border-line bg-[#F5F5F2] px-6 pb-6 ${mac ? 'pt-14' : 'pt-8'}`}>
+        <div className="mb-10 flex items-center gap-2.5"><ClassmateMarkSeal progress={1} size={24} /><span className="text-[15px] font-semibold">Classmate</span></div>
+        <ol className="space-y-1">
+          {STEPS.map((k, i) => (
+            <li key={k}>
+              <button onClick={() => i < step && go(i)} disabled={i > step} className={`no-drag flex w-full items-center gap-3 rounded-[9px] px-2 py-2 text-left text-[13px] ${i === step ? 'font-medium text-ink' : i < step ? 'text-ink-muted hover:bg-ink/[0.04]' : 'text-ink-faint'}`}>
+                <span className={`grid h-5 w-5 place-items-center rounded-full text-[10.5px] font-semibold ${i < step ? 'bg-success text-white' : i === step ? 'bg-ember text-white' : 'border border-line bg-surface text-ink-faint'}`}>{i < step ? <Check size={11} /> : i + 1}</span>
+                {STEP_TITLE[k]}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="flex-1" />
+        <div className="text-[11.5px] leading-relaxed text-ink-faint">Your progress is saved. If macOS asks Classmate to quit and reopen, you’ll come straight back to this step.</div>
+      </aside>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full max-w-[640px] flex-col justify-center px-10 py-12">
+          <div className="mb-2 text-[12px] font-medium text-ember">Step {step + 1} of {STEPS.length}</div>
+          {cur === 'name' && (
+            <>
+              <PageHeader title="Hi, I’m Classmate." sub="I live in the corner of your screen. Say “Hey Classmate” from any app and I answer out loud, look at your paper or screen when I need to, and can take over multi-step jobs while you’re away." />
+              <Label>What should I call you?</Label>
+              <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
+            </>
+          )}
+          {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="Claude with your own key unlocks everything, including Auto mode." /><AiSettings state={state} /></>)}
+          {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
+          {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}
+          {cur === 'calendar' && (<><PageHeader title="Connect your calendar" sub="Optional. Classmate plans around your classes and tests, and adds study blocks when you ask." /><CalendarSettings state={state} /></>)}
+          {cur === 'ready' && (
+            <>
+              <PageHeader title="You’re set." sub={<>Classmate now lives in the bottom-right corner of your screen. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd> from any app.</>} />
+              <Panel>
+                <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
+                <Row title="Corner icon" desc="The small Classmate icon, bottom-right. Click it any time to type a question."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Corner icon" /></Row>
+              </Panel>
+            </>
+          )}
+          <div className="mt-8 flex items-center gap-2">
+            {step > 0 && <button className={ghost} onClick={() => go(step - 1)}>Back</button>}
+            <button className={accent} onClick={() => { if (cur === 'name' && name.trim()) void setSettings({ name: name.trim() }); next(); }}>{cur === 'ready' ? 'Start using Classmate' : 'Continue'}<ArrowRight size={14} /></button>
+            {cur !== 'name' && cur !== 'ready' && <button className="px-3 text-[13px] text-ink-faint hover:text-ink" onClick={next}>Skip for now</button>}
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
-

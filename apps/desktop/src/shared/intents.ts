@@ -23,6 +23,9 @@ export type DesktopIntent =
   | { kind: 'forget'; query: string }
   | { kind: 'open'; target: string }
   | { kind: 'auto'; task: string }
+  | { kind: 'yes' }
+  | { kind: 'no' }
+  | { kind: 'search'; query: string; site: 'google' | 'youtube' }
   | { kind: 'act'; task: string }
   | { kind: 'ask'; text: string };
 
@@ -42,6 +45,17 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
 
   if (/^(stop|cancel|never ?mind|nevermind|shut up|be quiet|quiet|pause auto|stop auto(?: mode)?)$/.test(lower)) return { kind: 'stop' };
   if (/^(done|did it|i did it|finished|checked? (?:it )?off|check (?:it|that) off|mark (?:it|that) (?:as )?done|complete)$/.test(lower)) return { kind: 'done' };
+
+  // Short answers to whatever Classmate just asked ("Want me to run this on Auto?").
+  if (/^(?:yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|go for it|please do|run it|sounds good)(?: please)?$/.test(lower)) return { kind: 'yes' };
+  if (/^(?:no|nope|nah|no thanks|no thank you|not now|don'?t|maybe later)$/.test(lower)) return { kind: 'no' };
+
+  // "search up photosynthesis", "google the french revolution", "look up mitosis on youtube"
+  const search = lower.match(/^(?:search(?: up| for)?|google|look up|youtube)\s+(.+?)(?:\s+(?:on|in)\s+(google|youtube|the web|the internet))?$/);
+  if (search && !/\bon (?:this|the) (?:page|tab|site)$/.test(lower)) {
+    const site = search[2] === 'youtube' || lower.startsWith('youtube') ? 'youtube' : 'google';
+    return { kind: 'search', query: search[1].replace(/^(?:for|up)\s+/, '').trim(), site };
+  }
 
   // Camera: while the camera is up, "click the picture" / "take it" / "snap" capture.
   if (/^(?:click|take|snap|capture|shoot|grab)\s+(?:the\s+|a\s+)?(?:picture|pic|photo|shot|it|that|this)$|^(?:snap|capture|cheese|now)$/.test(lower)) {
