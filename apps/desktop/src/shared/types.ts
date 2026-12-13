@@ -73,6 +73,8 @@ export type Settings = {
   googleScopes: string;
   /** Pull classes, teachers, units and assignments from Google Classroom. */
   classroomSync: boolean;
+  /** Gemini: which model does which job (one key covers every model). See shared/geminiModels.ts. */
+  geminiModels: Record<import('./geminiModels.ts').GeminiJob, string>;
   /** Which AI runs Auto mode: Claude (computer use) or Gemini (the student's own key, 18+). */
   autoProvider: 'claude' | 'gemini';
   /** Bumped when a default changes for everyone (e.g. the pill moved to bottom-right). */

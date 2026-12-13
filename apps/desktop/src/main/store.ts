@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
+import { cleanPicks, GEMINI_DEFAULTS } from '../shared/geminiModels.ts';
 
 // The Classmate server (apps/web) for the "Classmate account" option. Set at build time with CLASSMATE_BACKEND_URL
 // (electron.vite.config.ts). Empty means no server is deployed yet: that option then says so instead of sending a
@@ -56,6 +57,7 @@ const DEFAULTS: State = {
     googleScopes: '',
     classroomSync: true,
     autoProvider: 'claude',
+    geminiModels: { ...GEMINI_DEFAULTS },
   },
   notes: [],
   tasks: [],
@@ -95,6 +97,8 @@ export function loadStore(dir = app.getPath('userData')): State {
         state.settings.briefingDefault = 'ask';
         state.settings.layoutVersion = 3;
       }
+      // A job added after this file was saved gets its default model; a bad saved id is dropped.
+      state.settings.geminiModels = cleanPicks(raw.settings?.geminiModels);
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');
     } catch {

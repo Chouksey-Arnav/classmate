@@ -36,6 +36,7 @@ async function sync() {
       onWake: () => emit({ type: 'wake' }),
       onCommand: (text, missed) => emit({ type: 'command', text, missed }),
       onDismiss: () => emit({ type: 'dismiss' }),
+      onListening: () => emit({ type: 'listening' }),
       onKeyword: (kw) => emit({ type: 'keyword', kw }),
       onTranscribing: () => emit({ type: 'transcribing' }),
       onLevel: (v, bins) => {

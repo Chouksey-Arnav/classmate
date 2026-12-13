@@ -91,3 +91,20 @@ export function commandFromWakeTurn(text: string): string {
   if (m) return clean(text.slice(m.index! + m[0].length).replace(/^[\s,.!?-]+/, ''));
   return clean(text.replace(LEADING_NAME, '').replace(/^[\s,.!?-]+/, ''));
 }
+
+// "Hey Classmate." (then a pause to think) or "Hey Classmate, are you listening?": a real wake with no question yet.
+// Classmate answers by listening for the question straight away, with no second "Hey Classmate" needed.
+const CHECK_IN = /^(?:(?:are|r) (?:you|u) (?:listening|there|awake|on|ready|working)|(?:is it|is this|it's|its) (?:listening|on|working)|(?:you|u) (?:there|listening|awake|up)|(?:can|do) you hear me|hello|hi|hey|yo|um+|uh+|hmm+|so|okay|ok|yes|yeah|wait|one sec(?:ond)?|listen(?:ing)?)(?: classmate)?$/i;
+/** The words of a wake turn are only a check-in ("are you listening?") or nothing at all. */
+export const isCheckIn = (command: string) => {
+  const t = command.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return !t || CHECK_IN.test(t);
+};
+
+export type WakeTurn = { kind: 'dismiss' } | { kind: 'listen' } | { kind: 'command'; text: string };
+/** What to do with Whisper's text of a wake turn: drop it (no "Hey Classmate" in it), keep listening, or act on it. */
+export function wakeTurnOutcome(whisper: string): WakeTurn {
+  if (!confirmsWake(whisper)) return { kind: 'dismiss' };
+  const text = commandFromWakeTurn(whisper).replace(/^[\s,.!?-]+/, '').trim();
+  return isCheckIn(text) ? { kind: 'listen' } : { kind: 'command', text };
+}

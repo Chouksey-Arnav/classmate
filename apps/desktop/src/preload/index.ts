@@ -2,7 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 const INVOKE = new Set([
-  'state:get', 'settings:set', 'secret:has', 'secret:set', 'secret:storage',
+  'state:get', 'settings:set', 'secret:has', 'secret:set', 'secret:storage', 'gemini:models',
   'chat:start', 'chat:cancel', 'screen:capture', 'browser:tab', 'open:target', 'open:url', 'open:external',
   'notes:add', 'notes:update', 'notes:remove', 'tasks:add', 'tasks:toggle', 'tasks:snooze', 'tasks:remove',
   'links:add', 'links:remove', 'memory:add', 'memory:remove',
@@ -16,7 +16,7 @@ const INVOKE = new Set([
   'chat:warm', 'tasks:show',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
-  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'permissions:missing', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
+  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',

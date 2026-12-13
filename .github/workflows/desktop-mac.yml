@@ -15,11 +15,13 @@
 # CSC_LINK / CSC_KEY_PASSWORD / APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID secrets.
 name: Desktop (macOS DMG)
 
+# The desktop app also imports pure modules from apps/mobile/src/lib (dates, Pomodoro, voice, rich answers): a change
+# there changes the app, so it must build and ship a release too, or installed apps never get it.
 on:
   push:
-    paths: ['apps/desktop/**', '.github/workflows/desktop-mac.yml']
+    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', '.github/workflows/desktop-mac.yml']
   pull_request:
-    paths: ['apps/desktop/**', '.github/workflows/desktop-mac.yml']
+    paths: ['apps/desktop/**', 'apps/mobile/src/lib/**', '.github/workflows/desktop-mac.yml']
   workflow_dispatch:
 
 permissions:

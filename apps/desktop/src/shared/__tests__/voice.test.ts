@@ -1,7 +1,7 @@
 // Tests for the wake word (two keys), camera keywords and voice task adding.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptWake, commandFromWakeTurn, confirmsWake, loudEnough, type WakeEvidence } from '../wakePhrase.ts';
+import { acceptWake, commandFromWakeTurn, confirmsWake, isCheckIn, loudEnough, wakeTurnOutcome, type WakeEvidence } from '../wakePhrase.ts';
 import { isSnapWord, keywordGrammar, matchKeyword, SNAP_WORDS, CLOSE_CAMERA_WORDS } from '../keywords.ts';
 import { parseDesktopIntent as p, taskToAdd } from '../intents.ts';
 
@@ -91,4 +91,16 @@ test('open any installed app by what they say', async () => {
   assert.equal(m('a'), null);
   assert.equal(m('my homework'), null);
   assert.equal(m('pro'), null);
+});
+
+test('wake: "Hey Classmate" alone, or "are you listening?", keeps listening for the question', () => {
+  for (const t of ['Hey Classmate.', 'Hey Classmate', 'Hey, Classmate, are you listening?', 'Hey Classmate, is it listening?', 'hey classmate you there', 'Hey Classmate... um', 'Hey Classmate, can you hear me?', 'Hey classmate, hello?']) {
+    assert.deepEqual(wakeTurnOutcome(t), { kind: 'listen' }, t);
+  }
+  assert.deepEqual(wakeTurnOutcome('Hey Classmate, what is mitosis?'), { kind: 'command', text: 'what is mitosis?' });
+  assert.deepEqual(wakeTurnOutcome('Hey Classmate, is it listening to music bad for studying?'), { kind: 'command', text: 'is it listening to music bad for studying?' }, 'a real question that starts the same way');
+  assert.deepEqual(wakeTurnOutcome('my classmate said hi'), { kind: 'dismiss' });
+  assert.deepEqual(wakeTurnOutcome(''), { kind: 'dismiss' });
+  assert.equal(isCheckIn(''), true);
+  assert.equal(isCheckIn('explain photosynthesis'), false);
 });

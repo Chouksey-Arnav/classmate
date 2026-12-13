@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
-  Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2,
+  Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Pause, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2, X,
 } from 'lucide-react';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { quizScore } from '../../shared/quiz.ts';
@@ -18,13 +18,14 @@ import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
 import { IntroFilm } from '../components/IntroFilm.tsx';
+import { GEMINI_DEFAULTS, GEMINI_JOBS } from '../../shared/geminiModels.ts';
 import { Markdown } from '../components/Markdown.tsx';
 import { Visual } from '../components/Visual.tsx';
 import { groupTasks } from './TasksPanel.tsx';
 import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 
-type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings';
+type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
   {
     group: '',
@@ -53,7 +54,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
 const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
 type Sec = (typeof SECTIONS)[number][0];
 type Go = (t: Tab, sec?: Sec) => void;
-const TABS: Tab[] = ['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings'];
+const TABS: Tab[] = ['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
 /** "Due Mon" for day-only tasks ("essay MON"), "Fri 3:00 PM" otherwise. */
 const dueLabel = (t: Pick<Task, 'at' | 'dayOnly'>, now: Date) => {
   if (!t.at) return '';
@@ -71,6 +72,7 @@ export function AppShell() {
   const [platform, setPlatform] = useState('darwin');
   // The launch film plays every time the window opens (skippable, and off in Settings → General).
   const [launching, setLaunching] = useState(true);
+  const [introFailed, setIntroFailed] = useState(false);
   const endLaunch = useCallback(() => setLaunching(false), []);
   useEffect(() => void (document.body.className = 'solid'), []);
   useEffect(() => void invoke<string>('platform').then(setPlatform), []);
@@ -95,10 +97,17 @@ export function AppShell() {
     if (tab === 'notes' && newestBriefing && !noteId) setNoteId(newestBriefing);
   }, [tab, newestBriefing, noteId]);
 
+  // The Pomodoro tab is temporary: it's there while a timer runs and closes itself when the timer ends.
+  const pomoLive = !!state?.pomodoro && phaseAt(state.pomodoro, Date.now()).phase !== 'done';
+  useEffect(() => {
+    if (tab === 'pomodoro' && !pomoLive) setTab('home');
+  }, [tab, pomoLive]);
+
   if (!state) return null;
   const s = state.settings;
   const mac = platform === 'darwin';
-  if (!s.introSeen) return <IntroFilm onDone={() => (setLaunching(false), void setSettings({ introSeen: true }))} />;
+  // Shown once, before setup. If it couldn't play, it isn't marked seen: setup offers it again.
+  if (!s.introSeen && !introFailed) return <IntroFilm onDone={(watched) => (setLaunching(false), watched ? void setSettings({ introSeen: true }) : setIntroFailed(true))} />;
   if (launching && s.launchAnimation !== false) return <LaunchSequenceOverlay darkMode={false} onEnterApp={endLaunch} />;
   if (!s.onboarded) return <Onboarding state={state} platform={platform} />;
 
@@ -115,6 +124,13 @@ export function AppShell() {
           <span className="text-[15px] font-semibold tracking-[-0.01em]">Classmate</span>
         </div>
         <div className="no-drag space-y-4">
+          {pomoLive && (
+            <button onClick={() => setTab('pomodoro')} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === 'pomodoro' ? 'bg-ink/[0.065] font-medium text-ink' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
+              <Timer size={15} className="text-ember" />
+              <span className="flex-1 text-left">Pomodoro</span>
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ember" />
+            </button>
+          )}
           {NAV.map((g) => (
             <div key={g.group || 'top'}>
               {g.group && <div className="mb-1 px-2.5 text-[11.5px] font-medium text-ink-faint">{g.group}</div>}
@@ -160,6 +176,7 @@ export function AppShell() {
           {tab === 'logins' && <Logins state={state} />}
           {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
           {tab === 'settings' && <Settings state={state} platform={platform} sec={sec} setSec={setSec} />}
+          {tab === 'pomodoro' && <PomodoroPage state={state} close={() => setTab('home')} />}
         </div>
       </main>
     </div>
@@ -224,6 +241,48 @@ function StatusLine({ state }: { state: State }) {
       <Tip label={fishOn ? 'Speaking with Fish Audio’s natural voice' : 'Using this computer’s voice. Add a free Fish Audio key in Settings → Voice for a much more natural one.'} side="right">
         <span className="flex items-center gap-2"><AudioLines size={11} className={fishOn ? 'text-ember' : ''} />{fishOn ? 'Fish Audio voice' : 'Computer voice'}</span>
       </Tip>
+    </div>
+  );
+}
+
+/** The temporary Pomodoro tab: one big clock for the running timer or study session, with pause and end. */
+function PomodoroPage({ state, close }: { state: State; close: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, []);
+  const p = state.pomodoro;
+  if (!p) return null;
+  const ph = phaseAt(p, now);
+  if (ph.phase === 'done') return null;
+  const work = ph.phase === 'work';
+  const len = (work ? p.work : p.rest) * 60_000;
+  const left = Math.max(0, Math.min(1, ph.remainingMs / len));
+  const paused = !!p.pausedAt;
+  const R = 118;
+  const C = 2 * Math.PI * R;
+  const single = p.rounds === 1;
+  return (
+    <div className="flex min-h-[calc(100vh-120px)] flex-col items-center justify-center pb-10">
+      <div className="mb-1 text-[12.5px] font-medium text-ink-faint">{single ? 'Timer' : `Round ${ph.round} of ${p.rounds}`}</div>
+      <h1 className="font-display mb-8 text-[30px] tracking-[-0.01em]">{work ? p.label ?? (single ? 'Timer' : 'Focus') : 'Break'}</h1>
+      <div className="relative grid place-items-center">
+        <svg width={280} height={280} viewBox="0 0 280 280" className="-rotate-90" aria-hidden="true">
+          <circle cx={140} cy={140} r={R} fill="none" stroke="currentColor" strokeWidth={8} className="text-ink/[0.07]" />
+          <circle cx={140} cy={140} r={R} fill="none" stroke="currentColor" strokeWidth={8} strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - left)} className={`${work ? 'text-ember' : 'text-success'} transition-[stroke-dashoffset] duration-300`} />
+        </svg>
+        <div className="absolute text-center">
+          <div className={`text-[54px] font-semibold tabular-nums tracking-[-0.02em] ${paused ? 'text-ink-faint' : 'text-ink'}`} role="timer" aria-live="off">{mmss(ph.remainingMs)}</div>
+          <div className="text-[12.5px] text-ink-muted">{paused ? 'Paused' : work ? 'Stay on it' : 'Stand up, water, no phone'}</div>
+        </div>
+      </div>
+      <div className="mt-9 flex items-center gap-2">
+        <button className={primary} onClick={() => void invoke('pomodoro:pause', !paused)}>{paused ? <><Play size={13} />Resume</> : <><Pause size={13} />Pause</>}</button>
+        <button className={ghost} onClick={() => void invoke('pomodoro:float', !p.float)}>{p.float ? <><EyeOff size={13} />Hide the corner clock</> : <><Eye size={13} />Clock over every app</>}</button>
+        <button className={ghost} onClick={() => void invoke('pomodoro:stop')}><Square size={11} />End</button>
+      </div>
+      <button onClick={close} className="mt-5 flex items-center gap-1 text-[12px] text-ink-faint hover:text-ink"><X size={12} />Back to Home (the timer keeps running)</button>
     </div>
   );
 }
@@ -1078,11 +1137,12 @@ function AiSettings({ state }: { state: State }) {
         </Panel>
       )}
       {s.provider === 'gemini' && (
-        <Panel title="Gemini API key">
+        <Panel title={<span className="flex items-center gap-2">Gemini API key {has.gemini && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Get one at aistudio.google.com/apikey. One key works with every Gemini model. Stored encrypted on this computer.">
           <label className="mb-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={s.gemini18} onChange={(e) => void setSettings({ gemini18: e.target.checked })} className="accent-[#D85934]" /> I’m 18 or older (Google doesn’t allow the Gemini API for under-18s)</label>
           {s.gemini18 && <KeyField name="gemini" placeholder="Gemini API key" has={has.gemini} onSaved={() => void refresh()} />}
         </Panel>
       )}
+      {has.gemini && s.gemini18 && (s.provider === 'gemini' || s.autoProvider === 'gemini') && <GeminiModels state={state} />}
       <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it clicks, types and fills in your assignments. Claude is the most careful at it. Gemini uses your own Google key (18+). Either way it stops and asks you before it submits, sends, buys or deletes anything.">
         <div className="grid grid-cols-2 gap-2">
           {([['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Add an Anthropic key above first'], ['gemini', 'Gemini', has.gemini && s.gemini18 ? 'Your Gemini key' : 'Needs a Gemini key (18+)']] as const).map(([id, label, sub]) => (
@@ -1103,6 +1163,45 @@ function AiSettings({ state }: { state: State }) {
         <Panel title="Classmate server"><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></Panel>
       )}
     </div>
+  );
+}
+
+/** Which Gemini model does which job. The list comes from Google for this key, so only models it can use are offered. */
+function GeminiModels({ state }: { state: State }) {
+  const picks = state.settings.geminiModels;
+  const [list, setList] = useState<{ models: { id: string; name: string }[]; resting: { model: string; until: number; kind: string }[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async (refresh = false) => {
+    setBusy(true);
+    try {
+      setList(await invoke('gemini:models', refresh));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+  const resting = new Map((list?.resting ?? []).map((r) => [r.model, r]));
+  const at = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return (
+    <Panel
+      title="Gemini models"
+      sub="Pick a model for each job. Light models answer fastest and their free allowance lasts longest; stronger ones think better. If a model hits its limit, Classmate uses your next one until it resets."
+      action={<button className={ghost} disabled={busy} onClick={() => void load(true)}>{busy ? 'Loading…' : 'Refresh list'}</button>}
+    >
+      {list && !list.models.length && <div className="mb-2 text-[12px] text-ink-muted">Couldn’t load your model list from Google right now. Your picks still work.</div>}
+      {GEMINI_JOBS.map(({ job, label, desc }) => {
+        const options = list?.models.some((m) => m.id === picks[job]) ? list.models : [{ id: picks[job], name: picks[job] }, ...(list?.models ?? [])];
+        const r = resting.get(picks[job]);
+        return (
+          <Row key={job} title={label} desc={r ? `${desc} Resting until ${at(r.until)}: using your next model meanwhile.` : desc}>
+            <select className={input.replace("w-full", "w-[260px]")} value={picks[job]} onChange={(e) => void setSettings({ geminiModels: { ...picks, [job]: e.target.value } })} aria-label={`Model for ${label}`}>
+              {options.map((m) => <option key={m.id} value={m.id}>{m.name === m.id ? m.id : `${m.name} · ${m.id}`}</option>)}
+            </select>
+          </Row>
+        );
+      })}
+      <div className="mt-2 text-right"><button className="text-[12px] text-ink-faint hover:text-ink" onClick={() => void setSettings({ geminiModels: { ...GEMINI_DEFAULTS } })}>Use the recommended models</button></div>
+    </Panel>
   );
 }
 
@@ -1416,7 +1515,7 @@ function SoundSettings({ state }: { state: State }) {
 const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.ReactNode }> = {
   microphone: { label: 'Microphone', why: 'To hear “Hey Classmate” and your questions.', icon: <Mic size={15} /> },
   camera: { label: 'Camera', why: 'To look at your paper when you mention it or show it.', icon: <Camera size={15} /> },
-  screen: { label: 'Screen recording', why: 'To see your screen when you ask, and during Auto mode.', icon: <Monitor size={15} /> },
+  screen: { label: 'Screen & System Audio Recording', why: 'To see your screen when you ask, and during Auto mode. Classmate never records your computer’s audio.', icon: <Monitor size={15} /> },
   accessibility: { label: 'Accessibility', why: 'To move the cursor, click and type for you in Auto mode.', icon: <MousePointer2 size={15} /> },
 };
 function PermissionSettings({ platform }: { platform: string }) {
@@ -1424,7 +1523,11 @@ function PermissionSettings({ platform }: { platform: string }) {
   const [asked, setAsked] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
   const [fix, setFix] = useState<Partial<Record<keyof Perms, 'busy' | 'done' | 'manual'>>>({});
-  const refresh = useCallback(() => void invoke<Perms>('permissions:status').then(setP), []);
+  const [restart, setRestart] = useState(false);
+  const refresh = useCallback(() => {
+    void invoke<Perms>('permissions:status').then(setP);
+    void invoke<boolean>('permissions:screenRestart').then(setRestart).catch(() => {});
+  }, []);
   // "On in System Settings, off here": macOS kept a switch from an older Classmate build. Clear it and ask again.
   const repair = async (k: keyof Perms) => {
     setFix((f) => ({ ...f, [k]: 'busy' }));
@@ -1442,7 +1545,8 @@ function PermissionSettings({ platform }: { platform: string }) {
   }, [refresh]);
   if (!p) return null;
   const mac = platform === 'darwin';
-  const needsRestart = mac && asked.has('screen') && p.screen !== 'granted';
+  // Switched on in System Settings, but macOS only tells Classmate after a restart (or it was just asked and still off).
+  const needsRestart = mac && (restart || (asked.has('screen') && p.screen !== 'granted'));
   return (
     <Panel
       title="Permissions"
@@ -1477,7 +1581,7 @@ function PermissionSettings({ platform }: { platform: string }) {
         <div className={`mt-4 flex items-start gap-3 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed ${needsRestart ? 'bg-ember-soft text-ink' : 'bg-paper text-ink-muted'}`}>
           <RotateCw size={14} className="mt-0.5 shrink-0" />
           <div className="flex-1">
-            After you switch on Screen recording, macOS may say Classmate has to <b>Quit &amp; Reopen</b>. That’s normal: click it, and Classmate opens right back here with your setup kept. {needsRestart && 'Switched it on but it still says off? Restart Classmate once.'}
+            {restart ? <><b className="font-medium">Screen recording is on.</b> macOS only lets Classmate use it after a restart. Restart once and you’re set; your setup is kept.</> : <>After you switch on Screen &amp; System Audio Recording, macOS may say Classmate has to <b>Quit &amp; Reopen</b>. That’s normal: click it, and Classmate opens right back here with your setup kept. {needsRestart && 'Switched it on but it still says off? Restart Classmate once.'}</>}
           </div>
           {needsRestart && <button className={primary} onClick={() => void invoke('app:relaunch')}>Restart Classmate</button>}
         </div>
@@ -1499,8 +1603,10 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
   const go = (n: number) => void setSettings({ onboardingStep: n });
   const next = () => (step < STEPS.length - 1 ? go(step + 1) : void setSettings({ onboarded: true, onboardingStep: 0 }));
   const mac = platform === 'darwin';
+  const [film, setFilm] = useState(false);
   return (
     <div className="flex h-full bg-paper">
+      {film && <IntroFilm onDone={(watched) => (setFilm(false), watched && !s.introSeen && void setSettings({ introSeen: true }))} />}
       <aside className={`drag flex w-[260px] shrink-0 flex-col border-r border-line bg-[#F5F5F2] px-6 pb-6 ${mac ? 'pt-14' : 'pt-8'}`}>
         <div className="mb-10 flex items-center gap-2.5"><ClassmateMarkSeal progress={1} size={24} /><span className="text-[15px] font-semibold">Classmate</span></div>
         <ol className="space-y-1">
@@ -1514,6 +1620,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           ))}
         </ol>
         <div className="flex-1" />
+        <button onClick={() => setFilm(true)} className="no-drag mb-4 flex items-center gap-2 rounded-[9px] px-2 py-2 text-left text-[13px] text-ink-muted hover:bg-ink/[0.04] hover:text-ink"><Play size={13} className="text-ember" />Watch the intro</button>
         <div className="text-[11.5px] leading-relaxed text-ink-faint">Your progress is saved. If macOS asks Classmate to quit and reopen, you’ll come straight back to this step.</div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">

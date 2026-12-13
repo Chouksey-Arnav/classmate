@@ -157,6 +157,10 @@ test('keys: combos normalise across OSes', () => {
   assert.deepEqual(parseCombo('cmd+shift+4'), { mods: ['super', 'shift'], key: '4' });
   assert.deepEqual(parseCombo('alt+Tab'), { mods: ['alt'], key: 'tab' });
   assert.deepEqual(forMac(parseCombo('ctrl+c')), { mods: ['super'], key: 'c' });
+  // Switching apps: alt+tab means cmd+tab on a Mac; ctrl+tab (next browser tab) stays as it is.
+  assert.deepEqual(forMac(parseCombo('alt+tab')), { mods: ['super'], key: 'tab' });
+  assert.deepEqual(forMac(parseCombo('alt+shift+tab')), { mods: ['super', 'shift'], key: 'tab' });
+  assert.deepEqual(forMac(parseCombo('ctrl+tab')), { mods: ['ctrl'], key: 'tab' });
   assert.equal(toXdotool(parseCombo('ctrl+Return')), 'ctrl+Return');
   assert.equal(toXdotool(parseCombo('Page_Down')), 'Next');
 });
@@ -209,6 +213,13 @@ test('vision: camera for paper, screen for screen, nothing for plain questions',
   assert.equal(visionNeed('is this right?', 'camera'), 'camera');
   assert.equal(visionNeed('what is osmosis'), null);
   assert.equal(visionNeed('no camera, just tell me what a mitochondrion is'), null);
+  // "On paper" and real pages open the camera; an essay called a "paper" does not.
+  for (const t of ['I did it on paper, is it right?', 'can you check my paper', 'look at my paper', 'I wrote it down, does this look right', 'help me with number 3 in my textbook', 'what is wrong with my notebook answer', 'read this paper', 'I’m working through this on paper']) {
+    assert.equal(visionNeed(t), 'camera', t);
+  }
+  for (const t of ['help me write my research paper on WW2', 'my english paper is due friday', 'give me a thesis for my paper about climate', 'how do I cite a paper in APA', 'can you outline my paper', 'what was in the newspaper today', 'fix the bug in my jupyter notebook', 'make me a paper airplane', 'who wins rock paper scissors']) {
+    assert.equal(visionNeed(t), null, t);
+  }
 });
 
 test('intents: yes/no answer a pending question; search opens a search', () => {

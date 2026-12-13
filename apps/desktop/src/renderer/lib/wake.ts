@@ -11,7 +11,7 @@
 // The mic is only open all the time when "Hey Classmate" is on, or while the camera listens for "snap".
 // Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
-import { acceptWake, afterWakeWord, clean, commandAfter, commandFromWakeTurn, confirmsWake, hasWakeWord, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
+import { acceptWake, afterWakeWord, clean, commandAfter, hasWakeWord, wakeTurnOutcome, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
 import { DEFAULT_ENDPOINT, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
 import { keywordGrammar, matchKeyword } from '../../shared/keywords.ts';
 
@@ -24,6 +24,8 @@ export type WakeHandlers = {
   onCommand: (text: string, missed?: boolean) => void;
   /** Key 1 passed but Whisper didn't hear "Hey Classmate": fold away quietly. */
   onDismiss: () => void;
+  /** They said only "Hey Classmate" (or "are you listening?"): listening for the question now, no wake word needed. */
+  onListening: () => void;
   onLevel: (level: number, bins: number[]) => void;
   /** Speech ended; Whisper is turning it into text. */
   onTranscribing: () => void;
@@ -254,7 +256,7 @@ export class WakeListener {
     }
   }
 
-  private beginCapture(fromWake: boolean) {
+  private beginCapture(fromWake: boolean, keepPreroll = false) {
     if (fromWake) this.h.onWake();
     this.fromWake = fromWake;
     this.wakeAt = Math.max(0, this.freeFed - 0.3);
@@ -262,7 +264,8 @@ export class WakeListener {
     this.lastPartial = '';
     this.voskFinal = '';
     this.stable = 0;
-    this.chunks = fromWake ? [...this.preroll] : [];
+    this.chunks = fromWake || keepPreroll ? [...this.preroll] : [];
+    this.preroll = []; // what's held from now on is only what comes after this turn
     this.ep = newEndpoint(performance.now(), this.noise);
     if (fromWake) this.ep.heardSpeech = true; // they just said the name: a pause now means "I'm done"... after the command
     if (fromWake) this.ep.lastSpeechAt = performance.now() + 1500; // ...so give them a beat to start the command
@@ -302,6 +305,7 @@ export class WakeListener {
     let text = '';
     let missed = false;
     let dismiss = fromWake && reason !== 'done' && reason !== 'max'; // woke, then nobody said anything
+    let listenAgain = false;
     if (reason === 'done' || reason === 'max') {
       this.h.onTranscribing();
       let whisper = '';
@@ -316,8 +320,10 @@ export class WakeListener {
       }
       if (whisper && fromWake) {
         // Key 2: the recording starts ~2 s before the wake, so a real "Hey Classmate" is in it.
-        if (confirmsWake(whisper)) text = commandFromWakeTurn(whisper);
-        else dismiss = true;
+        const turn = wakeTurnOutcome(whisper);
+        if (turn.kind === 'dismiss') dismiss = true;
+        else if (turn.kind === 'listen') listenAgain = true;
+        else text = turn.text;
       } else if (whisper) {
         text = hasWakeWord(whisper) ? afterWakeWord(whisper) : whisper;
       } else if (whisperRan) {
@@ -340,8 +346,14 @@ export class WakeListener {
       this.armFree();
       this.armKeywords();
     } else this.closeMic();
-    this.set(this.idle);
     this.finishing = false;
+    if (listenAgain) {
+      // "Hey Classmate." … and the question is coming. Start the question's turn now, keeping what they've said since
+      // the last turn ended (Whisper took a moment), so a first word said quickly isn't lost.
+      this.h.onListening();
+      return this.beginCapture(false, true);
+    }
+    this.set(this.idle);
     if (dismiss) this.h.onDismiss();
     else this.h.onCommand(text, missed);
   }

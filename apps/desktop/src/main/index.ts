@@ -14,12 +14,13 @@ import { connectClassroom, startClassroomSync, syncClassroom } from './classroom
 import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
-import { ClassmateError, complete, streamAnswer, validateAnthropicKey, warmClaude, type Turn } from './ai.ts';
+import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, validateAnthropicKey, validateGeminiKey, warmClaude, type Turn } from './ai.ts';
+import { cleanPicks } from '../shared/geminiModels.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
-import { missingPermissions, permissionStatus, requestAll, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
+import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
@@ -29,7 +30,7 @@ import { downloadModel, modelReady, registerModelScheme, serveModel } from './wa
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
 import { BEST_WHISPER, downloadWhisper, isWhisperId, megabytes, whisperOnDisk, whisperReady, whisperUpgradeAvailable } from './voiceModel.ts';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
-import { mmss, phaseAt } from '../../../mobile/src/lib/plan/pomodoro.ts';
+import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -105,6 +106,12 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
     if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
   } else if (!hasSecret('anthropic')) {
     throw new ClassmateError('Auto mode and on-screen help need Claude or Gemini. Add your Anthropic key in Settings → AI, or a Gemini key and pick Gemini for Auto mode.');
+  }
+  // No Accessibility = macOS drops every click and keystroke without an error. Stop here and say so.
+  const missing = await handsMissing();
+  if (missing) {
+    openAppTab('settings:permissions');
+    throw new ClassmateError(missing);
   }
   // Saved school passwords: open the Keychain now, while the student is here to answer its prompt, not mid-run.
   if (getState().credentials.length) await unlockVault();
@@ -342,6 +349,17 @@ function syncTimer() {
   else closeTimerWindow();
 }
 
+/** Bring up the app window on a page ("pomodoro", "settings:permissions"), or as it was (null). */
+function openAppTab(tab: string | null) {
+  const w = appWindow();
+  w.show();
+  w.focus();
+  if (!tab) return;
+  // A window created just now hasn't loaded its page yet: a message sent now would be dropped.
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('app:tab', tab));
+  else w.webContents.send('app:tab', tab);
+}
+
 // ---------- IPC ----------
 type Handler = (payload: any, sender: Electron.WebContents) => unknown;
 const handle = (ch: string, fn: Handler) => ipcMain.handle(ch, (e, p) => fn(p, e.sender));
@@ -356,6 +374,8 @@ function registerIpc() {
       if (!v) throw new Error('Paste a fish.audio voice link or its 32-character ID.');
       p.fishVoice = v;
     }
+    // Model ids go into request URLs: only well-formed ones, merged over what's saved.
+    if (p.geminiModels) p.geminiModels = cleanPicks({ ...getState().settings.geminiModels, ...p.geminiModels });
     update((s) => Object.assign(s.settings, p));
     if (p.summonShortcut) registerShortcuts();
     if (p.orbPlacement) setPlacement(p.orbPlacement);
@@ -365,12 +385,18 @@ function registerIpc() {
     if (p.calendarTasks) void pushAllPending().then(pullTasks);
     return getState().settings;
   });
+  // Gemini: the models this key can use, which job runs on which, and which are resting after a limit.
+  handle('gemini:models', async (refresh?: boolean) => ({ models: await geminiCatalog(!!refresh), resting: geminiLimits.list() }));
   handle('secret:has', (name: string) => hasSecret(name));
   handle('secret:storage', () => ({ encryption: encryptionWorks(), strong: secureAvailable() }));
   handle('secret:set', async ({ name, value }: { name: 'anthropic' | 'gemini' | 'fish'; value: string | null }) => {
     if (name !== 'anthropic' && name !== 'gemini' && name !== 'fish') throw new Error('Unknown key');
     if (value && name === 'anthropic') {
       const v = await validateAnthropicKey(value);
+      if (!v.ok) return v;
+    }
+    if (value && name === 'gemini') {
+      const v = await validateGeminiKey(value);
       if (!v.ok) return v;
     }
     if (value && name === 'fish') {
@@ -647,26 +673,31 @@ function registerIpc() {
     startPomodoro(Math.round(work), Math.round(rest), Math.round(rounds), label, !!save, float ?? pref === 'float');
     syncTimer();
     cue('answer-start');
+    // A Pomodoro tab opens in the app with the big clock; it goes away by itself when the timer ends.
+    openAppTab('pomodoro');
     if (rounds === 1) return `${label ?? 'Timer'} set for ${work} minutes. I’ll chime when it’s up.`;
     return `Focus ${work} minutes, then a ${rest}-minute break, ${rounds} rounds.${save ? ' Saved as your normal.' : ''} Go.`;
   });
   handle('pomodoro:stop', () => (stopPomodoro(), syncTimer()));
+  handle('pomodoro:pause', (paused: boolean) => {
+    update((s) => {
+      const cur = s.pomodoro;
+      if (!cur) return;
+      // resume() drops pausedAt and moves startedAt on by the pause, so the paused minutes don't count.
+      s.pomodoro = { ...(paused ? pausePomo(cur, Date.now()) : resumePomo(cur, Date.now())), float: cur.float };
+    });
+    reschedule();
+  });
   handle('pomodoro:float', (on: boolean) => (update((s) => void (s.pomodoro && (s.pomodoro.float = !!on))), syncTimer()));
 
   handle('inbox:read', (itemId?: string) => update((s) => s.inbox.forEach((i) => (!itemId || i.id === itemId) && (i.read = true))) && true);
   handle('inbox:clear', () => update((s) => void (s.inbox = [])) && true);
 
-  handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto' | 'voice' | 'calendar' | 'permissions') => {
+  handle('window:open', (name: 'app' | 'tasks' | 'sketch' | 'notes' | 'settings' | 'auto' | 'voice' | 'calendar' | 'permissions' | 'pomodoro') => {
     if (name === 'tasks') return void tasksWindow();
     if (name === 'sketch') return void sketchWindow();
-    const w = appWindow();
-    w.show();
-    w.focus();
-    if (name === 'app') return;
-    const tab = name === 'voice' || name === 'permissions' ? `settings:${name}` : name === 'calendar' ? 'settings:integrations' : name;
-    // A window created just now hasn't loaded its page yet: a message sent now would be dropped.
-    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('app:tab', tab));
-    else w.webContents.send('app:tab', tab);
+    if (name === 'app') return void openAppTab(null);
+    openAppTab(name === 'voice' || name === 'permissions' ? `settings:${name}` : name === 'calendar' ? 'settings:integrations' : name);
   });
   handle('window:pin', (visualJson: string) => void pinWindow(visualJson));
   handle('window:hide', (_p, sender) => {
@@ -688,7 +719,8 @@ function registerIpc() {
     } else w.showInactive();
   });
 
-  handle('permissions:status', () => permissionStatus());
+  handle('permissions:status', () => permissionStatusLive());
+  handle('permissions:screenRestart', () => screenNeedsRestart());
   handle('permissions:request', (kind: PermissionKind) => requestPermission(kind));
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
