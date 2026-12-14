@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
+import { brokenVisuals, toVisual } from '../../../mobile/src/lib/ai/rich.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
@@ -304,6 +305,38 @@ const patchQuiz = (quizId: string, fn: (q: Quiz) => void) => update((s) => {
 /** Opens the quiz panel straight away (it shows "Building your quiz…"), asks the model, checks every question, and
  *  sets a fair A/B/C/D key in code. If the model says it doesn't know enough, the panel closes and the question goes
  *  back to the student instead (with a study guide in Notes when the model wrote one). */
+/** The check pass for drawn visuals: when a finished reply has a diagram, plot, figure or drawing the app can't draw
+ *  (an arrow to a box that isn't there, a formula with a typo), ask the model once to fix exactly what the checker
+ *  found, and swap the fixed one in (chat:visualFix). The answer itself is already on screen; this only adds the
+ *  picture. One try per block; a fix that still doesn't check out is dropped, as before. */
+async function fixVisuals(chatId: string, reply: string, question: string, sender: Electron.WebContents, signal: AbortSignal) {
+  for (const b of brokenVisuals(reply).slice(0, 2)) {
+    if (signal.aborted || sender.isDestroyed()) return;
+    const ask = [
+      `You wrote this <visual> for the question "${question.slice(0, 300)}", but the app can't draw it:`,
+      b.raw.slice(0, 5_000),
+      'What the app found:',
+      ...b.problems.slice(0, 8).map((p) => `- ${p}`),
+      'Reply with ONLY the corrected <visual>{…}</visual> on one line, same type and same content, with those problems fixed. No other words.',
+    ].join('\n');
+    try {
+      const text = await complete('ask', [{ role: 'user', text: ask }], buildContext({}, question));
+      const m = /<visual>([\s\S]*?)<\/visual>/i.exec(text) ?? /(\{[\s\S]*\})/.exec(text);
+      const json = m?.[1]?.trim();
+      if (!json || signal.aborted || sender.isDestroyed()) continue;
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(json);
+      } catch {
+        continue;
+      }
+      if (toVisual(parsed)) sender.send('chat:visualFix', { chatId, index: b.index, json: JSON.stringify(parsed) });
+    } catch {
+      /* the picture just stays out, as it would have without this pass */
+    }
+  }
+}
+
 async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string): Promise<QuizResult> {
   const count = Math.min(20, Math.max(3, Math.round(Number(p.count) || 8)));
   const draft: QuizDraft = { topic: String(p.topic ?? '').slice(0, 160), level: String(p.level ?? '').slice(0, 80), count, focus: p.focus ? String(p.focus).slice(0, 400) : undefined };
@@ -487,8 +520,13 @@ function registerIpc() {
         if (typeof t.imageBase64 !== 'string' || t.imageBase64.length > 14_000_000) throw new ClassmateError('That picture is too big to send. Try a smaller one or a screenshot of the part you need.');
       }
       const question = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
-      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) sender.send('chat:delta', { chatId, text: d });
+      let reply = '';
+      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) {
+        reply += d;
+        sender.send('chat:delta', { chatId, text: d });
+      }
       sender.send('chat:done', { chatId });
+      await fixVisuals(chatId, reply, question, sender, ac.signal);
     } catch (e) {
       if (!ac.signal.aborted) sender.send('chat:error', { chatId, error: e instanceof ClassmateError ? e.message : 'Something went wrong. Try again.' });
     } finally {

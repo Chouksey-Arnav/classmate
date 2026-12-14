@@ -419,3 +419,24 @@ sign-in silently failed for anyone who never saw the prompt. It's now a row on t
   showing the same timer don't record it twice.
 - **Sign-ins are logged** (`auth_events`: code sent, wrong/expired code, lockout, rate limit, sign in/up/out, device
   removed, account deleted). No IP, no email; kept 180 days; included in the export.
+
+
+## Diagrams the app lays out (Dec 14, 2026)
+Asked for: a draw tool like the one in the Jarvis repo (flowcharts and diagrams that actually look right), in
+Classmate's light look (white and sage), working in the Mac app.
+- **Why the old drawings looked off:** the model placed every shape by raw x/y on a 400×260 canvas without ever seeing
+  the result. Models are bad at that: labels collide, arrows miss, boxes overlap.
+- **The fix is the same idea Jarvis uses, written fresh:** the model says *what* is in the picture, the app decides
+  *where*. Three new kinds: `diagram` (nodes + links; layered layout, fewer crossings, loops along the edge, boxes
+  sized to their words), `plot` (formulas the app computes itself, so the curve is exactly right) and `geometry`
+  (points in the problem's units; the app keeps the true shape and measures the angles it labels). Drawings (`sketch`)
+  stay for things with real shapes (a cell, the heart) and now get app-placed labels.
+- **Check pass:** each kind has a checker that names the exact problem ("link 3 points to "x", but no node has that
+  id"). If a finished answer has a drawn visual that fails it, the Mac app asks the model once to fix exactly that and
+  swaps the fixed picture in. It costs one extra call only when a picture is broken.
+- **Look:** every visual card sits on the light board (paper `#FBFBF8`, sage `#4F7A62`, ember only for the one thing
+  that matters most), also inside the dark pill.
+- **Jarvis is AGPL-3.0.** None of its code is in Classmate (see the root `CLAUDE.md`). The schema, layout, formula reader
+  and checkers were written for Classmate. Copying AGPL code would oblige Classmate to publish its own source under the
+  AGPL.
+- The phone shows the words of these kinds as a list (it doesn't draw them yet), and its prompt doesn't ask for them.
