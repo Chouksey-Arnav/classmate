@@ -119,6 +119,8 @@ export function Presence() {
   /** The Auto run the student folded away with X: it keeps working, the pill just stops covering the screen. */
   const [foldedRun, setFoldedRun] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
   /** Classmate just asked "What should I add?": the next thing said or typed is the task. */
@@ -146,6 +148,8 @@ export function Presence() {
     (e) => {
       if (e === 'error') cue('retry');
       if (e === 'done' || e === 'error') stopThinking();
+      // A drawing added after the answer finished: open it, unless they already closed the hub.
+      if (e === 'visual' && openRef.current) setDetail(true);
     },
     (a) => onActionsRef.current(a),
   );
