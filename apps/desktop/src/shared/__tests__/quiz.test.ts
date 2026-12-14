@@ -202,3 +202,16 @@ test('quizRequest: fits the Classmate server’s 8,000-character turn, newest st
   const own = quizRequest({ topic: 'x y', level: 'AP Bio', count: 8 }, material);
   assert.ok(!own.includes('MODE: quiz writer') && own.length > 12_000 && own.length < 12_400);
 });
+
+test('calendar sync: tasks from other devices link to an existing event instead of making a second one', async () => {
+  const { adoptable, calendarFieldsChanged } = await import('../taskSync.ts');
+  assert.equal(adoptable({ calendarEventId: undefined }, { status: 'confirmed', taskId: 't1' }), true);
+  assert.equal(adoptable({ calendarEventId: 'e1' }, { status: 'confirmed', taskId: 't1' }), false, 'already linked');
+  assert.equal(adoptable({ calendarEventId: undefined }, { status: 'cancelled', taskId: 't1' }), false, 'deleted in Calendar stays off');
+  const t = { title: 'Essay', at: 1000, dayOnly: undefined, done: false };
+  assert.equal(calendarFieldsChanged(t, { ...t }), false);
+  assert.equal(calendarFieldsChanged(t, { ...t, done: true }), true);
+  assert.equal(calendarFieldsChanged(t, { ...t, at: 2000 }), true);
+  assert.equal(calendarFieldsChanged(t, { ...t, title: 'Essay draft' }), true);
+  assert.equal(calendarFieldsChanged(undefined, t), true, 'a brand new task');
+});

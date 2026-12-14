@@ -6,7 +6,7 @@ import { exprProblem, parseExpr } from '../../../../mobile/src/lib/ai/expr.ts';
 import { angleDeg, closedRing, diagramProblems, geometryProblems, layoutDiagram, layoutGeometry, layoutPlot, niceStep, plotProblems, rankNodes, sampleFn, toDiagram, toGeometry, toPlot } from '../../../../mobile/src/lib/ai/diagram.ts';
 import { sceneToSvg, wrap, type Prim } from '../../../../mobile/src/lib/ai/scene.ts';
 import { labelBox, placeLabels, toSketch } from '../../../../mobile/src/lib/ai/sketch.ts';
-import { brokenVisuals, extractRich, replaceVisual, toVisual } from '../../../../mobile/src/lib/ai/rich.ts';
+import { brokenVisuals, extractRich, replaceVisual, toVisual, unclosedVisual } from '../../../../mobile/src/lib/ai/rich.ts';
 
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
 
@@ -193,4 +193,17 @@ test('scene SVG: light board, escaped words, no model text as markup', () => {
   assert.ok(svg.includes('B &amp; C'));
   assert.ok(svg.includes('#FBFBF8'), 'paper background');
   assert.ok(svg.includes('#4F7A62'), 'sage ink');
+});
+
+test('a picture that ran out of room never shows as raw JSON, and the check pass can bring it back', () => {
+  const cut = 'The water cycle has four stages.\n<visual>{"type":"diagram","nodes":[{"id":"a","text":"Evaporation"},{"id":"b","te';
+  assert.equal(extractRich(cut).visible, 'The water cycle has four stages.');
+  assert.ok(unclosedVisual(cut)?.startsWith('{"type":"diagram"'));
+  const found = brokenVisuals(cut);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].index, 0);
+  assert.match(found[0].problems[0], /cut off/);
+  const fixed = replaceVisual(cut, 0, '{"type":"diagram","nodes":[{"id":"a","text":"Evaporation"},{"id":"b","text":"Rain"}],"links":[{"from":"a","to":"b"}]}');
+  assert.equal(extractRich(fixed).visuals[0]?.type, 'diagram');
+  assert.equal(unclosedVisual('done <visual>{}</visual>'), null);
 });

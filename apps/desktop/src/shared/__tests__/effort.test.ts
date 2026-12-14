@@ -106,3 +106,10 @@ test('actions: <task> tags become clean tasks and are never shown', () => {
   assert.equal(stripActions('Added.<tas', true), 'Added.');
   assert.equal(actionsOf('<task>x|y</task>'.repeat(20)).tasks.length, 1, 'duplicates dropped');
 });
+
+test('effort: asking for a picture never gets the light tier (it has no drawing rules and too little room)', () => {
+  for (const q of ['draw the water cycle', 'flowchart of mitosis', 'graph y = x^2', 'diagram of a cell', 'plot sin x', 'mind map of ww1']) {
+    assert.notEqual(gradeRequest(q, { mode: 'ask' }), 'light', q);
+  }
+  assert.equal(gradeRequest('what is a cell', { mode: 'ask' }), 'light');
+});

@@ -14,7 +14,7 @@ import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
 import { GeminiAgent } from './geminiAgent.ts';
 import { connectClassroom, startClassroomSync, syncClassroom } from './classroom.ts';
-import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
+import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError, tasksChangedElsewhere } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
 import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, validateAnthropicKey, validateGeminiKey, warmClaude, type Turn } from './ai.ts';
@@ -29,6 +29,7 @@ import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
+import { setRemoteTaskHook } from './sync.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
@@ -1175,6 +1176,8 @@ app.whenReady().then(async () => {
   }, 4000);
   // Tasks ⇄ Google Calendar: pull what changed there every 2 minutes, on wake, and when you come back to Classmate.
   const pull = () => void pullTasks();
+  // Tasks edited or deleted on the iPhone or the web move or leave the event on this computer's calendar too.
+  setRemoteTaskHook(tasksChangedElsewhere);
   setTimeout(pull, 8_000);
   setInterval(pull, 120_000);
   powerMonitor.on('resume', pull);

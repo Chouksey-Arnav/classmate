@@ -103,3 +103,12 @@ export function todaysTasks(tasks: Task[], now = Date.now()): Task[] {
   const today = localDate(now);
   return tasks.filter((t) => !t.done && !t.calendarEventId && (t.at === null || localDate(t.at) === today));
 }
+
+/** A task that came from another device (the iPhone, the web, another computer) has no Calendar link here yet. If
+ *  Classmate already put it on this Google calendar from elsewhere, link that event instead of making a second one. */
+export const adoptable = (t: Pick<Task, 'calendarEventId'>, e: Pick<RemoteEvent, 'status' | 'taskId'>) =>
+  !t.calendarEventId && e.status !== 'cancelled' && !!e.taskId;
+
+/** Whether a change that arrived from another device needs this computer's Calendar event updated. */
+export const calendarFieldsChanged = (a: Pick<Task, 'title' | 'at' | 'dayOnly' | 'done'> | undefined, b: Pick<Task, 'title' | 'at' | 'dayOnly' | 'done'>) =>
+  !a || a.title !== b.title || a.at !== b.at || !!a.dayOnly !== !!b.dayOnly || !!a.done !== !!b.done;
