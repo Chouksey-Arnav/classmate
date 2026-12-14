@@ -180,6 +180,8 @@ export type State = {
   account?: import('./account.ts').AccountInfo | null;
   /** Finished Pomodoro blocks waiting to be sent (offline, or the server was down). */
   accountQueue?: import('./account.ts').FocusSession[];
+  /** Tasks + timer sync with the account (main/sync.ts): the server's cursor and what was last agreed. */
+  syncMeta?: import('../../../mobile/src/lib/sync/engine.ts').SyncMeta;
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

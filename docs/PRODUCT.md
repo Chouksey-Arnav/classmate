@@ -367,9 +367,7 @@ classes, teachers and units one question at a time.
   The custom flow is small, lives in SQL (`cm_*` functions, atomic, row-locked), and is tested end to end.
 - **Under 13: no accounts** (COPPA needs verified parental consent; we don't do that). 13–17 is asked to read the
   terms with a parent. Age is self-declared; it's a band, not a birth date.
-- **Tasks don't sync.** Task titles are personal ("email Ms. Ortiz about my IEP"). Syncing them would break the
-  promise above. The honest way to sync them later is end-to-end encryption; until then the web app's tasks live in
-  the browser and the Mac's on the Mac.
+- **Tasks don't sync.** *(Superseded Dec 14, 2026: see "Tasks and the timer sync" below.)*
 - **Web:** tasks + Pomodoro at `/app`. No AI on the web (that's the Mac app). The token sits in an httpOnly cookie
   behind a same-site proxy, so page scripts can't read it.
 
@@ -401,3 +399,23 @@ sign-in silently failed for anyone who never saw the prompt. It's now a row on t
   keys), Screen Recording (seeing), Automation for browsers (reading the address), mic and camera. It does not ask
   for Full Disk Access or admin rights: nothing needs them, and an app that asks a teenager for everything is the
   app a school's IT blocks first.
+
+## Tasks and the timer sync (Dec 14, 2026)
+- **What changed:** the student asked for a timer started on the Mac to show on the phone, and tasks to follow them
+  too. Tasks (title, due time, done, source, Classroom ref) and the one running timer are now stored on the account.
+  That breaks the Dec 13 "never words" line on purpose; the privacy policy, the Account settings copy and the export
+  say so. Notes, memories, names, emails and anything asked still never leave the device.
+- **Why not end-to-end encryption first:** it needs a key every device shares, which means a recovery story for a
+  student who loses their only device. Worth doing; not needed to ship. Titles are stored as typed; they are only
+  ever readable by the service role, never by the browser.
+- **How:** per-account counter `sync_seq`; every write stamps rows with it. Clients push changed rows, then pull
+  "everything after my cursor". Conflicts: last edit wins per task, by the client's clock clamped to the server's
+  (a Mac with a clock a year fast can't win forever). Deletes are tombstones for 60 days; a device offline longer
+  starts over from the server copy (`reset`). Live updates: a Realtime broadcast with no data, only "something
+  changed", on a channel name only the account's devices know; on a ping a device just pulls.
+- **Edits are never lost to a sync in flight:** the engine (`apps/mobile/src/lib/sync/engine.ts`, shared by Mac,
+  iPhone and web) diffs against the last agreed state and never overwrites a local edit it hasn't sent yet.
+- **Focus time counted once:** a finished session gets a deterministic id from its start and end, so two devices
+  showing the same timer don't record it twice.
+- **Sign-ins are logged** (`auth_events`: code sent, wrong/expired code, lockout, rate limit, sign in/up/out, device
+  removed, account deleted). No IP, no email; kept 180 days; included in the export.

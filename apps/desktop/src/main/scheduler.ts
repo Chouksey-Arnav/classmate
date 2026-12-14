@@ -11,7 +11,7 @@ type Emit = {
   reminder(task: Task): void;
   pomodoro(title: string, body: string): void;
   /** A work block ran to its end (not stopped early): its minutes count as focus time. */
-  focusDone?(minutes: number): void;
+  focusDone?(minutes: number, startedAt: number, endAt: number): void;
   notify(title: string, body: string, onClick: () => void): void;
 };
 
@@ -55,7 +55,7 @@ function tick() {
     for (const b of edges) {
       if (b.at <= lastPomodoroEdge) continue;
       lastPomodoroEdge = b.at;
-      if (isWorkEnd(s.pomodoro, b.at)) emit.focusDone?.(s.pomodoro.work);
+      if (isWorkEnd(s.pomodoro, b.at)) emit.focusDone?.(s.pomodoro.work, s.pomodoro.startedAt, b.at);
       emit.pomodoro(b.title, b.body);
       emit.notify(b.title, b.body, () => emit.pomodoro(b.title, b.body));
     }
@@ -70,6 +70,13 @@ export function startPomodoro(work: number, rest: number, rounds: number, label?
     s.pomodoro = { work, rest, rounds, startedAt: Date.now(), label, float };
     if (saveAsDefault) s.settings.pomodoro = { work, rest, rounds };
   });
+  reschedule();
+}
+
+/** A timer started (or paused, resumed, stopped) on another device arrived: ring only edges from now on, never the
+ *  ones that already passed on the other device. */
+export function adoptRemoteTimer() {
+  lastPomodoroEdge = Date.now();
   reschedule();
 }
 

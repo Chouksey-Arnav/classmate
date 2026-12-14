@@ -126,6 +126,10 @@ export default function Home() {
             <Link className="text" href="/support">
               Support
             </Link>
+            {/* Signs in to see your tasks and timer from the app; the page itself says the web is only part of it. */}
+            <Link className="btn light sm" href="/app">
+              Log in
+            </Link>
             <a className="btn dark sm" href="#get">
               Download
             </a>

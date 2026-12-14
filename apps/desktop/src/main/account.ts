@@ -11,6 +11,8 @@ import { writeFile } from 'node:fs/promises';
 import { accountError, applySynced, focusSession, localDay, syncedSettings, syncKey, usageReport, type AccountInfo, type FocusSession } from '../shared/account.ts';
 import { getSecret, setSecret } from './secrets.ts';
 import { getState, onChange, update } from './store.ts';
+import { adoptRemoteTimer } from './scheduler.ts';
+import { focusId, startSync, stopSync, watchForSync } from './sync.ts';
 
 declare const __CLASSMATE_API__: string;
 /** The account API. Baked in at build time (CLASSMATE_API_URL); an env var of the same name overrides it in dev. */
@@ -61,6 +63,7 @@ const fail = (res: Res): never => {
 
 /** Forget the account on this computer (token and what the pages show). Notes, tasks and settings stay. */
 async function forget() {
+  stopSync();
   await setSecret(TOKEN, null);
   update((s) => {
     s.account = null;
@@ -101,6 +104,23 @@ async function signedIn(email: string, token: string, me: Me) {
   }
   void flushQueue();
   void pushUsage();
+  void beginSync();
+}
+
+/** The Realtime address for "something changed" pings, from GET /config (asked once per launch). */
+let realtime: { url: string; key: string } | null | undefined;
+async function beginSync() {
+  if (realtime === undefined) {
+    try {
+      const r = await api('GET', '/config', undefined, false);
+      const rt = r.body.realtime;
+      realtime = rt && typeof rt.url === 'string' && /^wss:\/\//.test(rt.url) && typeof rt.key === 'string' ? { url: rt.url, key: rt.key } : null;
+    } catch {
+      realtime = undefined; // offline: ask again next time; sync still polls
+    }
+  }
+  watchForSync();
+  startSync(api, { realtime: realtime ?? null, timerApplied: adoptRemoteTimer });
 }
 
 // ---------- sign in / sign up ----------
@@ -236,9 +256,10 @@ async function flushQueue(): Promise<void> {
 }
 
 /** A Pomodoro work block finished: counted for a signed-in student (signed out, nothing is kept or sent). */
-export function recordFocus(minutes: number) {
+export function recordFocus(minutes: number, startedAt?: number, endAt?: number) {
   if (!getState().account) return;
-  const s: FocusSession = focusSession(randomUUID(), minutes);
+  // Same block on two devices (a synced timer) → same id → the server counts it once.
+  const s: FocusSession = focusSession(startedAt && endAt ? focusId(startedAt, endAt) : randomUUID(), minutes, endAt);
   update((st) => void (st.accountQueue = [...(st.accountQueue ?? []), s].slice(-500)));
   void flushQueue();
 }
@@ -274,6 +295,7 @@ export function startAccountSync() {
     void flushQueue();
     void pushUsage();
   };
+  if (getState().account && getSecret(TOKEN)) void beginSync();
   setTimeout(() => void round(), 5000);
   setInterval(() => void round(), 15 * 60_000);
 }

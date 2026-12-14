@@ -1830,11 +1830,12 @@ function AccountSettings({ state, onboarding }: { state: State; onboarding?: boo
   if (!cfg) return null;
   if (!cfg.configured) return <Panel title="Classmate account"><div className="text-[13px] leading-relaxed text-ink-muted">Accounts aren’t switched on in this version of Classmate yet. Everything works without one.</div></Panel>;
   const stored = (
-    <Panel className="mt-4" title="What your account keeps" sub="Only what’s needed to sign you in and keep your setup the same on every computer.">
+    <Panel className="mt-4" title="What your account keeps" sub="Only what’s needed to sign you in and keep your tasks, timer and setup the same on every device.">
       <div className="space-y-2 text-[12.5px] leading-relaxed text-ink-muted">
-        <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths, Classmate Voice on or off, and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), and which kinds of device are signed in (Mac, Windows, web) with the app version.</p>
+        <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths, Classmate Voice on or off, and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), which kinds of device are signed in (Mac, Windows, iPhone, web) with the app version, and a sign-in log (codes sent, sign-ins and sign-outs, with the device kind and time; never your email or IP).</p>
+        <p><b className="font-medium text-ink">Your tasks and timer:</b> each task’s title, due time and whether it’s done, and the timer you’re running, so they’re the same on your Mac, iPhone and the web. Delete a task and its words leave our server at once.</p>
         <p><b className="font-medium text-ink">Not your email address.</b> We keep a scrambled fingerprint of it that can’t be turned back into the address. The mailbox that sends our codes (Gmail, for now) sees the address only to deliver the code.</p>
-        <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, tasks, memories, school, classes, teachers, saved logins, API keys, and everything you ask or show Classmate.</p>
+        <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, memories, school, classes, teachers, saved logins, API keys, and everything you ask or show Classmate.</p>
       </div>
     </Panel>
   );
@@ -1843,7 +1844,7 @@ function AccountSettings({ state, onboarding }: { state: State; onboarding?: boo
   return (
     <>
       <Panel title="Classmate account" action={<button className={ghost} onClick={() => void act(() => invoke('account:signout'))}>Sign out</button>}>
-        <Row title={<span className="flex items-center gap-2">{a.email}<Badge tone="success"><Check size={10} />Signed in</Badge></span>} desc={`Age ${a.ageBand === '18+' ? '18 or older' : '13 to 17'}. Your settings and focus time stay the same on every computer you sign in on.`} />
+        <Row title={<span className="flex items-center gap-2">{a.email}<Badge tone="success"><Check size={10} />Signed in</Badge></span>} desc={`Age ${a.ageBand === '18+' ? '18 or older' : '13 to 17'}. Your tasks, timer, settings and focus time are the same everywhere you sign in.`} />
         <Row title="Grade" desc="Helps Classmate pitch explanations at your level.">
           <select className={`${input} w-60`} value={a.grade ?? ''} onChange={(e) => void act(() => invoke('account:profile', { grade: e.target.value || null }))}>
             <option value="">Not set</option>
@@ -1924,7 +1925,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
               <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
             </>
           )}
-          {cur === 'account' && (<><PageHeader title="Make your Classmate account" sub="Optional. It keeps your settings and focus time the same on every computer you use. Your notes, tasks and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
+          {cur === 'account' && (<><PageHeader title="Make your Classmate account" sub="Optional. Your tasks, timer, settings and focus time show up on your iPhone and on the web too. Your notes and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
           {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="A free Gemini key runs everything, Auto mode included. Claude is optional." /><AiSettings state={state} /></>)}
           {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
           {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}

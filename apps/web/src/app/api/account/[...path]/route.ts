@@ -19,6 +19,9 @@ const ALLOWED: [string, RegExp][] = [
   ['GET', /^me\/devices$/],
   ['DELETE', /^me\/devices\/[0-9a-f-]{36}$/i],
   ['GET', /^me\/export$/],
+  ['GET', /^me\/sync$/],
+  ['POST', /^me\/sync$/],
+  ['GET', /^config$/],
   ['DELETE', /^me$/],
 ];
 
@@ -50,7 +53,10 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   const ip = (req.headers.get('x-nf-client-connection-ip') ?? req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
   let r: Response;
   try {
-    r = await fetch(`${API}/${path}`, {
+    // Only the sync cursor is passed through as a query; anything else is dropped.
+    const since = path === 'me/sync' && req.method === 'GET' ? req.nextUrl.searchParams.get('since') : null;
+    const query = since && /^[0-9]{1,15}$/.test(since) ? `?since=${since}` : '';
+    r = await fetch(`${API}/${path}${query}`, {
       method: req.method,
       headers: {
         'content-type': 'application/json',

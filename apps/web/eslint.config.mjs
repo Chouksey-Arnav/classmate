@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Copied from apps/mobile at build time (scripts/copy-shared.mjs); linted there.
+    "src/lib/shared/**",
   ]),
 ]);
 

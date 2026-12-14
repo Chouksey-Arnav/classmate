@@ -42,6 +42,7 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Where secrets live (Keychain vs local store) | `src/main/secrets.ts` (read its header before touching it) |
 | Cursor / keyboard per OS | `src/main/hands/{mac,win,linux}.ts` |
 | Permissions (one-click "Turn on all", missing list for Home) | `src/main/permissions.ts` |
+| Tasks + timer sync with iPhone/web (push, pull since cursor, Realtime ping) | `src/main/sync.ts`; engine + realtime `../mobile/src/lib/sync/`; server `supabase/migrations/*_classmate_sync.sql` |
 | Reminders, Pomodoro, timers | `src/main/scheduler.ts`; floating clock `src/renderer/surfaces/TimerChip.tsx`; menu-bar countdown + sidebar `TimerLine`; temporary app tab `PomodoroPage` (opened by `pomodoro:start`, gone when the timer ends; `pomodoro:pause`) |
 | Quiz mode (validation, fair A/B/C/D key) | `src/shared/quiz.ts` (pure); `createQuiz` in `src/main/index.ts`; panel `src/renderer/surfaces/QuizPanel.tsx` |
 | Tasks ⇄ Google Calendar (two-way) | rules `src/shared/taskSync.ts` (pure); network `src/main/taskCalendar.ts` + `calendar.ts` |
@@ -130,7 +131,9 @@ when capture starts, typing starts or the camera opens.
   Classmate Safe Storage" on every launch. Passwords open the Keychain lazily (`unlockVault`).
 - Privacy copy must stay literally true.
 - Gemini 3.5 Flash-Lite is the normal model; Flash only for hard questions, quizzes/notes and Auto (`GEMINI_DEFAULTS`).
-- The server keeps switches and numbers, never words: an account never holds the name, email, notes, tasks or anything
-  asked. A new setting syncs only if added to `SYNCED_SETTINGS` (and the privacy policy) on purpose.
+- The server keeps switches and numbers, plus **tasks and the running timer** (Dec 14, asked for by the student so they
+  follow them to the iPhone and web). Never the name, email, notes, memories or anything asked. A new setting syncs
+  only if added to `SYNCED_SETTINGS` (and the privacy policy) on purpose. Tasks/timer sync: `src/main/sync.ts` over the
+  shared engine `apps/mobile/src/lib/sync/engine.ts` (diff-based, so no task edit path needs to know about sync).
 - No window navigates away from its own page (`web-contents-created` guard in index.ts). Don't remove it: a dropped
   file used to replace the pill.

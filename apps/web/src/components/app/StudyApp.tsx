@@ -1,20 +1,19 @@
 'use client';
 // Classmate on the web: tasks, a Pomodoro timer and your account. The real features are app-only: their tiles open the
 // "get the app" popup (components/nudge/DownloadNudge.tsx), which also comes up on its own while you browse.
-// Tasks and the timer live in this browser's storage only. Signed in, a finished focus block also counts toward your
-// focus time on your account (minutes and the day, nothing else), the same as on the Mac.
-// The session is an httpOnly cookie handled by /api/account/*: this file never sees a token.
+// Signed out, tasks and the timer live in this browser only. Signed in, they're the same as on the Mac and the iPhone
+// (studyStore.ts: storage + sync), and a finished focus block counts toward your focus time once, whichever devices
+// showed it. The session is an httpOnly cookie handled by /api/account/*: this file never sees a token.
 import Link from 'next/link';
 import { openDownload } from '@/components/nudge/DownloadNudge';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { dayToAt, focusId, markCounted, setTasks, setTimer, startSync, stopSync, useStudy, workDone, type Task, type Timer } from './studyStore';
 
-// ---------- storage ----------
-type Task = { id: string; title: string; done: boolean; due: string | null; createdAt: number; doneAt?: number };
-type Timer = { work: number; rest: number; rounds: number; startedAt: number; pausedAt?: number; /** Work blocks already counted toward focus time. */ counted?: number };
+// ---------- storage (settings of this page; tasks and the timer are in studyStore) ----------
 type Me = { account: { id: string; ageBand: string; plan: string }; profile: { grade: string | null; focusGoalMin: number | null }; focus: { day: string; minutes: number }[] };
 type Device = { id: string; platform: string; appVersion: string | null; lastUsedAt: string; current: boolean };
 
-const K = { tasks: 'classmate.tasks.v1', timer: 'classmate.timer.v1', lengths: 'classmate.timerLengths.v1', email: 'classmate.email.v1', queue: 'classmate.focusQueue.v1' };
+const K = { lengths: 'classmate.timerLengths.v1', email: 'classmate.email.v1', queue: 'classmate.focusQueue.v1' };
 function load<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -54,12 +53,6 @@ function phaseAt(p: Timer, now: number): Phase {
   }
   return { phase: 'done', round: p.rounds, remainingMs: 0, endsAt: edge };
 }
-/** How many work blocks have finished by `now`. */
-function workDone(p: Timer, now: number): number {
-  let n = 0;
-  for (let round = 1; round <= p.rounds; round++) if (p.startedAt + ((round - 1) * (p.work + p.rest) + p.work) * MIN <= (p.pausedAt ?? now)) n++;
-  return n;
-}
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -82,9 +75,11 @@ const ERR: Record<string, string> = {
 };
 class ApiError extends Error {
   code: string;
-  constructor(code: string, triesLeft?: number) {
+  status: number;
+  constructor(code: string, triesLeft?: number, status = 0) {
     super(code === 'wrong_code' && triesLeft ? `${ERR.wrong_code} ${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left.` : (ERR[code] ?? 'Something went wrong. Try again.'));
     this.code = code;
+    this.status = status;
   }
 }
 async function api<T = Record<string, unknown>>(method: string, path: string, body?: unknown): Promise<T> {
@@ -95,7 +90,7 @@ async function api<T = Record<string, unknown>>(method: string, path: string, bo
     throw new ApiError('offline');
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError(String(data.error ?? 'server'), data.triesLeft);
+  if (!r.ok) throw new ApiError(String(data.error ?? 'server'), data.triesLeft, r.status);
   return data as T;
 }
 
@@ -132,8 +127,9 @@ export default function StudyApp() {
   const refresh = useCallback(async () => {
     try {
       setMe(await api<Me>('GET', 'me'));
-    } catch {
-      setMe(null);
+    } catch (e) {
+      // Only a real "signed out" clears the session here; being offline keeps it.
+      if ((e as ApiError).status === 401) setMe(null);
     }
   }, []);
   useEffect(() => {
@@ -146,22 +142,46 @@ export default function StudyApp() {
       live = false;
     };
   }, []);
+  // Signed out on purpose (here, or this browser removed from another device): the account's tasks and timer leave
+  // this browser too. They stay on the account.
+  const signedOut = useCallback(() => {
+    stopSync({ clear: true });
+    save(K.email, null);
+    save(K.queue, null);
+    setMe(null);
+  }, []);
+  const signedIn = !!me;
+  useEffect(() => {
+    if (!signedIn) return;
+    startSync((m, path, body) => api(m, path, body), signedOut);
+    return () => stopSync();
+  }, [signedIn, signedOut]);
   if (!ready) return <main className="st"><div className="st-muted">Loading…</div></main>;
   return (
     <main className="st">
       <header className="st-head">
         <Link href="/" className="st-brand">Classmate</Link>
         <span className="st-muted">Tasks and focus timer</span>
+        <button className="btn dark sm st-get" onClick={() => openDownload()}>Get the app</button>
       </header>
+      <div className="st-banner" role="note">
+        <b>This is a small part of Classmate.</b> On the web you get your tasks and focus timer. Talking to Classmate, Classmate Voice, Auto mode, notes and quizzes are in the free app.
+        <button className="btn link sm" onClick={() => openDownload()}>See what the app does</button>
+      </div>
       <div className="st-grid">
         <section>
-          <LockedFeatures />
-          <PomodoroCard signedIn={!!me} onFocus={refresh} />
+          <PomodoroCard signedIn={signedIn} onFocus={refresh} />
           <TasksCard />
+          <LockedFeatures />
         </section>
         <aside>
-          {me ? <AccountCard me={me} email={email} onChange={refresh} onSignedOut={() => setMe(null)} /> : <SignInCard onDone={(e) => (save(K.email, e), setEmail(e), void refresh())} />}
-          <p className="st-note">Your tasks and timer are kept in this browser only. Signed in, finished focus blocks count toward your daily focus time (just the minutes). Everything else Classmate does (talking to it, Classmate Voice, Auto mode, notes and quizzes) is in the free Mac app.</p>
+          {me ? <AccountCard me={me} email={email} onChange={refresh} onSignedOut={signedOut} /> : <SignInCard onDone={(e) => (save(K.email, e), setEmail(e), void refresh())} />}
+          <p className="st-note">
+            {me
+              ? 'Your tasks and timer are the same here, on your Mac and on your iPhone. A timer you start on one shows on the others. Signing out removes them from this browser; they stay on your account.'
+              : 'Signed out, your tasks and timer stay in this browser only. Sign in to see the ones from your Mac and iPhone here, and to count your focus time.'}{' '}
+            Everything else Classmate does is in the free app.
+          </p>
         </aside>
       </div>
     </main>
@@ -170,17 +190,16 @@ export default function StudyApp() {
 
 function PomodoroCard({ signedIn, onFocus }: { signedIn: boolean; onFocus: () => void }) {
   const [lengths, setLengths] = useState(() => load(K.lengths, { work: 25, rest: 5, rounds: 4 }));
-  const [timer, setTimer] = useState<Timer | null>(() => load<Timer | null>(K.timer, null));
+  const { timer } = useStudy();
   const [now, setNow] = useState(() => Date.now());
-  // A block that finished while the tab was closed still counts, once.
-  const counted = useRef(timer?.counted ?? 0);
   useEffect(() => {
-    if (!timer || timer.pausedAt) return;
-    const i = window.setInterval(() => {
-      setNow(Date.now());
-      if (phaseAt(timer, Date.now()).phase === 'done') window.clearInterval(i);
-    }, 500);
-    return () => window.clearInterval(i);
+    // A new or changed timer (here or from another device) redraws at once, then every half second while it runs.
+    const first = window.setTimeout(() => setNow(Date.now()), 0);
+    const i = timer && !timer.pausedAt ? window.setInterval(() => setNow(Date.now()), 500) : null;
+    return () => {
+      window.clearTimeout(first);
+      if (i) window.clearInterval(i);
+    };
   }, [timer]);
   const ph = timer ? phaseAt(timer, now) : null;
   const flushQueue = useCallback(async () => {
@@ -188,7 +207,7 @@ function PomodoroCard({ signedIn, onFocus }: { signedIn: boolean; onFocus: () =>
     if (!q.length || !signedIn) return;
     try {
       await api('POST', 'me/focus', { sessions: q.slice(0, 50) });
-      save(K.queue, q.slice(50));
+      save(K.queue, load<unknown[]>(K.queue, []).slice(Math.min(50, q.length)));
       onFocus();
     } catch {
       /* kept for next time */
@@ -203,48 +222,52 @@ function PomodoroCard({ signedIn, onFocus }: { signedIn: boolean; onFocus: () =>
   useEffect(() => {
     if (!timer || !ph) return;
     const done = workDone(timer, now);
-    if (done > counted.current) {
-      const fresh = done - counted.current;
-      counted.current = done;
-      save(K.timer, { ...timer, counted: done });
+    const counted = timer.counted ?? 0;
+    if (done > counted) {
+      markCounted(done);
       if (signedIn) {
-        save(K.queue, [...load(K.queue, []), ...Array.from({ length: fresh }, () => ({ id: uid(), day: localDay(), minutes: timer.work }))]);
-        void flushQueue();
+        const t = timer;
+        // Same id as the Mac gives this block, so it counts once however many devices showed the timer.
+        void Promise.all(
+          Array.from({ length: done - counted }, async (_, i) => {
+            const endAt = t.startedAt + ((counted + i) * (t.work + t.rest) + t.work) * MIN;
+            return { id: await focusId(t.startedAt, endAt), day: localDay(endAt), minutes: t.work };
+          }),
+        ).then((fresh) => {
+          save(K.queue, [...load<unknown[]>(K.queue, []), ...fresh].slice(-500));
+          void flushQueue();
+        });
       }
     }
-    const key = `${ph.phase}:${ph.round}`;
-    if (lastPhase.current && lastPhase.current !== key) {
+    const key = `${timer.startedAt}:${ph.phase}:${ph.round}`;
+    if (lastPhase.current && lastPhase.current.split(':')[0] === String(timer.startedAt) && lastPhase.current !== key) {
       chime();
-      const title = ph.phase === 'rest' ? `Break · ${timer.rest} min` : ph.phase === 'work' ? `Focus · round ${ph.round}` : 'Session done';
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body: ph.phase === 'done' ? `${timer.rounds} × ${timer.work} min. Nice work.` : 'Classmate timer' });
-      if (ph.phase === 'done') save(K.timer, null); // the page shows the start form for a finished timer by itself
+      const title = ph.phase === 'rest' ? `Break · ${timer.rest} min` : ph.phase === 'work' ? `Focus · round ${ph.round}` : timer.label ? `${timer.label} done` : 'Session done';
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body: ph.phase === 'done' ? (timer.rounds > 1 ? `${timer.rounds} × ${timer.work} min. Nice work.` : `${timer.work} min.`) : 'Classmate timer' });
     }
+    if (ph.phase === 'done') setTimer(null); // every device clears a finished timer the same way, so they agree
     lastPhase.current = key;
   }, [now, timer, ph, signedIn, flushQueue]);
   useEffect(() => {
-    document.title = timer && ph && ph.phase !== 'done' ? `${mmss(ph.remainingMs)} · ${ph.phase === 'work' ? 'Focus' : 'Break'} · Classmate` : 'Classmate';
+    const what = timer?.label || (ph?.phase === 'work' ? 'Focus' : 'Break');
+    document.title = timer && ph && ph.phase !== 'done' ? `${mmss(ph.remainingMs)} · ${what} · Classmate` : 'Classmate';
   }, [timer, ph]);
 
   const start = () => {
-    const t: Timer = { ...lengths, startedAt: Date.now() };
-    counted.current = 0;
     lastPhase.current = '';
-    save(K.timer, t);
     save(K.lengths, lengths);
-    setTimer(t);
-    setNow(Date.now());
+    setTimer({ ...lengths, startedAt: Date.now(), counted: 0 });
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission();
   };
-  const pause = () => timer && !timer.pausedAt && (setTimer({ ...timer, pausedAt: Date.now() }), save(K.timer, { ...timer, pausedAt: Date.now() }));
+  const pause = () => timer && !timer.pausedAt && setTimer({ ...timer, pausedAt: Date.now() });
   const resume = () => {
     if (!timer?.pausedAt) return;
-    const t = { ...timer, startedAt: timer.startedAt + (Date.now() - timer.pausedAt) };
+    const t: Timer = { ...timer, startedAt: timer.startedAt + (Date.now() - timer.pausedAt) };
     delete t.pausedAt;
-    save(K.timer, t);
+    lastPhase.current = '';
     setTimer(t);
-    setNow(Date.now());
   };
-  const stop = () => (save(K.timer, null), setTimer(null));
+  const stop = () => setTimer(null);
   const num = (k: 'work' | 'rest' | 'rounds', lo: number, hi: number) => (
     <label className="st-num">
       <span>{k === 'work' ? 'Focus' : k === 'rest' ? 'Break' : 'Rounds'}</span>
@@ -252,17 +275,19 @@ function PomodoroCard({ signedIn, onFocus }: { signedIn: boolean; onFocus: () =>
       {k !== 'rounds' && <small>min</small>}
     </label>
   );
+  const single = timer && timer.rounds === 1 && timer.rest === 0;
   return (
     <div className="st-card">
-      <h2 className="st-title">Pomodoro</h2>
+      <h2 className="st-title">{single ? timer.label || 'Timer' : 'Pomodoro'}</h2>
       {timer && ph && ph.phase !== 'done' ? (
         <>
           <div className="st-clock" aria-live="polite">{mmss(ph.remainingMs)}</div>
-          <div className="st-muted st-center">{timer.pausedAt ? 'Paused' : ph.phase === 'work' ? `Focus · round ${ph.round} of ${timer.rounds}` : `Break · then round ${ph.round + 1}`}</div>
+          <div className="st-muted st-center">{timer.pausedAt ? 'Paused' : single ? `${timer.work} min` : ph.phase === 'work' ? `Focus · round ${ph.round} of ${timer.rounds}` : `Break · then round ${ph.round + 1}`}</div>
           <div className="st-row st-center">
             {timer.pausedAt ? <button className="btn dark sm" onClick={resume}>Resume</button> : <button className="btn dark sm" onClick={pause}>Pause</button>}
             <button className="btn light sm" onClick={stop}>Stop</button>
           </div>
+          {signedIn && <p className="st-muted st-center st-small">Also showing on your other signed-in devices.</p>}
         </>
       ) : (
         <>
@@ -292,26 +317,30 @@ function chime() {
 }
 
 function TasksCard() {
-  const [tasks, setTasks] = useState<Task[]>(() => load(K.tasks, []));
+  const { tasks } = useStudy();
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
-  const put = (next: Task[]) => (setTasks(next), save(K.tasks, next));
   const add = () => {
-    const t = title.trim().slice(0, 200);
+    const t = title.trim().slice(0, 300);
     if (!t) return;
-    put([{ id: uid(), title: t, done: false, due: due || null, createdAt: Date.now() }, ...tasks]);
+    setTasks((all) => [{ id: uid(), title: t, done: false, at: due ? dayToAt(due) : null, dayOnly: !!due, createdAt: Date.now(), source: 'you', ref: null }, ...all]);
     setTitle('');
     setDue('');
   };
   const today = localDay();
-  const open = useMemo(() => tasks.filter((t) => !t.done).sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || b.createdAt - a.createdAt), [tasks]);
+  const open = useMemo(() => tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || b.createdAt - a.createdAt), [tasks]);
   const done = useMemo(() => tasks.filter((t) => t.done && t.doneAt && localDay(t.doneAt) === today), [tasks, today]);
-  const dueLabel = (d: string) => (d === today ? 'Today' : d < today ? 'Overdue' : new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
+  const dueLabel = (t: Task) => {
+    const d = localDay(t.at!);
+    const time = t.dayOnly ? '' : ` ${new Date(t.at!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+    if (d < today) return 'Overdue';
+    return (d === today ? 'Today' : new Date(t.at!).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })) + time;
+  };
   return (
     <div className="st-card">
       <h2 className="st-title">Tasks</h2>
       <form className="st-row" onSubmit={(e) => (e.preventDefault(), add())}>
-        <input className="st-input st-grow" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task, like “bio lab write-up”" aria-label="New task" />
+        <input className="st-input st-grow" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task, like “bio lab write-up”" aria-label="New task" maxLength={300} />
         <input className="st-input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due date" />
         <button className="btn dark sm" disabled={!title.trim()}>Add</button>
       </form>
@@ -319,10 +348,10 @@ function TasksCard() {
       <ul className="st-list">
         {open.map((t) => (
           <li key={t.id}>
-            <input type="checkbox" checked={false} onChange={() => put(tasks.map((x) => (x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x)))} aria-label={`Done: ${t.title}`} />
+            <input type="checkbox" checked={false} onChange={() => setTasks((all) => all.map((x) => (x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x)))} aria-label={`Done: ${t.title}`} />
             <span className="st-grow">{t.title}</span>
-            {t.due && <span className={`st-due${t.due < today ? ' late' : ''}`}>{dueLabel(t.due)}</span>}
-            <button className="st-x" onClick={() => put(tasks.filter((x) => x.id !== t.id))} aria-label={`Delete ${t.title}`}>×</button>
+            {t.at !== null && <span className={`st-due${localDay(t.at) < today ? ' late' : ''}`}>{dueLabel(t)}</span>}
+            <button className="st-x" onClick={() => setTasks((all) => all.filter((x) => x.id !== t.id))} aria-label={`Delete ${t.title}`}>×</button>
           </li>
         ))}
       </ul>
@@ -332,7 +361,7 @@ function TasksCard() {
           <ul className="st-list done">
             {done.map((t) => (
               <li key={t.id}>
-                <input type="checkbox" checked onChange={() => put(tasks.map((x) => (x.id === t.id ? { ...x, done: false, doneAt: undefined } : x)))} aria-label={`Not done: ${t.title}`} />
+                <input type="checkbox" checked onChange={() => setTasks((all) => all.map((x) => (x.id === t.id ? { ...x, done: false, doneAt: undefined } : x)))} aria-label={`Not done: ${t.title}`} />
                 <span className="st-grow">{t.title}</span>
               </li>
             ))}
@@ -422,7 +451,7 @@ function SignInCard({ onDone }: { onDone: (email: string) => void }) {
 }
 
 const GRADES: [string, string][] = [['6', '6th grade'], ['7', '7th grade'], ['8', '8th grade'], ['9', '9th grade'], ['10', '10th grade'], ['11', '11th grade'], ['12', '12th grade'], ['college', 'College'], ['other', 'Something else']];
-const PLATFORM: Record<string, string> = { mac: 'Mac', windows: 'Windows PC', linux: 'Linux', web: 'Web browser' };
+const PLATFORM: Record<string, string> = { mac: 'Mac', windows: 'Windows PC', linux: 'Linux', ios: 'iPhone', web: 'Web browser' };
 
 function AccountCard({ me, email, onChange, onSignedOut }: { me: Me; email: string; onChange: () => void; onSignedOut: () => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -444,7 +473,7 @@ function AccountCard({ me, email, onChange, onSignedOut }: { me: Me; email: stri
   const week = me.focus.filter((f) => f.day >= since).reduce((n, f) => n + f.minutes, 0);
   const todayMin = me.focus.find((f) => f.day === today)?.minutes ?? 0;
   const goal = me.profile.focusGoalMin;
-  const out = () => act(async () => (await api('POST', 'auth/signout'), save(K.email, null), onSignedOut()));
+  const out = () => act(async () => (await api('POST', 'auth/signout'), onSignedOut()));
   return (
     <div className="st-card">
       <h2 className="st-title">Your account</h2>
@@ -484,7 +513,7 @@ function AccountCard({ me, email, onChange, onSignedOut }: { me: Me; email: stri
         {confirm ? (
           <>
             <button className="btn link sm" onClick={() => setConfirm(false)}>Keep it</button>
-            <button className="btn sm st-danger" onClick={() => void act(async () => (await api('DELETE', 'me', { confirm: 'DELETE' }), save(K.email, null), onSignedOut()))}>Delete for good</button>
+            <button className="btn sm st-danger" onClick={() => void act(async () => (await api('DELETE', 'me', { confirm: 'DELETE' }), onSignedOut()))}>Delete for good</button>
           </>
         ) : <button className="btn link sm" onClick={() => setConfirm(true)}>Delete account</button>}
       </div>
