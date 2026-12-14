@@ -887,6 +887,7 @@ function registerIpc() {
     fetchClassmateVoice(id, false);
   });
   handle('cvoice:use', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     update((s) => void (s.settings.classmateVoiceModel = id));
     if (!parakeetReady(id)) fetchClassmateVoice(id);
@@ -1151,7 +1152,7 @@ app.whenReady().then(async () => {
   // pick up the download quietly a little after launch.
   {
     const cv = getState().settings;
-    if (cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+    if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
   }
   // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
   // until every file is here and checked), then tell the ears to switch.

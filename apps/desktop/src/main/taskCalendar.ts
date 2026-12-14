@@ -142,6 +142,15 @@ export async function pushToday(): Promise<string> {
 export function tasksChangedElsewhere(changed: string[], removed: { id: string; eventId?: string }[]) {
   if (!calendarConnected()) return;
   for (const r of removed) if (r.eventId) void removeTaskEvent(r.id, r.eventId);
+  // A task removed before this computer linked its event (another computer made it) has no event id here: find its
+  // event by the task id Classmate stamps on every event, so it doesn't stay on the calendar.
+  const unlinked = new Set(removed.filter((r) => !r.eventId).map((r) => r.id));
+  if (unlinked.size)
+    void listTaskEvents()
+      .then((events) => {
+        for (const e of events) if (e.taskId && unlinked.has(e.taskId) && e.status !== 'cancelled') void removeTaskEvent(e.taskId, e.id);
+      })
+      .catch(() => {});
   if (!on()) return;
   for (const id of changed) if (getState().tasks.find((t) => t.id === id)?.calendarEventId) void pushTask(id);
   void pullTasks().then(pushAllPending);
