@@ -120,14 +120,14 @@ export default function Home() {
             <a href="#guardrails">Guardrails</a>
             <a href="#install">Install</a>
             <a href="#faq">FAQ</a>
-            <Link href="/app">Tasks &amp; timer</Link>
+            <Link href="/web">Tasks &amp; timer</Link>
           </nav>
           <div className="nav-end">
             <Link className="text" href="/support">
               Support
             </Link>
             {/* Signs in to see your tasks and timer from the app; the page itself says the web is only part of it. */}
-            <Link className="btn light sm" href="/app">
+            <Link className="btn light sm" href="/web">
               Log in
             </Link>
             <a className="btn dark sm" href="#get">

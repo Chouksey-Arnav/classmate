@@ -6,6 +6,7 @@
 // showed it. The session is an httpOnly cookie handled by /api/account/*: this file never sees a token.
 import Link from 'next/link';
 import { openDownload } from '@/components/nudge/DownloadNudge';
+import { GetApp, useDevice } from '@/components/landing/GetApp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dayToAt, focusId, markCounted, setTasks, setTimer, startSync, stopSync, useStudy, workDone, type Task, type Timer } from './studyStore';
 
@@ -13,7 +14,7 @@ import { dayToAt, focusId, markCounted, setTasks, setTimer, startSync, stopSync,
 type Me = { account: { id: string; ageBand: string; plan: string }; profile: { grade: string | null; focusGoalMin: number | null }; focus: { day: string; minutes: number }[] };
 type Device = { id: string; platform: string; appVersion: string | null; lastUsedAt: string; current: boolean };
 
-const K = { lengths: 'classmate.timerLengths.v1', email: 'classmate.email.v1', queue: 'classmate.focusQueue.v1' };
+const K = { lengths: 'classmate.timerLengths.v1', email: 'classmate.email.v1', queue: 'classmate.focusQueue.v1', guest: 'classmate.guest.v1' };
 function load<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -156,7 +157,11 @@ export default function StudyApp() {
     startSync((m, path, body) => api(m, path, body), signedOut);
     return () => stopSync();
   }, [signedIn, signedOut]);
+  const [guest, setGuest] = useState(() => load(K.guest, false));
+  const beGuest = (on: boolean) => (save(K.guest, on || null), setGuest(on));
   if (!ready) return <main className="st"><div className="st-muted">Loading…</div></main>;
+  // Signed out and not a guest yet: the front door. Sign in, make an account, or continue as a guest.
+  if (!signedIn && !guest) return <Welcome onSignedIn={(e) => (save(K.email, e), setEmail(e), beGuest(false), void refresh())} onGuest={() => beGuest(true)} />;
   return (
     <main className="st">
       <header className="st-head">
@@ -164,10 +169,17 @@ export default function StudyApp() {
         <span className="st-muted">Tasks and focus timer</span>
         <button className="btn dark sm st-get" onClick={() => openDownload()}>Get the app</button>
       </header>
-      <div className="st-banner" role="note">
-        <b>This is a small part of Classmate.</b> On the web you get your tasks and focus timer. Talking to Classmate, Classmate Voice, Auto mode, notes and quizzes are in the free app.
-        <button className="btn link sm" onClick={() => openDownload()}>See what the app does</button>
-      </div>
+      {signedIn ? (
+        <div className="st-banner" role="note">
+          <b>This is a small part of Classmate.</b> On the web you get your tasks and focus timer. Talking to Classmate, Classmate Voice, Auto mode, notes and quizzes are in the free app.
+          <button className="btn link sm" onClick={() => openDownload()}>See what the app does</button>
+        </div>
+      ) : (
+        <div className="st-banner st-guest" role="note">
+          <b>You’re a guest.</b> Your tasks and timer stay in this browser only, and nothing else works. Make a free account to keep them everywhere and to use Classmate in the app.
+          <button className="btn dark sm" onClick={() => beGuest(false)}>Sign in or make an account</button>
+        </div>
+      )}
       <div className="st-grid">
         <section>
           <PomodoroCard signedIn={signedIn} onFocus={refresh} />
@@ -369,6 +381,33 @@ function TasksCard() {
         </>
       )}
     </div>
+  );
+}
+
+// ---------- the front door (signed out, not a guest) ----------
+function Welcome({ onSignedIn, onGuest }: { onSignedIn: (email: string) => void; onGuest: () => void }) {
+  const device = useDevice();
+  const phone = device === 'iphone' || device === 'ipad' || device === 'android';
+  return (
+    <main className="st st-welcome">
+      <header className="st-head">
+        <Link href="/" className="st-brand">Classmate</Link>
+      </header>
+      <div className="st-welcome-grid">
+        <section>
+          <h1 className="st-welcome-title">Sign in to Classmate</h1>
+          <p className="st-muted">One account for the app and the web. We email you a 6-digit code; there’s no password.</p>
+          <SignInCard onDone={onSignedIn} />
+          <button className="btn link st-guest-btn" onClick={onGuest}>Continue as a guest</button>
+          <p className="st-note">As a guest you get a task list and a focus timer in this browser. That’s all: no sync, and none of Classmate itself.</p>
+        </section>
+        <aside className="st-card st-welcome-app">
+          <h2 className="st-title">{phone ? 'Classmate is better in the app' : 'Classmate lives in the app'}</h2>
+          <p className="st-muted">{phone ? 'Get it on your phone: ask anything, snap your homework, plan your week.' : 'Say “Hey Classmate” from any app, talk instead of type with Classmate Voice, and hand off the setup to Auto mode. Free.'}</p>
+          <GetApp />
+        </aside>
+      </div>
+    </main>
   );
 }
 

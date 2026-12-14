@@ -493,3 +493,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .st-lock b span { font-size: 11px; font-weight: 600; color: var(--ember); background: var(--ember-soft); border-radius: 999px; padding: 2px 8px; }
 .st-lock small { display: block; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45; margin-top: 3px; }
 @media (max-width: 720px) { .st-locked { grid-template-columns: 1fr; } }
+
+/* /web front door: sign in, or continue as a guest */
+.st-welcome-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 28px; margin-top: 28px; align-items: start; }
+.st-welcome-title { font-family: var(--font-display, Georgia, serif); font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 6px; }
+.st-welcome .st-card { margin-top: 16px; }
+.st-welcome-app { margin-top: 0 !important; }
+.st-guest-btn { margin-top: 14px; padding-left: 0; font-weight: 500; }
+.st-guest { border-color: color-mix(in srgb, var(--ember, #d85934) 35%, transparent); }
+@media (max-width: 760px) { .st-welcome-grid { grid-template-columns: 1fr; } .st-welcome-title { font-size: 28px; } }
