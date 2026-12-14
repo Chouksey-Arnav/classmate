@@ -74,10 +74,18 @@ function VoiceIntroFilm({ compact }: { compact: boolean }) {
 export function ClassmateVoiceAsk({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | 'yes' | 'no'>(null);
+  const [err, setErr] = useState('');
   const answer = async (yes: boolean) => {
     setBusy(true);
-    await invoke('cvoice:answer', yes).catch(() => {});
-    setDone(yes ? 'yes' : 'no');
+    setErr('');
+    try {
+      await invoke('cvoice:answer', yes);
+      setDone(yes ? 'yes' : 'no');
+    } catch (e) {
+      // A guest: Voice needs an account. Say so instead of claiming it's on its way.
+      if (yes) setErr(errorText(e));
+      else setDone('no');
+    }
     setBusy(false);
   };
   if (done === 'no') return null;
@@ -99,6 +107,7 @@ export function ClassmateVoiceAsk({ compact = false }: { compact?: boolean }) {
               <button className="px-2 text-[13px] text-ink-faint hover:text-ink" disabled={busy} onClick={() => void answer(false)}>Not now</button>
             </div>
           )}
+          {err && <p className="mt-2 text-[13px] text-danger">{err}</p>}
         </div>
       </div>
     </div>

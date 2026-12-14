@@ -206,12 +206,15 @@ const local: Local = {
 };
 
 async function run() {
-  if (!engine) return;
+  const e = engine;
+  if (!e) return;
   try {
-    await engine.sync();
+    await e.sync();
+    if (engine !== e) return;
     failures = 0;
     listen();
   } catch {
+    if (engine !== e) return; // stopped while it ran: no retry for an account that's gone
     failures++;
     if (retry) clearTimeout(retry);
     retry = setTimeout(() => ((retry = null), void run()), Math.min(300_000, 2000 * 2 ** Math.min(failures, 8)));
@@ -236,22 +239,31 @@ function listen() {
 /** Start syncing if this phone is signed in. Safe to call more than once (on launch and after signing in). */
 export function startSync() {
   if (engine || !getState().account) return;
-  engine = new SyncEngine(
+  // Fenced: once this engine is stopped (sign out, a 401, another account signing in), a request still in flight
+  // must not touch the store, or it would write the old account's tasks and cursor under the new one.
+  const mine = () => engine === me;
+  const stale = () => new Error('sync stopped');
+  const me: SyncEngine = new SyncEngine(
     {
       pull: async (since) => {
+        if (!mine()) throw stale();
         const r = await api('GET', `/me/sync?since=${since}`);
+        if (!mine()) throw stale();
         if (r.status !== 200) throw new Error(`sync pull ${r.status}`);
         return r.body as PullResult;
       },
       push: async (b) => {
+        if (!mine()) throw stale();
         const r = await api('POST', '/me/sync', b);
+        if (!mine()) throw stale();
         if (r.status !== 200) throw new Error(`sync push ${r.status}`);
         return r.body as { seq: number | null; applied: number };
       },
     },
-    local,
-    { onStatus: (st) => actions.setSyncState({ state: st.state, lastSyncedAt: st.lastSyncedAt ?? getState().sync.lastSyncedAt }) },
+    { ...local, apply: (c) => mine() && local.apply(c) },
+    { onStatus: (st) => mine() && actions.setSyncState({ state: st.state, lastSyncedAt: st.lastSyncedAt ?? getState().sync.lastSyncedAt }) },
   );
+  engine = me;
   if (realtime === undefined) {
     void api('GET', '/config', undefined, false)
       .then((r) => {
@@ -300,6 +312,7 @@ export function stopSync() {
   if (retry) clearTimeout(retry);
   if (soon) clearTimeout(soon);
   poll = retry = soon = null;
+  failures = 0;
 }
 
 /** Ask now (pull-to-refresh, the Sync now button). */

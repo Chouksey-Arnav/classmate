@@ -964,6 +964,7 @@ function registerIpc() {
   handle('cvoice:answer', (yes: boolean) => {
     if (CLASSMATE_VOICE_PAUSED) return;
     if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
+    requireAccount('Classmate Voice'); // saying no works for anyone; the download only for an account
     const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
     update((s) => {
       s.settings.classmateVoice = 'on';
@@ -974,6 +975,7 @@ function registerIpc() {
   });
   handle('cvoice:set', (on: boolean) => {
     if (CLASSMATE_VOICE_PAUSED) return;
+    if (on) requireAccount('Classmate Voice');
     update((s) => void (s.settings.classmateVoice = on ? 'on' : 'off'));
     if (on) fetchClassmateVoice(getState().settings.classmateVoiceModel);
     sendTo('ears', 'ears:command', { type: 'recheck' });
@@ -981,11 +983,13 @@ function registerIpc() {
   handle('cvoice:download', (id: string) => {
     if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
+    requireAccount('Classmate Voice');
     fetchClassmateVoice(id, false);
   });
   handle('cvoice:use', (id: string) => {
     if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
+    if (!parakeetReady(id)) requireAccount('Classmate Voice');
     update((s) => void (s.settings.classmateVoiceModel = id));
     if (!parakeetReady(id)) fetchClassmateVoice(id);
     sendTo('ears', 'ears:command', { type: 'recheck' });
@@ -1276,7 +1280,7 @@ app.whenReady().then(async () => {
   // pick up the download quietly a little after launch.
   {
     const cv = getState().settings;
-    if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+    if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && !isGuest() && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
   }
   // "Hey Classmate" is on (set here, or on another computer through account sync) but its small model isn't on this
   // computer: nothing would listen and nothing would say why. Fetch it quietly (~40 MB), then tell the ears.
