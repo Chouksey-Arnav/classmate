@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
+import { sortPastedLinks } from '../shared/pasteLinks.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { splitTasks } from '../shared/intents.ts';
@@ -33,7 +34,8 @@ import { downloadModel, modelReady, registerModelScheme, serveModel } from './wa
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
 import { BEST_WHISPER, downloadParakeet, downloadWhisper, isWhisperId, megabytes, parakeetDir, parakeetProgress, parakeetReady, whisperOnDisk, whisperReady, whisperUpgradeAvailable } from './voiceModel.ts';
 import { isParakeetId, PARAKEET_MODELS, parakeetMegabytes, pickParakeet, type ParakeetId } from '../shared/parakeet.ts';
-import { clashes, SHORTCUTS, validAccelerator, type ShortcutName } from '../shared/accelerator.ts';
+import { clashes, doubleTapMod, isDoubleTap, shortcutHowTo, SHORTCUTS, validAccelerator, type ShortcutName } from '../shared/accelerator.ts';
+import { tapsSupported, tapStatus, watchTaps } from './modTaps.ts';
 import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
@@ -176,6 +178,8 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       },
       calendarConnected,
       addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
+      remember: (fact) => addMemory(fact),
+      saveLinksFrom: (text) => saveLinksFrom(text).summary,
     },
     () => getState().credentials,
   );
@@ -275,6 +279,34 @@ function saveLink(name: string, url: string, school?: boolean): string {
     s.links.unshift({ id: id(), name, url, createdAt: Date.now(), school: school ?? was?.school });
   });
   return `Saved. Say “open ${name}” any time.`;
+}
+
+/** One lasting fact about the student (Memory). Skips secrets and repeats; newest first. */
+function addMemory(raw: string): string {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  if (!text) return 'Not kept: it was empty.';
+  if (looksSensitive(text)) return 'Not kept: that looks like a password or code. Save logins in the Logins tab instead.';
+  if (getState().memories.some((m) => m.text.toLowerCase() === text.toLowerCase())) return 'Already remembered.';
+  update((s) => {
+    s.memories.unshift({ id: id(), text, createdAt: Date.now() });
+    s.memories = s.memories.slice(0, 300);
+  });
+  return 'Remembered.';
+}
+
+/** Everything pasted at once (Links → Paste, or an answer to Auto mode): each link saved and named, school sites
+ *  marked, teachers it could read kept in Memory. */
+function saveLinksFrom(text: string): { links: number; facts: number; summary: string } {
+  const { links, facts } = sortPastedLinks(text);
+  for (const l of links) {
+    const same = getState().links.find((x) => x.url.replace(/\/+$/, '') === l.url.replace(/\/+$/, ''));
+    if (same) continue; // already saved, under the name they chose
+    saveLink(l.name, l.url, l.school || undefined);
+  }
+  let kept = 0;
+  for (const f of facts) if (addMemory(f) === 'Remembered.') kept++;
+  const summary = [links.length ? `Saved ${links.length} link${links.length === 1 ? '' : 's'}${links.some((l) => l.school) ? ' (school ones marked, so Auto goes straight there)' : ''}` : '', kept ? `remembered ${kept} teacher${kept === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  return { links: links.length, facts: kept, summary };
 }
 
 function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sketch' | 'camera' | 'classmate', importance?: number, image?: string): string {
@@ -623,9 +655,32 @@ function registerIpc() {
   handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
 
   handle('memory:add', (text: string) => {
-    if (looksSensitive(text)) return 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.';
-    update((s) => void s.memories.unshift({ id: id(), text, createdAt: Date.now() }));
-    return 'Got it, I’ll remember that.';
+    const r = addMemory(text);
+    return r === 'Remembered.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
+  });
+  handle('links:paste', (text: string) => {
+    if (typeof text !== 'string' || !text.trim()) throw new ClassmateError('Paste your links first.');
+    const r = saveLinksFrom(text);
+    if (!r.links && !r.facts) throw new ClassmateError('No links in there. Paste the full addresses (https://…).');
+    return r;
+  });
+  // Your school: school name, grade, each class and its teacher. Kept in Memory so every answer and Auto run knows.
+  handle('school:save', (p: { school?: string; grade?: string; classes?: { name: string; teacher: string }[] }) => {
+    const facts: string[] = [];
+    if (p?.school?.trim()) facts.push(`School: ${p.school.trim().slice(0, 80)}`);
+    if (p?.grade?.trim()) facts.push(`Grade: ${p.grade.trim().slice(0, 20)}`);
+    for (const c of (Array.isArray(p?.classes) ? p.classes : []).slice(0, 12)) {
+      const name = String(c?.name ?? '').trim().slice(0, 60);
+      const teacher = String(c?.teacher ?? '').trim().slice(0, 60);
+      if (name) facts.push(teacher ? `${name} teacher: ${teacher}` : `Takes ${name}`);
+    }
+    update((s) => {
+      // Replace what this form said last time instead of piling up old versions.
+      const mine = (t: string) => /^(School|Grade): /.test(t) || facts.some((f) => f.split(' teacher: ')[0].toLowerCase() === t.split(' teacher: ')[0].toLowerCase() && / teacher: /.test(t));
+      s.memories = s.memories.filter((m) => !mine(m.text));
+    });
+    for (const f of facts.reverse()) addMemory(f);
+    return facts.length;
   });
   // ---------- Classmate account (main/account.ts) ----------
   // Errors reach the page as plain sentences (AccountError messages); the email is only ever sent to our server.
@@ -855,13 +910,14 @@ function registerIpc() {
     sendTo('ears', 'ears:command', { type: 'recheck' });
   });
   handle('cvoice:dictate', () => dictate());
+  handle('cvoice:forget', (which?: string) => update((s) => void (s.dictations = which ? (s.dictations ?? []).filter((d) => d.id !== which) : [])) && true);
   handle('shortcut:set', ({ name, accelerator }: { name: ShortcutName; accelerator: string }) => setShortcut(name, accelerator));
   handle('shortcut:reset', (name: ShortcutName) => setShortcut(name, SHORTCUT_DEFAULTS[name]));
   handle('shortcuts:pause', (on: boolean) => {
     shortcutsPaused = !!on;
     registerShortcuts();
   });
-  handle('shortcuts:status', () => ({ taken: [...shortcutTaken] }));
+  handle('shortcuts:status', () => ({ taken: [...shortcutTaken], taps: tapStatus(), tapsSupported: tapsSupported() }));
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
   handle('ears:event', (p: { type: string; text?: string }) => {
@@ -902,7 +958,7 @@ function fetchClassmateVoice(id: ParakeetId, quiet = true) {
       sendTo('ears', 'ears:command', { type: 'recheck' });
       if (!quiet) return;
       const s = getState().settings;
-      if (s.classmateVoice === 'on' && s.classmateVoiceModel === id) osNotify('Classmate Voice is ready', `Press ${s.voiceShortcut.replace(/\+/g, ' ')} anywhere, talk, and press it again. Your words are typed for you.`, () => openAppTab('settings:cvoice'));
+      if (s.classmateVoice === 'on' && s.classmateVoiceModel === id) osNotify('Classmate Voice is ready', `${shortcutHowTo(s.voiceShortcut, process.platform === 'darwin')} in any app, talk, then do it again. Your words are typed for you.`, () => openAppTab('settings:cvoice'));
     })
     .catch((e: Error) => {
       cvoiceError = e.message;
@@ -916,8 +972,8 @@ function dictate(): 'started' | 'stopping' | 'unavailable' {
   if (!classmateVoiceModel()) {
     const s = getState().settings;
     summon('shortcut');
-    sendTo('presence', 'presence:flash', s.classmateVoice === 'on' && !nativeAsrAvailable() ? 'Classmate Voice needs an Apple Silicon Mac or a Windows PC.' : s.classmateVoice === 'on' ? 'Classmate Voice is still getting ready. It’ll work in a few minutes.' : 'Turn on Classmate Voice in Settings first.');
-    if (s.classmateVoice !== 'on') openAppTab('settings:cvoice');
+    sendTo('presence', 'presence:flash', s.classmateVoice === 'on' && !nativeAsrAvailable() ? 'Classmate Voice needs an Apple Silicon Mac or a Windows PC.' : s.classmateVoice === 'on' ? 'Classmate Voice is still getting ready. It’ll work in a few minutes.' : 'Turn on Classmate Voice first: it’s one click.');
+    if (s.classmateVoice !== 'on') openAppTab('voice');
     return 'unavailable';
   }
   const stopping = dictatingSince > 0;
@@ -931,6 +987,8 @@ async function typeDictation(text: string) {
   dictatingSince = 0;
   const words = cleanDictation(text);
   if (!words) return;
+  // The last 7, on this computer only (Classmate Voice tab: read them again, copy one). Never synced.
+  update((s) => void (s.dictations = [{ id: id(), text: words, at: Date.now() }, ...(s.dictations ?? [])].slice(0, 7)));
   const hands = getHands();
   const before = await clipboard.readText();
   await clipboard.writeText(words);
@@ -947,7 +1005,7 @@ async function typeDictation(text: string) {
 // ---------- shortcuts, tray ----------
 const SHORTCUT_DEFAULTS: Record<ShortcutName, string> = {
   summonShortcut: 'Alt+Shift+Space',
-  voiceShortcut: 'Alt+Shift+D',
+  voiceShortcut: process.platform === 'linux' ? 'Alt+Shift+D' : 'DoubleTap:Shift',
   stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
   tasksShortcut: 'Alt+Shift+T',
 };
@@ -973,16 +1031,25 @@ function registerShortcuts() {
   globalShortcut.unregisterAll();
   shortcutTaken.clear();
   escHeld = false;
-  if (shortcutsPaused) return; // Settings is recording a new shortcut: the old ones mustn't fire meanwhile
+  if (shortcutsPaused) return void watchTaps(null); // Settings is recording a new shortcut: the old ones mustn't fire meanwhile
   const s = getState().settings;
+  const taps = new Map<string, () => void>();
   for (const { name } of SHORTCUTS) {
     const accel = validAccelerator(s[name]) ? s[name] : SHORTCUT_DEFAULTS[name];
+    const tap = doubleTapMod(accel);
+    if (tap) {
+      if (!tapsSupported()) shortcutTaken.add(name);
+      else taps.set(tap, SHORTCUT_ACTIONS[name]);
+      continue;
+    }
     try {
       if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[name])) shortcutTaken.add(name);
     } catch {
       shortcutTaken.add(name);
     }
   }
+  // Double taps (⇧ ⇧) go through the key watcher; Classmate's own key presses (pasting dictation) never count.
+  watchTaps(taps.size ? (mod) => void (!pressedByClassmate() && taps.get(mod)?.()) : null);
   armEscape(escWanted);
 }
 /** Settings → Shortcuts: save one, only if it's valid, not used by another Classmate action, and free system-wide. */
@@ -992,6 +1059,13 @@ function setShortcut(name: ShortcutName, accel: string): { ok: true } | { ok: fa
   const s = getState().settings;
   const clash = clashes(name, accel, { summonShortcut: s.summonShortcut, voiceShortcut: s.voiceShortcut, stopShortcut: s.stopShortcut, tasksShortcut: s.tasksShortcut });
   if (clash) return { ok: false, reason: `That’s already “${SHORTCUTS.find((x) => x.name === clash)!.label}”. Pick another, or change that one first.` };
+  if (isDoubleTap(accel)) {
+    if (!tapsSupported()) return { ok: false, reason: 'Double taps don’t work on this computer. Pick a key combo instead.' };
+    update((st) => void (st.settings[name] = accel));
+    shortcutsPaused = false;
+    registerShortcuts();
+    return { ok: true };
+  }
   globalShortcut.unregisterAll();
   let free = false;
   try {
@@ -1054,7 +1128,7 @@ function refreshTray() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       ...(u.status === 'ready' ? [{ label: `Restart to update (${u.available})`, click: () => void installNow(flush) }, { type: 'separator' as const }] : []),
-      { label: 'Hey Classmate', accelerator: getState().settings.summonShortcut, click: () => summon('shortcut') },
+      { label: 'Hey Classmate', ...(isDoubleTap(getState().settings.summonShortcut) ? {} : { accelerator: getState().settings.summonShortcut }), click: () => summon('shortcut') },
       { label: 'Tasks', click: () => tasksWindow().show() },
       ...(getState().quizzes.some((q) => q.status === 'ready') ? [{ label: 'Open last quiz', click: () => void quizWindow(getState().quizzes.find((q) => q.status === 'ready')!.id) }] : []),
       { label: 'Open Classmate', click: () => appWindow().show() },
@@ -1201,6 +1275,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   installOnQuit(); // a downloaded update goes in on the way out; no-op otherwise
   globalShortcut.unregisterAll();
+  watchTaps(null);
   for (const a of agents.values()) a.stop();
   getHands().dispose();
   stopNative();

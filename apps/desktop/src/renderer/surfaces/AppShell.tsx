@@ -16,7 +16,8 @@ import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice
 import type { InboxItem, Note, Run, State, Task } from '../../shared/types.ts';
 import { NOTE_LENGTHS } from '../../shared/importance.ts';
 import { shortcutLabel } from '../../shared/accelerator.ts';
-import { ClassmateVoiceAsk, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
+import { ClassmateVoiceAsk, ClassmateVoicePage, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
+import { shortcutHowTo } from '../../shared/accelerator.ts';
 import { localDay } from '../../shared/account.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
@@ -29,7 +30,7 @@ import { groupTasks } from './TasksPanel.tsx';
 import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 
-type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
+type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
   {
     group: '',
@@ -43,6 +44,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
     items: [
       { id: 'notes', label: 'Notes', icon: <NotebookPen size={15} />, tip: 'Briefings, camera snaps, sketches and saved diagrams' },
       { id: 'tasks', label: 'Tasks', icon: <ListChecks size={15} />, tip: 'Your to-dos. Give one a time and Classmate reminds you' },
+      { id: 'voice', label: 'Classmate Voice', icon: <AudioLines size={15} />, tip: 'Talk instead of type in any app, and copy what you said' },
     ],
   },
   {
@@ -58,7 +60,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
 const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
 type Sec = (typeof SECTIONS)[number][0];
 type Go = (t: Tab, sec?: Sec) => void;
-const TABS: Tab[] = ['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
+const TABS: Tab[] = ['home', 'notes', 'tasks', 'voice', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
 /** "Due Mon" for day-only tasks ("essay MON"), "Fri 3:00 PM" otherwise. */
 const dueLabel = (t: Pick<Task, 'at' | 'dayOnly'>, now: Date) => {
   if (!t.at) return '';
@@ -175,6 +177,7 @@ export function AppShell() {
           {tab === 'home' && <Home state={state} go={go} openNote={openNote} mac={mac} />}
           {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
           {tab === 'tasks' && <Tasks state={state} />}
+          {tab === 'voice' && <ClassmateVoicePage state={state} mac={mac} openSettings={() => go('settings', 'cvoice')} />}
           {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
           {tab === 'links' && <Links state={state} />}
           {tab === 'logins' && <Logins state={state} />}
@@ -514,9 +517,16 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && <> Dictate anywhere: {shortcutHowTo(s.voiceShortcut, mac).replace(/^\w/, (c) => c.toLowerCase())}.</>}</p>
       <UpdateBanner />
       {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'off' && (
+        <button onClick={() => go('voice')} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-ember/40">
+          <AudioLines size={16} className="shrink-0 text-ember" />
+          <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">Typing it all by hand?</b> Classmate Voice types what you say in any app, about 3× faster. Free, and it stays on your computer.</span>
+          <ChevronRight size={15} className="text-ink-faint" />
+        </button>
+      )}
       <PermissionBanner go={go} />
       <Asks state={state} openNote={openNote} go={go} />
       <QuickCapture openNote={openNote} />
@@ -877,6 +887,74 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
 }
 
 // ---------- Links ----------
+/** Links → paste everything: one big box, Classmate sorts it (names, school sites, teachers it can see). */
+function PasteLinks() {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await invoke<{ links: number; facts: number; summary: string }>('links:paste', text);
+      setMsg({ ok: true, text: `${r.summary.charAt(0).toUpperCase()}${r.summary.slice(1)}.` });
+      setText('');
+    } catch (x) {
+      setMsg({ ok: false, text: errorText(x) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Paste all your links" sub="Classes, Google Classroom, Canvas, assignment docs, your textbook: paste them all at once, in any order, with any notes around them. Classmate names each one, marks your school sites, and remembers teachers it sees (“AP Bio, Ms. Rao: https://…”)." className="mb-5">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={'AP Bio, Ms. Rao: https://classroom.google.com/c/…\nHistory essay doc https://docs.google.com/document/d/…\nhttps://myschool.instructure.com'} className={`${input} resize-y font-mono text-[12.5px] leading-relaxed`} />
+      <div className="mt-2.5 flex items-center gap-3">
+        <button className={primary} disabled={busy || !text.trim()} onClick={() => void save()}>{busy ? 'Sorting…' : 'Sort and save'}</button>
+        {msg && <span className={`text-[13px] ${msg.ok ? 'text-success' : 'text-danger'}`}>{msg.text}</span>}
+      </div>
+    </Panel>
+  );
+}
+
+/** Your school and teachers, kept in Memory so answers and Auto mode know them. Filled from what's remembered. */
+function SchoolInfo({ state }: { state: State }) {
+  const mem = state.memories.map((m) => m.text);
+  const pick = (re: RegExp) => mem.map((t) => re.exec(t)?.[1]).find(Boolean) ?? '';
+  const known = mem.map((t) => /^(.+?) teacher: (.+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m && m[1] !== 'A').map((m) => ({ name: m[1], teacher: m[2] }));
+  const [school, setSchool] = useState(() => pick(/^School: (.+)$/));
+  const [grade, setGrade] = useState(() => pick(/^Grade: (.+)$/));
+  const [classes, setClasses] = useState(() => (known.length ? known : [{ name: '', teacher: '' }]).slice(0, 12));
+  const [saved, setSaved] = useState('');
+  const set = (i: number, k: 'name' | 'teacher', v: string) => setClasses((c) => c.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <Panel title="Your school" sub="So Classmate and Auto mode know whose class is whose without asking every time. Classmate also learns these as you talk." className="mb-5">
+      <div className="grid grid-cols-[2fr_1fr] gap-2">
+        <input value={school} onChange={(e) => setSchool(e.target.value)} placeholder="School (e.g. Lincoln High)" className={input} />
+        <input value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="Grade (e.g. 11th)" className={input} />
+      </div>
+      <Label><span className="mt-3 block">Classes and teachers</span></Label>
+      <div className="space-y-2">
+        {classes.map((c, i) => (
+          <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+            <input value={c.name} onChange={(e) => set(i, 'name', e.target.value)} placeholder="Class (e.g. AP Bio)" className={input} />
+            <input value={c.teacher} onChange={(e) => set(i, 'teacher', e.target.value)} placeholder="Teacher (e.g. Ms. Rao)" className={input} />
+            <button aria-label="Remove class" className={iconBtn} onClick={() => setClasses((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : [{ name: '', teacher: '' }]))}><X size={14} /></button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
+        {classes.length < 12 && <button className={ghost} onClick={() => setClasses((x) => [...x, { name: '', teacher: '' }])}><Plus size={14} />Add a class</button>}
+        <button className={primary} onClick={async () => {
+          const n = await invoke<number>('school:save', { school, grade, classes: classes.filter((c) => c.name.trim()) });
+          setSaved(n ? 'Saved. Classmate will remember.' : 'Nothing to save yet.');
+          setTimeout(() => setSaved(''), 3000);
+        }}>Save</button>
+        {saved && <span className="text-[13px] text-ink-muted">{saved}</span>}
+      </div>
+    </Panel>
+  );
+}
+
 function Links({ state }: { state: State }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -884,7 +962,10 @@ function Links({ state }: { state: State }) {
   const [err, setErr] = useState('');
   return (
     <>
-      <PageHeader title="Links" sub="Say “Hey Classmate, save this link as TED Talk” on any page, then “open TED Talk” any time. Mark your school sites (Canvas, Google Classroom, your textbook) as School: Auto mode goes straight to them instead of searching." />
+      <PageHeader title="Links" sub="Paste your school links once and Auto mode goes straight to them. Say “open <name>” any time to jump back." />
+      <PasteLinks />
+      <SchoolInfo state={state} />
+      <Label>Add one link</Label>
       <form
         className="mb-5 grid grid-cols-[1fr_2fr_auto_auto] gap-2"
         onSubmit={async (e) => {

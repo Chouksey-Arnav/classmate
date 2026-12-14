@@ -12,6 +12,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { net } from 'electron';
 import { readableText, readableUrl } from '../shared/readable.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
+import { KEEP_WORKING, textOnlyTurn } from '../shared/agentTurn.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { desktopSystemPrompt, type DesktopContext } from '../shared/prompts.ts';
 import { checkAction, COMMITTING, needsStudent } from '../shared/safety.ts';
@@ -45,6 +46,10 @@ export type AgentHooks = {
   /** Show the student a sign-in card for this site (Classmate's own form; the model never sees what they type).
    *  Resolves with the saved login's label, or null if they'd rather sign in themselves. */
   requestLogin(site: string, reason: string): Promise<string | null>;
+  /** Keep a lasting fact about the student (a teacher, a class, their school). Returns what to tell the model. */
+  remember(fact: string): string;
+  /** Save every link in something the student typed (their answer to ask_student). Returns a line for the model. */
+  saveLinksFrom(text: string): string;
 };
 
 export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
@@ -114,6 +119,13 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: 'add_task',
     description: 'Add a task to the student’s task list, with an optional time in plain words ("fri 8am", "tonight").',
     input_schema: { type: 'object', properties: { title: { type: 'string' }, when: { type: 'string' } }, required: ['title'], additionalProperties: false },
+  },
+  {
+    name: 'remember',
+    description:
+      'Keep one lasting fact about the student for next time: their school, grade, a class and its teacher ("AP Bio teacher: Ms. Rao"), the unit a class is on, a test date. One short line. Never a password, code or anything secret.',
+    input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'], additionalProperties: false },
+    strict: true,
   },
   {
     name: 'finish',
@@ -194,6 +206,7 @@ export class Agent {
     const s = this.ctx;
     const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: [{ type: 'text', text: this.run.task }] }];
     let summary = '';
+    let nudges = 0;
 
     for (let turn = 0; turn < policy.maxSteps && !this.stopped; turn++) {
       if (this.paused) await this.paused;
@@ -234,9 +247,25 @@ export class Agent {
       }
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use');
       if (!uses.length) {
-        summary = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ').trim();
-        break;
+        // Words and no action: never the end of the job by itself (see shared/agentTurn.ts).
+        const said = msg.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ').trim();
+        const next = textOnlyTurn(said, nudges);
+        if (next.kind === 'end') {
+          summary = said;
+          break;
+        }
+        if (next.kind === 'ask') {
+          this.hooks.step({ kind: 'ask', text: next.question });
+          const answer = await this.askStudent(next.question);
+          if (this.stopped) break;
+          messages.push({ role: 'user', content: [{ type: 'text', text: `The student answered: ${answer}\n\n${KEEP_WORKING}` }] });
+        } else {
+          nudges++;
+          messages.push({ role: 'user', content: [{ type: 'text', text: next.message }] });
+        }
+        continue;
       }
+      nudges = 0;
 
       const results: Result[] = [];
       let computerFailed = false;
@@ -292,6 +321,16 @@ export class Agent {
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }
 
+  /** Ask the student and wait. Links in their answer are saved (school ones marked) so they're never asked twice. */
+  protected async askStudent(question: string): Promise<string> {
+    this.hooks.setStatus('waiting');
+    const answer = await this.hooks.ask(question);
+    this.hooks.setStatus('running');
+    this.lastPointer = null;
+    const saved = this.hooks.saveLinksFrom(answer);
+    return saved ? `${answer}\n\n(${saved})` : answer;
+  }
+
   /** Classmate's own tools (logins, questions, notes, tasks…), shared by the Claude and Gemini loops. */
   protected async customTool(name: string, raw: Record<string, unknown>): Promise<ToolOutcome> {
     const input = raw as Record<string, string>;
@@ -323,11 +362,13 @@ export class Agent {
         case 'ask_student': {
           this.hooks.setStatus('waiting');
           this.hooks.step({ kind: 'ask', text: input.question });
-          out = await this.hooks.ask(String(input.question ?? ''));
-          this.hooks.setStatus('running');
-          this.lastPointer = null;
+          out = await this.askStudent(String(input.question ?? ''));
           break;
         }
+        case 'remember':
+          out = this.hooks.remember(String(input.fact ?? ''));
+          if (!out.startsWith('Not')) this.hooks.step({ kind: 'action', text: `Remembered: ${String(input.fact ?? '').slice(0, 120)}` });
+          break;
         case 'open':
           out = await openTarget(String(input.target ?? ''));
           this.hooks.step({ kind: 'action', text: out });

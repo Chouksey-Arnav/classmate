@@ -3,12 +3,12 @@
 //    gets it ready in the background (main: cvoice:answer). The question itself doesn't talk about downloads.
 //  - ClassmateVoiceSettings: on/off, which model (V2 / V3, download or remove either), the shortcut, privacy.
 //  - ShortcutSettings: press the keys you want, that's the shortcut (shared/accelerator.ts, main: shortcut:set).
-import { AudioLines, Check, Keyboard, Lock, RotateCw, Trash2, Zap } from 'lucide-react';
+import { AudioLines, Check, Copy, Keyboard, Lock, RotateCw, Trash2, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { recordShortcut, shortcutLabel, SHORTCUTS, type ShortcutName } from '../../shared/accelerator.ts';
+import { DOUBLE_TAP, isDoubleTap, modOfKey, recordShortcut, shortcutHowTo, shortcutLabel, SHORTCUTS, TapDetector, type Mod, type ShortcutName } from '../../shared/accelerator.ts';
 import type { State } from '../../shared/types.ts';
 import { errorText, invoke, on } from '../lib/api.ts';
-import { Badge, Kbd, Panel, Row, Toggle, accent, ghost, primary } from '../components/ui.tsx';
+import { Badge, Empty, Kbd, PageHeader, Panel, Row, Section, Toggle, accent, ghost, primary } from '../components/ui.tsx';
 
 type Model = { id: 'parakeet-v2' | 'parakeet-v3'; name: string; languages: string; mb: number; ready: boolean; progress: number | null };
 type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null };
@@ -127,7 +127,7 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
         <div className="flex items-center gap-2 text-[12px] font-medium text-[#E86A42]"><AudioLines size={14} />Classmate Voice</div>
         <div className="mt-2 font-display text-[26px] leading-tight tracking-[-0.01em]">Say it. It’s written.</div>
         <p className="mt-2 max-w-[520px] text-[13.5px] leading-relaxed text-white/70">
-          Press <Kbd dark>{shortcutLabel(s.voiceShortcut, mac)}</Kbd> in any app, talk the way you’d explain it to a friend, press it again. Your words land where your cursor is, punctuated, in under a second. The kind of speech-to-text that usually costs a subscription, built into Classmate.
+          {isDoubleTap(s.voiceShortcut) ? <>Tap <Kbd dark>{shortcutLabel(s.voiceShortcut, mac).split(' ')[0]}</Kbd> twice</> : <>Press <Kbd dark>{shortcutLabel(s.voiceShortcut, mac)}</Kbd></>} in any app, talk the way you’d explain it to a friend, then do it again. Your words land where your cursor is, punctuated, in under a second. The kind of speech-to-text that usually costs a subscription, built into Classmate.
         </p>
         <div className="mt-4 grid grid-cols-3 gap-3 text-[12px] text-white/75">
           <div className="flex items-start gap-2"><Lock size={13} className="mt-0.5 shrink-0 text-[#7fd1a8]" />Runs on this computer. Your voice is never collected or sent.</div>
@@ -148,7 +148,7 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
             <Toggle on={on} set={(v) => void act(() => invoke('cvoice:set', v))} label="Classmate Voice" />
           </Row>
           {on && st.error && !downloading && <Row title="Try again" desc="Picks up where it stopped."><button className={ghost} onClick={() => void act(() => invoke('cvoice:download', st.model))}><RotateCw size={13} />Retry</button></Row>}
-          <Row title="Shortcut" desc="Press it, talk, press it again. Or just stop talking for 3 seconds."><Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd></Row>
+          <VoiceShortcutRow state={state} mac={mac} />
         </Panel>
       )}
 
@@ -169,66 +169,187 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
       </Panel>
       {err && <p className="mt-3 text-[13px] text-danger">{err}</p>}
       <p className="mt-4 text-[12px] leading-relaxed text-ink-faint">
-        Classmate Voice turns speech into text with NVIDIA’s Parakeet models on your own processor. No audio is recorded to disk, uploaded or kept. When you dictate, only the typed words go anywhere: into the app you’re typing in. When you ask Classmate a question, the words of your question go to your AI, the same as typing it.
+        Classmate Voice turns speech into text with NVIDIA’s Parakeet models on your own processor. No audio is recorded to disk, uploaded or kept. When you dictate, the typed words go into the app you’re typing in, and your last 7 stay in the Classmate Voice tab on this computer so you can copy them again (clear them any time). When you ask Classmate a question, the words of your question go to your AI, the same as typing it.
       </p>
     </>
   );
 }
 
-export function ShortcutSettings({ state, mac }: { state: State; mac: boolean }) {
-  const s = state.settings;
-  const [recording, setRecording] = useState<ShortcutName | null>(null);
-  const [msg, setMsg] = useState<{ name: ShortcutName; text: string; ok?: boolean } | null>(null);
-  const [taken, setTaken] = useState<string[]>([]);
-  const [held, setHeld] = useState('');
-  useEffect(() => void invoke<{ taken: string[] }>('shortcuts:status').then((r) => setTaken(r.taken)), [s.summonShortcut, s.voiceShortcut, s.stopShortcut, s.tasksShortcut]);
+/** Settings row: change the Classmate Voice shortcut right here (any combo, or a double tap). */
+function VoiceShortcutRow({ state, mac }: { state: State; mac: boolean }) {
+  const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
+  return (
+    <Row title="Shortcut" desc={msg ? <span className={msg.ok ? 'text-success' : 'text-danger'}>{msg.text}</span> : `${shortcutHowTo(state.settings.voiceShortcut, mac)} to start, the same to stop. Or just stop talking for 3 seconds. Click to change it.`}>
+      <ShortcutRecorder name="voiceShortcut" state={state} mac={mac} onMessage={setMsg} />
+    </Row>
+  );
+}
 
+const ago = (at: number, now: number) => {
+  const m = Math.round((now - at) / 60_000);
+  if (m < 1) return 'Just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hr ago`;
+  return new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+};
+
+/** The Classmate Voice tab: is it ready, how to use it, and the last 7 things you said (copy any of them). */
+export function ClassmateVoicePage({ state, mac, openSettings }: { state: State; mac: boolean; openSettings: () => void }) {
+  const [st] = useCvoice();
+  const [copied, setCopied] = useState<string | null>(null);
+  const s = state.settings;
+  const history = state.dictations ?? [];
+  const now = Date.now();
+  const copy = async (id: string, text: string) => {
+    await navigator.clipboard.writeText(text).catch(() => {});
+    setCopied(id);
+    window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1600);
+  };
+  const how = shortcutHowTo(s.voiceShortcut, mac);
+  const ready = !!st?.active;
+  const off = s.classmateVoice !== 'on';
+  return (
+    <>
+      <PageHeader title="Classmate Voice" sub="Talk instead of type, in any app. Your words land where your cursor is." />
+      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'off' && (
+        <div className="mb-6 rounded-2xl border border-ember/25 bg-ember-soft/40 px-5 py-4">
+          <div className="text-[14.5px] font-semibold">You’re still typing everything by hand.</div>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">Most people talk about 3× faster than they type. Essays, emails, notes and search bars: {how.charAt(0).toLowerCase() + how.slice(1)}, say it, done. It runs on your computer, so what you say is never sent anywhere.</p>
+          <button className={`${accent} mt-3`} onClick={() => void invoke('cvoice:answer', true)}>Turn on Classmate Voice</button>
+        </div>
+      )}
+      {!off && (
+        <div className="mb-6 flex items-center gap-4 rounded-2xl bg-[#15171A] px-5 py-4 text-white">
+          <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${ready ? 'bg-ember' : 'bg-white/10'}`}><AudioLines size={19} /></div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[14.5px] font-semibold">{ready ? <>{how.replace(/ twice$/, '')}{isDoubleTap(s.voiceShortcut) ? ' twice' : ''} and start talking</> : st && !st.supported ? 'Needs an Apple Silicon Mac or a Windows PC' : 'Getting ready…'}</div>
+            <div className="mt-0.5 text-[12.5px] text-white/65">{ready ? 'Do it again (or stop talking for 3 seconds) and the words are typed for you.' : st?.models.find((m) => m.progress !== null) ? `Downloading the speech model… ${st.models.find((m) => m.progress !== null)!.progress}%` : st?.error ? `Couldn’t finish: ${st.error}` : 'It finishes in the background.'}</div>
+          </div>
+          <button className="rounded-[10px] border border-white/15 px-3 py-1.5 text-[12.5px] text-white/80 hover:bg-white/10" onClick={openSettings}>Settings</button>
+        </div>
+      )}
+      <Section title="Recent" action={history.length > 0 && <button className="text-[12px] text-ink-faint hover:text-ink" onClick={() => void invoke('cvoice:forget')}>Clear</button>}>
+        {history.length === 0 ? (
+          <Empty icon={<AudioLines size={18} />} title="Nothing yet">{off ? 'Turn on Classmate Voice, then what you say shows up here.' : `${how}, say something, and it shows up here. Your last 7 stay on this computer.`}</Empty>
+        ) : (
+          history.map((d) => (
+            <div key={d.id} className="group flex items-start gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink">{d.text}</p>
+                <div className="mt-1 text-[11.5px] text-ink-faint">{ago(d.at, now)} · {d.text.split(/\s+/).filter(Boolean).length} words</div>
+              </div>
+              <button aria-label="Copy" className={`${ghost} !px-2.5 !py-1.5 text-[12px]`} onClick={() => void copy(d.id, d.text)}>{copied === d.id ? <><Check size={13} />Copied</> : <><Copy size={13} />Copy</>}</button>
+              <button aria-label="Delete" className="grid h-8 w-8 place-items-center rounded-[9px] text-ink-faint opacity-0 transition hover:bg-ink/[0.05] hover:text-ink group-hover:opacity-100" onClick={() => void invoke('cvoice:forget', d.id)}><Trash2 size={13} /></button>
+            </div>
+          ))
+        )}
+      </Section>
+      <p className="mt-4 text-[12px] leading-relaxed text-ink-faint">Only the words are kept, never the audio, and only here on this computer. They aren’t synced to your account.</p>
+    </>
+  );
+}
+
+type ShortcutsStatus = { taken: string[]; taps: { status: string; error: string }; tapsSupported: boolean };
+function useShortcutsStatus(state: State) {
+  const s = state.settings;
+  const [st, setSt] = useState<ShortcutsStatus | null>(null);
+  useEffect(() => {
+    const get = () => void invoke<ShortcutsStatus>('shortcuts:status').then(setSt);
+    get();
+    const t = window.setInterval(get, 3000); // the key watcher takes a moment to start
+    return () => window.clearInterval(t);
+  }, [s.summonShortcut, s.voiceShortcut, s.stopShortcut, s.tasksShortcut]);
+  return st;
+}
+
+/** One shortcut you set by pressing it: a combo (⌥⇧Space), an F key, or a modifier tapped twice (⇧ ⇧). */
+export function ShortcutRecorder({ name, state, mac, onMessage }: { name: ShortcutName; state: State; mac: boolean; onMessage: (m: { text: string; ok?: boolean } | null) => void }) {
+  const value = state.settings[name];
+  const [recording, setRecording] = useState(false);
+  const [held, setHeld] = useState('');
   const stop = useCallback(() => {
-    setRecording(null);
+    setRecording(false);
     setHeld('');
     void invoke('shortcuts:pause', false);
   }, []);
+  const save = useCallback((accelerator: string) => {
+    setRecording(false);
+    setHeld('');
+    void invoke<{ ok: boolean; reason?: string }>('shortcut:set', { name, accelerator }).then((res) => {
+      onMessage(res.ok ? { text: `Saved: ${shortcutHowTo(accelerator, mac)}.`, ok: true } : { text: res.reason ?? 'Couldn’t use that one.' });
+      if (!res.ok) void invoke('shortcuts:pause', false);
+    });
+  }, [name, mac, onMessage]);
   useEffect(() => {
     if (!recording) return;
     void invoke('shortcuts:pause', true); // the current shortcuts mustn't fire while you press keys here
-    const onKey = (e: KeyboardEvent) => {
+    const taps = new TapDetector();
+    let lone: Mod | null = null;
+    const onDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
       if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) return stop();
-      const r = recordShortcut(e, mac);
-      if (!r.ok) {
-        if (r.waiting) setHeld(shortcutLabel([e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Command'].filter(Boolean).join('+') + '+…', mac));
-        else setMsg({ name: recording, text: r.reason ?? 'Try another.' });
+      const mod = modOfKey(e.key);
+      if (mod) {
+        taps.feed({ kind: 'down', mod, t: performance.now() });
+        lone = [e.shiftKey, e.ctrlKey, e.altKey, e.metaKey].filter(Boolean).length === 1 ? mod : null;
+        setHeld(shortcutLabel([e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Command'].filter(Boolean).join('+') + '+…', mac));
         return;
       }
-      const name = recording;
-      setRecording(null);
-      setHeld('');
-      void invoke<{ ok: boolean; reason?: string }>('shortcut:set', { name, accelerator: r.accelerator }).then((res) => {
-        setMsg(res.ok ? { name, text: `Saved: ${shortcutLabel(r.accelerator, mac)}`, ok: true } : { name, text: res.reason ?? 'Couldn’t use that one.' });
-        if (!res.ok) void invoke('shortcuts:pause', false);
-      });
+      taps.feed({ kind: 'key', t: performance.now() });
+      lone = null;
+      const r = recordShortcut(e, mac);
+      if (!r.ok) {
+        if (!r.waiting) onMessage({ text: r.reason ?? 'Try another.' });
+        return;
+      }
+      save(r.accelerator);
     };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording, mac, stop]);
+    const onUp = (e: KeyboardEvent) => {
+      const mod = modOfKey(e.key);
+      if (!mod) return;
+      e.preventDefault();
+      const hit = taps.feed({ kind: 'up', mod, t: performance.now() });
+      if (hit) {
+        if (hit === 'Command' && !mac) return onMessage({ text: 'Tapping the Windows key opens Start. Pick Shift, Ctrl or Alt.' });
+        return save(`${DOUBLE_TAP}${hit}`);
+      }
+      if (lone === mod) setHeld(`${shortcutLabel(`${DOUBLE_TAP}${mod}`, mac).split(' ')[0]} … tap it again`);
+      else setHeld('');
+    };
+    window.addEventListener('keydown', onDown, true);
+    window.addEventListener('keyup', onUp, true);
+    return () => (window.removeEventListener('keydown', onDown, true), window.removeEventListener('keyup', onUp, true));
+  }, [recording, mac, stop, save, onMessage]);
   useEffect(() => () => void invoke('shortcuts:pause', false), []);
-
   return (
-    <Panel title="Shortcuts" sub="Click one, then press the 2 or 3 keys you want together. They work from any app.">
+    <div className="flex items-center gap-2">
+      <button
+        aria-label={recording ? 'Press the new shortcut' : `Change shortcut, now ${shortcutHowTo(value, mac)}`}
+        className={`min-w-[150px] rounded-[10px] border px-3 py-2 text-[13px] transition ${recording ? 'border-ember bg-ember-soft/50 text-ink shadow-[0_0_0_3px_rgba(216,89,52,0.12)]' : 'border-line bg-surface hover:bg-ink/[0.03]'}`}
+        onClick={() => (onMessage(null), recording ? stop() : setRecording(true))}
+      >
+        {recording ? held || 'Press the keys…' : shortcutLabel(value, mac)}
+      </button>
+      <button className="text-[12px] text-ink-faint hover:text-ink" title="Back to the default" onClick={() => void invoke<{ ok: boolean; reason?: string }>('shortcut:reset', name).then((r) => onMessage(r.ok ? { text: 'Back to the default.', ok: true } : { text: r.reason ?? '' }))}>Reset</button>
+    </div>
+  );
+}
+
+export function ShortcutSettings({ state, mac }: { state: State; mac: boolean }) {
+  const st = useShortcutsStatus(state);
+  const [msg, setMsg] = useState<{ name: ShortcutName; text: string; ok?: boolean } | null>(null);
+  return (
+    <Panel title="Shortcuts" sub="Click one, then press what you want: a few keys together (⌥⇧Space), or tap one modifier twice (⇧ ⇧). They work from any app. Esc cancels.">
       {SHORTCUTS.map((x) => (
-        <Row key={x.name} title={x.label} desc={msg?.name === x.name ? <span className={msg.ok ? 'text-success' : 'text-danger'}>{msg.text}</span> : taken.includes(x.name) ? <span className="text-danger">Another app is using this one, so it won’t work. Pick another.</span> : x.hint}>
-          <div className="flex items-center gap-2">
-            <button
-              className={`min-w-[150px] rounded-[10px] border px-3 py-2 text-[13px] transition ${recording === x.name ? 'border-ember bg-ember-soft/50 text-ink shadow-[0_0_0_3px_rgba(216,89,52,0.12)]' : 'border-line bg-surface hover:bg-ink/[0.03]'}`}
-              onClick={() => (setMsg(null), setRecording(recording === x.name ? null : x.name))}
-            >
-              {recording === x.name ? held || 'Press the keys…' : shortcutLabel(s[x.name], mac)}
-            </button>
-            <button className="text-[12px] text-ink-faint hover:text-ink" title="Back to the default" onClick={() => void invoke<{ ok: boolean; reason?: string }>('shortcut:reset', x.name).then((r) => setMsg(r.ok ? null : { name: x.name, text: r.reason ?? '' }))}>Reset</button>
-          </div>
+        <Row key={x.name} title={x.label} desc={msg?.name === x.name ? <span className={msg.ok ? 'text-success' : 'text-danger'}>{msg.text}</span> : st?.taken.includes(x.name) ? <span className="text-danger">{isDoubleTap(state.settings[x.name]) ? 'Double taps don’t work on this computer. Pick a key combo.' : 'Another app is using this one, so it won’t work. Pick another.'}</span> : x.hint}>
+          <ShortcutRecorder name={x.name} state={state} mac={mac} onMessage={(m) => setMsg(m && { name: x.name, ...m })} />
         </Row>
       ))}
+      {st?.taps.status === 'failed' && <p className="px-1 pt-2 text-[12.5px] text-danger">Classmate couldn’t watch for double taps on this computer{st.taps.error ? ` (${st.taps.error.slice(0, 120)})` : ''}. Pick a key combo for those, or restart Classmate.</p>}
     </Panel>
   );
 }
