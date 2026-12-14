@@ -57,6 +57,8 @@ export const SYNCED_SETTINGS: Record<string, Check> = {
   launchAnimation: bool,
   calendarTasks: bool,
   autoProvider: oneOf('claude', 'gemini'),
+  classmateVoice: oneOf('off', 'on'),
+  classmateVoiceModel: oneOf('parakeet-v2', 'parakeet-v3'),
   provider: oneOf('claude', 'gemini', 'classmate'),
   pomodoro: (v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return false;

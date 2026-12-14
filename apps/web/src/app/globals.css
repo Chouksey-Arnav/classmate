@@ -462,3 +462,30 @@ h3 { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.
 .st-field { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--ink-muted); }
 .st-danger { background: var(--danger); color: #fff; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- "Get the app" popup (components/nudge/DownloadNudge.tsx) ---------- */
+.nudge-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(20, 22, 25, 0.42); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; animation: nudge-fade 0.25s var(--ease); }
+.nudge { position: relative; width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; background: var(--paper); border-radius: var(--radius-lg); padding: 30px 30px 22px; box-shadow: var(--shadow-lift); animation: nudge-rise 0.35s var(--ease); }
+.nudge-x { position: absolute; top: 12px; right: 14px; border: 0; background: none; font-size: 26px; line-height: 1; color: var(--ink-faint); cursor: pointer; padding: 4px 8px; }
+.nudge-x:hover { color: var(--ink); }
+.nudge-badge { display: inline-block; font-size: 12px; font-weight: 600; color: var(--ember); background: var(--ember-soft); border-radius: 999px; padding: 4px 11px; margin-bottom: 12px; }
+.nudge-title { font-family: var(--font-serif), Georgia, serif; font-size: 30px; line-height: 1.15; font-weight: 400; letter-spacing: -0.01em; margin-bottom: 10px; }
+.nudge-body { color: var(--ink-muted); font-size: 15px; line-height: 1.6; margin-bottom: 14px; }
+.nudge-list { list-style: none; margin: 0 0 20px; display: grid; gap: 7px; font-size: 14px; color: var(--ink-muted); }
+.nudge-list li { padding-left: 22px; position: relative; }
+.nudge-list li::before { content: ''; position: absolute; left: 4px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ember); }
+.nudge-list b { color: var(--ink); font-weight: 600; }
+.nudge-later { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--ink-faint); font: inherit; font-size: 13.5px; cursor: pointer; }
+.nudge-later:hover { color: var(--ink); }
+@keyframes nudge-fade { from { opacity: 0; } }
+@keyframes nudge-rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .nudge-backdrop, .nudge { animation: none; } }
+
+/* Locked features in the web app (StudyApp): they open the popup. */
+.st-locked { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.st-lock { text-align: left; border: 1px solid var(--line); background: var(--paper); border-radius: var(--radius-sm); padding: 12px 14px; font: inherit; cursor: pointer; transition: border-color 0.2s, transform 0.2s var(--ease); }
+.st-lock:hover { border-color: var(--ember); transform: translateY(-1px); }
+.st-lock b { display: flex; align-items: center; justify-content: space-between; font-size: 14.5px; color: var(--ink); font-weight: 600; }
+.st-lock b span { font-size: 11px; font-weight: 600; color: var(--ember); background: var(--ember-soft); border-radius: 999px; padding: 2px 8px; }
+.st-lock small { display: block; color: var(--ink-muted); font-size: 12.5px; line-height: 1.45; margin-top: 3px; }
+@media (max-width: 720px) { .st-locked { grid-template-columns: 1fr; } }

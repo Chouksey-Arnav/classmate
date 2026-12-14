@@ -79,6 +79,14 @@ export type Settings = {
   autoProvider: 'claude' | 'gemini';
   /** macOS: the student was asked to let Classmate read browser addresses (so checking never shows a prompt). */
   browsersAsked: boolean;
+  /** Classmate Voice: on-device speech-to-text with Parakeet. 'off' until the student says yes. */
+  classmateVoice: 'unasked' | 'off' | 'on';
+  /** The Parakeet model Classmate Voice uses (picked for them on "Yes", changeable in Settings → Classmate Voice). */
+  classmateVoiceModel: import('./parakeet.ts').ParakeetId;
+  /** Keyboard shortcuts (Electron accelerators). Set by pressing the keys in Settings → Shortcuts. */
+  voiceShortcut: string;
+  stopShortcut: string;
+  tasksShortcut: string;
   /** Bumped when a default changes for everyone (e.g. the pill moved to bottom-right). */
   layoutVersion: number;
 };
@@ -140,6 +148,9 @@ export type Run = {
   importance?: number;
   briefingNoteId?: string;
   question?: string;
+  /** What the run read (read_page) and the notes it saved, so the notes written afterwards are grounded in the real
+   *  material, not invented. Kept short; stays on this computer. */
+  material?: { title: string; text: string }[];
 };
 /** What Classmate knows about their school from Google Classroom (refreshed every sync). */
 export type School = {

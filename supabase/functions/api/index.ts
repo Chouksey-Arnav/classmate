@@ -1,14 +1,19 @@
-// Supabase Edge Function "api": wires app.ts to the database (service role) and to Brevo for the code emails.
-// Deployed with verify_jwt = false: it does its own auth (Classmate session tokens, not Supabase JWTs).
+// Supabase Edge Function "api": wires app.ts to the database (service role) and to an SMTP server (Nodemailer) for
+// the sign-in code emails. Deployed with verify_jwt = false: it does its own auth (Classmate session tokens, not
+// Supabase JWTs).
 //
 // Secrets (Supabase → Edge Functions → Secrets):
-//   BREVO_API_KEY        Brevo → SMTP & API → API keys (v3 key)
-//   BREVO_SENDER_EMAIL   a sender verified in Brevo (e.g. code@yourdomain.com)
-//   BREVO_SENDER_NAME    optional, default "Classmate"
+//   SMTP_USER            the mailbox that sends the codes, e.g. a Gmail address made for Classmate
+//   SMTP_PASS            its app password (Gmail: Google Account → Security → 2-Step Verification → App passwords)
+//   SMTP_HOST            optional, default smtp.gmail.com
+//   SMTP_PORT            optional, default 465. Supabase blocks outbound 25 and 587, so it must be an implicit-TLS port.
+//   SMTP_FROM_NAME       optional, default "Classmate"
 //   PROXY_KEY            optional: shared with the web app's server so rate limits see the student's IP
 // SUPABASE_URL and the service-role key are provided by Supabase itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { handle, type Mailer } from './app.ts';
+import nodemailer from 'npm:nodemailer@6.9.16';
+import { handle } from './app.ts';
+import { smtpConfig, smtpMailer } from './mail.ts';
 
 const url = Deno.env.get('SUPABASE_URL')!;
 // Older projects expose SUPABASE_SERVICE_ROLE_KEY; newer ones SUPABASE_SECRET_KEYS ({"default": "sb_secret_…"}).
@@ -22,33 +27,8 @@ if (!key) {
 }
 const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
-const brevoKey = Deno.env.get('BREVO_API_KEY') ?? '';
-const sender = Deno.env.get('BREVO_SENDER_EMAIL') ?? '';
-const mail: Mailer = {
-  configured: !!(brevoKey && sender),
-  async send(to, m) {
-    try {
-      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: { 'api-key': brevoKey, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({
-          sender: { email: sender, name: Deno.env.get('BREVO_SENDER_NAME') || 'Classmate' },
-          to: [{ email: to }],
-          subject: m.subject,
-          textContent: m.text,
-          htmlContent: m.html,
-          tags: ['sign-in-code'],
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!r.ok) console.error(`brevo ${r.status}: ${(await r.text()).slice(0, 200).replace(/[^\s@]+@[^\s@]+/g, '<email>')}`);
-      return r.ok;
-    } catch (e) {
-      console.error(`brevo unreachable: ${(e as Error).message}`);
-      return false;
-    }
-  },
-};
+const smtp = smtpConfig((k) => Deno.env.get(k));
+const mail = smtpMailer(smtp, (opts) => nodemailer.createTransport(opts), (m) => console.error(m));
 
 Deno.serve((req) =>
   handle(req, { rpc: (fn, args) => db.rpc(fn, args) as unknown as ReturnType<Parameters<typeof handle>[1]['rpc']>, mail, log: (m) => console.error(m) }, { proxyKey: Deno.env.get('PROXY_KEY') || undefined }),

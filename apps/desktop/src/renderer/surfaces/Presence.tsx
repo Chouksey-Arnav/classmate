@@ -115,6 +115,8 @@ export function Presence() {
   const [detail, setDetail] = useState(false);
   const [hover, setHover] = useState(false);
   const [hands, setHands] = useState(false);
+  /** The Auto run the student folded away with X: it keeps working, the pill just stops covering the screen. */
+  const [foldedRun, setFoldedRun] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
@@ -190,6 +192,7 @@ export function Presence() {
       }),
       on('presence:toggle', () => collapse()),
       on('presence:hands', (v: boolean) => setHands(v)),
+      on('presence:flash', (t: string) => flash(t)),
       on('presence:orb', (v: boolean) => !v && void invoke('window:hide')),
       on('camera:request', ({ reqId, reason }: { reqId: string; reason: string }) => {
         setOpen(true);
@@ -209,6 +212,8 @@ export function Presence() {
   // ----- wake word (heard by the hidden ears page; see src/renderer/ears.ts) -----
   const handleRef = useRef<(text: string, voice: boolean) => void>(() => {});
   const dismissRef = useRef<() => void>(() => {});
+  /** Classmate Voice dictation is running: words go to the student's app, never to the AI. */
+  const dictatingRef = useRef(false);
   const keywordRef = useRef<(kw: string) => void>(() => {});
   /** No on-device keyword model: while the camera is open, listen with the normal mic turn instead. */
   const keywordFallbackRef = useRef(false);
@@ -260,6 +265,24 @@ export function Presence() {
             break;
           case 'keyword':
             keywordRef.current(String((e as { kw?: string }).kw ?? ''));
+            break;
+          case 'dictation-start':
+            // Classmate Voice: the pill shows the voice moving (capturing state) but never takes focus, so the words
+            // land in the app the student was typing in.
+            hush();
+            cue('wake');
+            dictatingRef.current = true;
+            break;
+          case 'dictation':
+            dictatingRef.current = false;
+            setTranscribing(false);
+            if ((e as { text?: string }).text) cue('listen-commit');
+            else flash('I didn’t hear anything to type.');
+            dismissRef.current();
+            break;
+          case 'dictation-unavailable':
+            dictatingRef.current = false;
+            flash('Classmate Voice can’t start right now. Finish the question first, or check Settings → Classmate Voice.');
             break;
           case 'keywords-unavailable':
             keywordFallbackRef.current = true;
@@ -584,15 +607,27 @@ export function Presence() {
 
   // ----- folding back into the icon -----
   const activeRun = state?.runs.find((r) => r.status === 'running' || r.status === 'paused' || r.status === 'waiting');
+  const runShown = !!activeRun && foldedRun !== activeRun.id;
   const pomodoroOn = !!state?.pomodoro && phaseAt(state.pomodoro, Date.now()).phase !== 'done';
   const capturing = wake === 'capturing';
-  const busyish = capturing || chat.busy || speaking || !!card || !!cam || typing || detail || hover || !!activeRun;
+  const busyish = capturing || chat.busy || speaking || !!card || !!cam || typing || detail || hover || runShown;
+  // X / Esc Esc / the shortcut: fold away for real. Before, the pill stayed open whenever it was listening, thinking
+  // or running Auto (each of those kept it "expanded"), so X looked broken. Now X stops listening and the answer,
+  // closes the camera properly, and folds an Auto run's strip away (the run keeps going; the stop key ends it).
   function collapse() {
+    if (capturing) ears('cancel');
+    if (chat.busy) chat.cancel();
+    if (cam) void invoke('ears:command', { type: 'keywords', words: null });
+    if (activeRun) setFoldedRun(activeRun.id);
     setTyping(false);
     setDetail(false);
     setCard(null);
     setCam(null);
+    setPic(null);
+    setInput('');
     setOpen(false);
+    setLevel(0);
+    setTranscribing(false);
     hush();
     if (!settingsRef.current?.showOrb) void invoke('window:hide');
   }
@@ -747,7 +782,7 @@ export function Presence() {
   }, [activeRun, cam, capturing, hands, hint, lastAnswer, toast, waitingId, waitLine, wake, wakeNote]);
 
   if (!settings) return null;
-  const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || !!activeRun;
+  const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || runShown;
   const shortcut = mac ? '⌥⇧Space' : 'Alt+Shift+Space';
   const tip = (t: string | null) => () => setHint(t);
 

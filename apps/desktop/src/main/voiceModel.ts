@@ -13,6 +13,7 @@ import { createWriteStream, existsSync, mkdirSync, renameSync, statSync, unlinkS
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { isParakeetId, PARAKEET_MODELS, type ParakeetId } from '../shared/parakeet.ts';
 
 export type WhisperId = 'whisper-small.en' | 'whisper-base.en';
 type ModelFiles = { repo: string; revision: string; files: { path: string; size: number; sha256: string }[] };
@@ -95,4 +96,61 @@ export function downloadWhisper(onProgress: (pct: number) => void, id: WhisperId
     onProgress(100);
   })().finally(() => (downloading = null));
   return downloading;
+}
+
+// ---------- Classmate Voice (Parakeet V2 / V3) ----------
+// Same rules as Whisper: pinned revision, every file checked against its SHA-256, kept in userData/models/<id>.
+// A download resumes per file (finished files are skipped), and one model downloads at a time.
+
+export const parakeetDir = (id: ParakeetId) => join(app.getPath('userData'), 'models', id);
+export const parakeetReady = (id: ParakeetId) => PARAKEET_MODELS[id].files.every((f) => existsSync(join(parakeetDir(id), f.path)) && statSync(join(parakeetDir(id), f.path)).size === f.size);
+export { isParakeetId };
+
+const pkDownloads = new Map<ParakeetId, { pct: number; p: Promise<void> }>();
+/** Percent done for a model downloading now, or null. */
+export const parakeetProgress = (id: ParakeetId) => pkDownloads.get(id)?.pct ?? null;
+
+export function downloadParakeet(id: ParakeetId, onProgress: (pct: number) => void = () => {}): Promise<void> {
+  if (parakeetReady(id)) return Promise.resolve();
+  const running = pkDownloads.get(id);
+  if (running) return running.p;
+  const m = PARAKEET_MODELS[id];
+  const total = m.files.reduce((n, f) => n + f.size, 0);
+  const entry = { pct: 0, p: Promise.resolve() };
+  entry.p = (async () => {
+    let done = 0;
+    const tick = () => {
+      entry.pct = Math.min(99, Math.round((done / total) * 100));
+      onProgress(entry.pct);
+    };
+    for (const f of m.files) {
+      const dest = join(parakeetDir(id), f.path);
+      if (existsSync(dest) && statSync(dest).size === f.size) {
+        done += f.size;
+        continue;
+      }
+      mkdirSync(dirname(dest), { recursive: true });
+      const res = await net.fetch(`https://huggingface.co/${m.repo}/resolve/${m.revision}/${f.path}`);
+      if (!res.ok || !res.body) throw new Error(`Couldn’t download Classmate Voice (${res.status}). Check your connection and try again.`);
+      const hash = createHash('sha256');
+      const tmp = `${dest}.part`;
+      const src = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream);
+      let last = 0;
+      src.on('data', (c: Buffer) => {
+        done += c.length;
+        hash.update(c);
+        if (Date.now() - last > 250) (tick(), (last = Date.now()));
+      });
+      await pipeline(src, createWriteStream(tmp));
+      if (hash.digest('hex') !== f.sha256) {
+        unlinkSync(tmp);
+        throw new Error('A Classmate Voice file didn’t match the expected file, so Classmate threw it away. Try again later.');
+      }
+      renameSync(tmp, dest);
+    }
+    entry.pct = 100;
+    onProgress(100);
+  })().finally(() => pkDownloads.delete(id));
+  pkDownloads.set(id, entry);
+  return entry.p;
 }

@@ -14,3 +14,4 @@ $P -d cm -f supabase-stub.sql
 for m in ../migrations/*.sql; do $P -d cm -f "$m" 2>&1 | grep -v NOTICE || true; done
 [ -d node_modules/pg ] || npm i --no-save --no-audit --no-fund pg@8 >/dev/null
 PGHOST=$D PGPORT=54330 node --experimental-strip-types api.test.mts
+node --experimental-strip-types mail.test.mts

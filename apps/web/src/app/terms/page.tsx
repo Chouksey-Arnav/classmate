@@ -51,7 +51,7 @@ export default function Terms() {
       </ul>
 
       <h2>Third-party services</h2>
-      <p>Features that use your own Claude, Gemini or Fish Audio key are also governed by Anthropic’s, Google’s and Fish Audio’s terms. Sign-in codes are delivered by Brevo, and account data is stored with Supabase (see the Privacy Policy).</p>
+      <p>Features that use your own Claude, Gemini or Fish Audio key are also governed by Anthropic’s, Google’s and Fish Audio’s terms. Sign-in codes are delivered through Google Gmail, and account data is stored with Supabase (see the Privacy Policy).</p>
 
       <h2>Contact</h2>
       <p>

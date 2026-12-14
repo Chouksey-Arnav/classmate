@@ -10,7 +10,7 @@ things are so you don't have to grep the whole repo.
 | `apps/mobile` | Expo iPhone app | `apps/mobile/AGENTS.md` |
 | `apps/web` | Next.js landing page, privacy/terms, iPhone backend `/api/chat` | `apps/web/AGENTS.md` |
 | `brand/animations` | Original intro videos | — |
-| `supabase` | Accounts: Postgres migrations + the `api` Edge Function (email-code sign-in via Brevo, profile, sync) | `supabase/README.md` |
+| `supabase` | Accounts: Postgres migrations + the `api` Edge Function (email-code sign-in via Nodemailer/SMTP, profile, sync) | `supabase/README.md` |
 | `docs/PRODUCT.md` | Every product decision and *why*. Check it before changing behaviour | — |
 | `docs/VOICE.md` | How the speech model was chosen and how to re-measure it (WER + speed) | — |
 | `docs/WINDOWS.md` | Plan and checklist for the Windows build | — |

@@ -44,6 +44,7 @@ async function load(): Promise<Asr> {
 
 /** Load the model now (in the background) so the first question isn't slower than the rest. */
 export function warmUp(): Promise<void> {
+  if (wantedId.startsWith('parakeet') && !native) return Promise.reject(new Error('Classmate Voice runs on the native runtime only.'));
   if (native) return bridge().invoke('voice:warm', wantedId).then(() => undefined);
   loading ??= load().catch((e) => {
     loading = null;
@@ -58,7 +59,8 @@ export async function transcribe(pcm16k: Float32Array): Promise<string> {
   if (native) {
     try {
       return await bridge().invoke<string>('voice:transcribe', { pcm: pcm16k, model: wantedId });
-    } catch {
+    } catch (e) {
+      if (wantedId.startsWith('parakeet')) throw e; // Parakeet has no WebAssembly path; the caller falls back to Vosk text
       native = false; // the native runtime failed on this computer: WebAssembly from now on
     }
   }

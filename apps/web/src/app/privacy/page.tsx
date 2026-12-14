@@ -90,8 +90,8 @@ export default function Privacy() {
       <ul>
         <li>
           <strong>What our server keeps:</strong> a random account ID; your age range (13–17 or 18 and over); which version of these Terms you agreed to and
-          when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths and how Auto mode
-          handles homework); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
+          when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths, how Auto mode
+          handles homework, and whether Classmate Voice is on and which speech model it uses); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
           (counts only, never the questions or answers); and, for each place you’re signed in, the kind of device (Mac, Windows, Linux or web), the app
           version and when it was last used.
         </li>
@@ -104,8 +104,9 @@ export default function Privacy() {
           screenshots, and anything you ask or tell Classmate. Those stay on your computer (or, for the web app’s tasks and timer, in your browser).
         </li>
         <li>
-          <strong>Email delivery:</strong> to send your code, your address goes to <strong>Brevo</strong> (Sendinblue SAS, France), our email provider. Brevo
-          uses it only to deliver that email and keeps delivery logs for a limited time under its own privacy policy.
+          <strong>Email delivery:</strong> to send your code, your address goes to the mailbox provider that sends Classmate’s email
+          (today <strong>Google Gmail</strong>, Google LLC). It is used only to deliver that email, and the sent message stays in that mailbox’s sent
+          folder under Google’s privacy policy until we delete it.
         </li>
         <li>
           <strong>Where it’s stored:</strong> in a database run by <strong>Supabase</strong> (servers in the United States). Only our server code can read it.

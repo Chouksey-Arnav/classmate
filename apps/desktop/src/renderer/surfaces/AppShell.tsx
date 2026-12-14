@@ -15,6 +15,8 @@ import { soundscape } from '../brand/animation/soundscape.ts';
 import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice/fish.ts';
 import type { InboxItem, Note, Run, State, Task } from '../../shared/types.ts';
 import { NOTE_LENGTHS } from '../../shared/importance.ts';
+import { shortcutLabel } from '../../shared/accelerator.ts';
+import { ClassmateVoiceAsk, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
 import { localDay } from '../../shared/account.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
@@ -512,8 +514,9 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd>.</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
       <UpdateBanner />
+      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
       <PermissionBanner go={go} />
       <Asks state={state} openNote={openNote} go={go} />
       <QuickCapture openNote={openNote} />
@@ -1025,7 +1028,9 @@ const SECTIONS = [
   ['account', 'Account'],
   ['general', 'General'],
   ['voice', 'Voice'],
+  ['cvoice', 'Classmate Voice'],
   ['ai', 'AI'],
+  ['shortcuts', 'Shortcuts'],
   ['integrations', 'Integrations'],
   ['sounds', 'Sounds'],
   ['permissions', 'Permissions'],
@@ -1127,10 +1132,8 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
               <option value="background">Run in the background</option>
             </select>
           </Row>
-          <Row title="Shortcut" desc="Opens the Classmate bar from any app.">
-            <select className={`${input} w-56`} value={s.summonShortcut} onChange={(e) => void setSettings({ summonShortcut: e.target.value })}>
-              {['Alt+Shift+Space', 'CommandOrControl+Shift+Space', 'Alt+Space', 'CommandOrControl+Shift+K'].map((k) => <option key={k} value={k}>{platform === 'darwin' ? k.replace('CommandOrControl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧').replace(/\+/g, ' ') : k.replace('CommandOrControl', 'Ctrl')}</option>)}
-            </select>
+          <Row title="Shortcuts" desc={<>Open Classmate with <Kbd>{shortcutLabel(s.summonShortcut, platform === 'darwin')}</Kbd>. Change it, and the others, in Shortcuts.</>}>
+            <button className={ghost} onClick={() => setSec('shortcuts')}>Change</button>
           </Row>
           <Row title="How you write" desc="Classmate matches this in notes and briefings."><Debounced area value={s.writingStyle} onSave={(v) => setSettings({ writingStyle: v })} placeholder="e.g. short sentences, casual" className="w-72" /></Row>
         </Panel>
@@ -1138,6 +1141,8 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
       {sec === 'general' && <UpdatesPanel />}
       {sec === 'account' && <AccountSettings state={state} />}
       {sec === 'voice' && <VoiceSettings state={state} />}
+      {sec === 'cvoice' && <ClassmateVoiceSettings state={state} mac={platform === 'darwin'} />}
+      {sec === 'shortcuts' && <ShortcutSettings state={state} mac={platform === 'darwin'} />}
       {sec === 'ai' && <AiSettings state={state} />}
       {sec === 'integrations' && <CalendarSettings state={state} />}
       {sec === 'sounds' && <SoundSettings state={state} />}
@@ -1203,7 +1208,7 @@ function AiSettings({ state }: { state: State }) {
   useEffect(() => void refresh(), [refresh]);
   const options = [
     ['gemini', 'Gemini', 'Your Google key · Gemini 3.5 Flash-Lite for fast answers, Flash for hard ones · 18+', 'Default'],
-    ['claude', 'Claude', 'Your Anthropic key · questions, Auto mode and on-screen help', ''],
+    ['claude', 'Claude', 'Your Anthropic key · optional', ''],
     ['classmate', 'Classmate account', s.backendUrl ? 'Questions only, through Classmate’s server' : 'Not available in this build yet', ''],
   ] as const;
   return (
@@ -1239,16 +1244,16 @@ function AiSettings({ state }: { state: State }) {
         </Panel>
       )}
       {has.gemini && s.gemini18 && (s.provider === 'gemini' || s.autoProvider === 'gemini') && <GeminiModels state={state} />}
-      <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it clicks, types and fills in your assignments. Claude is the most careful at it. Gemini uses your own Google key (18+). Either way it stops and asks you before it submits, sends, buys or deletes anything.">
+      <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it opens links, reads articles, types and fills in your assignments. Gemini runs it with just your Gemini key (18+). Claude is optional; pick it only if you also have an Anthropic key. Either way it stops and asks you before it submits, sends, buys or deletes anything.">
         <div className="grid grid-cols-2 gap-2">
-          {([['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Add an Anthropic key above first'], ['gemini', 'Gemini', has.gemini && s.gemini18 ? 'Your Gemini key' : 'Needs a Gemini key (18+)']] as const).map(([id, label, sub]) => (
+          {([['gemini', 'Gemini (recommended)', has.gemini && s.gemini18 ? 'Your Gemini key. Nothing else needed.' : 'Needs only a Gemini key (18+)'], ['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Needs an Anthropic key. Without one, Auto uses Gemini.']] as const).map(([id, label, sub]) => (
             <button key={id} onClick={() => void setSettings({ autoProvider: id })} className={`rounded-xl border px-3.5 py-3 text-left transition ${s.autoProvider === id ? 'border-ember bg-ember-soft/40 shadow-[0_0_0_3px_rgba(216,89,52,0.08)]' : 'border-line hover:bg-paper'}`}>
               <div className="text-[13.5px] font-medium">{label}</div>
               <div className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">{sub}</div>
             </button>
           ))}
         </div>
-        {s.autoProvider === 'gemini' && s.provider !== 'gemini' && !has.gemini && (
+        {(s.autoProvider === 'gemini' || !has.anthropic) && s.provider !== 'gemini' && !has.gemini && (
           <div className="mt-3 border-t border-line pt-3">
             <label className="mb-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={s.gemini18} onChange={(e) => void setSettings({ gemini18: e.target.checked })} className="accent-[#D85934]" /> I’m 18 or older (Google doesn’t allow the Gemini API for under-18s)</label>
             {s.gemini18 && <KeyField name="gemini" placeholder="Gemini API key" has={has.gemini} onSaved={() => void refresh()} />}
@@ -1827,8 +1832,8 @@ function AccountSettings({ state, onboarding }: { state: State; onboarding?: boo
   const stored = (
     <Panel className="mt-4" title="What your account keeps" sub="Only what’s needed to sign you in and keep your setup the same on every computer.">
       <div className="space-y-2 text-[12.5px] leading-relaxed text-ink-muted">
-        <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), and which kinds of device are signed in (Mac, Windows, web) with the app version.</p>
-        <p><b className="font-medium text-ink">Not your email address.</b> We keep a scrambled fingerprint of it that can’t be turned back into the address. Brevo, our email service, sees the address only to deliver the code.</p>
+        <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths, Classmate Voice on or off, and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), and which kinds of device are signed in (Mac, Windows, web) with the app version.</p>
+        <p><b className="font-medium text-ink">Not your email address.</b> We keep a scrambled fingerprint of it that can’t be turned back into the address. The mailbox that sends our codes (Gmail, for now) sees the address only to deliver the code.</p>
         <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, tasks, memories, school, classes, teachers, saved logins, API keys, and everything you ask or show Classmate.</p>
       </div>
     </Panel>
@@ -1920,13 +1925,14 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
             </>
           )}
           {cur === 'account' && (<><PageHeader title="Make your Classmate account" sub="Optional. It keeps your settings and focus time the same on every computer you use. Your notes, tasks and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
-          {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="Claude with your own key unlocks everything, including Auto mode." /><AiSettings state={state} /></>)}
+          {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="A free Gemini key runs everything, Auto mode included. Claude is optional." /><AiSettings state={state} /></>)}
           {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
           {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}
           {cur === 'calendar' && (<><PageHeader title="Connect your calendar" sub="Optional. Classmate plans around your classes and tests, and adds study blocks when you ask." /><CalendarSettings state={state} /></>)}
           {cur === 'ready' && (
             <>
-              <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space'}</Kbd> from any app.</>} />
+              <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app.</>} />
+              {s.classmateVoice === 'unasked' && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
               <Panel>
                 <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
                 <Row title="Always-on icon" desc="The small Classmate icon at the bottom of your screen. Click it any time to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>

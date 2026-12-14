@@ -30,6 +30,9 @@ export type EndpointConfig = {
 //  - a single short burst (a click, a desk knock) doesn't reset the silence timer;
 //  - 1.2 s of silence ends the turn (was 1.4 s). Target: an answer starting ~4 s after the student stops.
 export const DEFAULT_ENDPOINT: EndpointConfig = { silenceMs: 1200, noSpeechMs: 6500, maxMs: 30_000, minSpeechMs: 350, voiceShare: 0.3, minRunMs: 150 };
+/** Classmate Voice dictation: people pause to think mid-sentence, so it waits longer and runs up to 2 minutes. The
+ *  shortcut pressed again ends it at once. */
+export const DICTATION_ENDPOINT: EndpointConfig = { silenceMs: 3000, noSpeechMs: 8000, maxMs: 120_000, minSpeechMs: 300, voiceShare: 0.3, minRunMs: 150 };
 
 export type EndpointState = {
   startedAt: number;
