@@ -1,9 +1,11 @@
 'use client';
-// Classmate on the web: tasks, a Pomodoro timer and your account. No AI here (that's the Mac app).
+// Classmate on the web: tasks, a Pomodoro timer and your account. The real features are app-only: their tiles open the
+// "get the app" popup (components/nudge/DownloadNudge.tsx), which also comes up on its own while you browse.
 // Tasks and the timer live in this browser's storage only. Signed in, a finished focus block also counts toward your
 // focus time on your account (minutes and the day, nothing else), the same as on the Mac.
 // The session is an httpOnly cookie handled by /api/account/*: this file never sees a token.
 import Link from 'next/link';
+import { openDownload } from '@/components/nudge/DownloadNudge';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // ---------- storage ----------
@@ -97,6 +99,30 @@ async function api<T = Record<string, unknown>>(method: string, path: string, bo
   return data as T;
 }
 
+// ---------- what only the app does: each opens the "get the app" popup ----------
+const LOCKED = [
+  { title: 'Ask Classmate', tag: 'App', small: 'Say “Hey Classmate” over any app and get the next step, out loud.', why: 'Classmate answers from the corner of your screen, over whatever you’re working on, in the Mac app.' },
+  { title: 'Classmate Voice', tag: 'App', small: 'Talk, and your words are typed in any app.', why: 'Classmate Voice turns your speech into text on your own computer, so nothing you say is ever sent anywhere. That only works in the Mac app.' },
+  { title: 'Auto mode', tag: 'App', small: 'Opens the links, reads the articles, sets up the work.', why: 'Auto mode works on your computer’s screen while you’re away. It needs the Mac app.' },
+  { title: 'Notes and quizzes', tag: 'App', small: 'Study notes and practice quizzes from what you’re learning.', why: 'Classmate writes your notes and quizzes from what’s on your screen and what you read, in the Mac app.' },
+] as const;
+function LockedFeatures() {
+  return (
+    <div className="st-card">
+      <h2 className="st-title">Classmate</h2>
+      <p className="st-muted">The web keeps your tasks, timer and account. Classmate itself runs in the app.</p>
+      <div className="st-locked">
+        {LOCKED.map((f) => (
+          <button key={f.title} className="st-lock" onClick={() => openDownload({ title: `${f.title} is in the app.`, body: f.why })}>
+            <b>{f.title}<span>{f.tag}</span></b>
+            <small>{f.small}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ---------- page ----------
 // Rendered only in the browser (AppEntry loads it with ssr: false), so state can start straight from localStorage.
 export default function StudyApp() {
@@ -129,12 +155,13 @@ export default function StudyApp() {
       </header>
       <div className="st-grid">
         <section>
+          <LockedFeatures />
           <PomodoroCard signedIn={!!me} onFocus={refresh} />
           <TasksCard />
         </section>
         <aside>
           {me ? <AccountCard me={me} email={email} onChange={refresh} onSignedOut={() => setMe(null)} /> : <SignInCard onDone={(e) => (save(K.email, e), setEmail(e), void refresh())} />}
-          <p className="st-note">Your tasks and timer are kept in this browser only. Signed in, finished focus blocks count toward your daily focus time (just the minutes). The AI study partner lives in the Mac app.</p>
+          <p className="st-note">Your tasks and timer are kept in this browser only. Signed in, finished focus blocks count toward your daily focus time (just the minutes). Everything else Classmate does (talking to it, Classmate Voice, Auto mode, notes and quizzes) is in the free Mac app.</p>
         </aside>
       </div>
     </main>
