@@ -1,4 +1,4 @@
-// Ported verbatim from Chouksey-Arnav/Classmate-Animations@26a3425 src/components/LogoStageCanvas.tsx. Edit there first, then re-copy.
+// Ported verbatim from Chouksey-Arnav/Classmate-Animations@af77c37 src/components/LogoStageCanvas.tsx. Edit there first, then re-copy.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AnimationCut,
@@ -123,7 +123,15 @@ export const LogoStageCanvas: React.FC<LogoStageCanvasProps> = ({
     return highlightedStroke === id ? 1 : Math.min(baseOpacity, 0.16);
   };
 
-  const clickableClass = onSelectStroke ? 'cursor-pointer' : '';
+  const clickableClass = onSelectStroke
+    ? 'cursor-pointer transition-opacity duration-200'
+    : '';
+
+  const leftCradleOpacity = getOpacity('leftCradle', frame.leftCradleOpacity);
+  const centerSweepOpacity = getOpacity('centerSweep', frame.centerSweepOpacity);
+  const rightCornerOpacity = getOpacity('rightCorner', frame.rightCornerOpacity);
+  const wakeArcOpacity = getOpacity('wakeArc', frame.wakeArcOpacity);
+  const dotOpacity = getOpacity('focusDot', frame.dotOpacity);
 
   return (
     <svg
@@ -140,12 +148,27 @@ export const LogoStageCanvas: React.FC<LogoStageCanvasProps> = ({
             <circle
               cx={frame.dotPos.x}
               cy={frame.dotPos.y}
-              r={10 + frame.voiceRippleProgress * 30}
+              r={
+                cut === 'signature'
+                  ? 8 + frame.voiceRippleProgress * 56
+                  : 10 + frame.voiceRippleProgress * 30
+              }
               fill="none"
               stroke={terracottaColor}
-              strokeWidth={1.25}
-              opacity={(1 - frame.voiceRippleProgress) * 0.65}
+              strokeWidth={cut === 'signature' ? 1.85 : 1.25}
+              opacity={(1 - frame.voiceRippleProgress) * 0.78}
             />
+            {cut === 'signature' && frame.voiceRippleProgress > 0.08 && (
+              <circle
+                cx={frame.dotPos.x}
+                cy={frame.dotPos.y}
+                r={6 + Math.max(0, frame.voiceRippleProgress - 0.08) * 38}
+                fill="none"
+                stroke={terracottaColor}
+                strokeWidth={1.1}
+                opacity={(1 - frame.voiceRippleProgress) * 0.46}
+              />
+            )}
             {cut === 'story' && (
               <circle
                 cx={frame.dotPos.x}
@@ -223,63 +246,73 @@ export const LogoStageCanvas: React.FC<LogoStageCanvasProps> = ({
           </g>
         )}
 
-        <path
-          d={splineToSvgD(frame.leftCradle)}
-          fill="none"
-          stroke={inkColor}
-          strokeWidth={frame.strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={getOpacity('leftCradle', frame.inkOpacity)}
-          className={`${clickableClass} transition-opacity duration-200`}
-          onClick={() => onSelectStroke?.('leftCradle')}
-        />
+        {leftCradleOpacity > 0.005 && (
+          <path
+            d={splineToSvgD(frame.leftCradle)}
+            fill="none"
+            stroke={inkColor}
+            strokeWidth={frame.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={leftCradleOpacity}
+            className={clickableClass}
+            onClick={() => onSelectStroke?.('leftCradle')}
+          />
+        )}
 
-        <path
-          d={splineToSvgD(frame.centerSweep)}
-          fill="none"
-          stroke={inkColor}
-          strokeWidth={frame.strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={getOpacity('centerSweep', frame.inkOpacity)}
-          className={`${clickableClass} transition-opacity duration-200`}
-          onClick={() => onSelectStroke?.('centerSweep')}
-        />
+        {centerSweepOpacity > 0.005 && (
+          <path
+            d={splineToSvgD(frame.centerSweep)}
+            fill="none"
+            stroke={inkColor}
+            strokeWidth={frame.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={centerSweepOpacity}
+            className={clickableClass}
+            onClick={() => onSelectStroke?.('centerSweep')}
+          />
+        )}
 
-        <path
-          d={splineToSvgD(frame.rightCorner)}
-          fill="none"
-          stroke={inkColor}
-          strokeWidth={frame.strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={getOpacity('rightCorner', frame.inkOpacity)}
-          className={`${clickableClass} transition-opacity duration-200`}
-          onClick={() => onSelectStroke?.('rightCorner')}
-        />
+        {rightCornerOpacity > 0.005 && (
+          <path
+            d={splineToSvgD(frame.rightCorner)}
+            fill="none"
+            stroke={inkColor}
+            strokeWidth={frame.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={rightCornerOpacity}
+            className={clickableClass}
+            onClick={() => onSelectStroke?.('rightCorner')}
+          />
+        )}
 
-        <path
-          d={splineToSvgD(frame.wakeArc)}
-          fill="none"
-          stroke={terracottaColor}
-          strokeWidth={frame.strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={getOpacity('wakeArc', frame.terracottaOpacity)}
-          className={`${clickableClass} transition-opacity duration-200`}
-          onClick={() => onSelectStroke?.('wakeArc')}
-        />
+        {wakeArcOpacity > 0.005 && (
+          <path
+            d={splineToSvgD(frame.wakeArc)}
+            fill="none"
+            stroke={terracottaColor}
+            strokeWidth={frame.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={wakeArcOpacity}
+            className={clickableClass}
+            onClick={() => onSelectStroke?.('wakeArc')}
+          />
+        )}
 
-        <circle
-          cx={frame.dotPos.x}
-          cy={frame.dotPos.y}
-          r={frame.dotRadius}
-          fill={terracottaColor}
-          opacity={getOpacity('focusDot', frame.terracottaOpacity)}
-          className={`${clickableClass} transition-opacity duration-200`}
-          onClick={() => onSelectStroke?.('focusDot')}
-        />
+        {dotOpacity > 0.005 && frame.dotRadius > 0.05 && (
+          <circle
+            cx={frame.dotPos.x}
+            cy={frame.dotPos.y}
+            r={frame.dotRadius}
+            fill={terracottaColor}
+            opacity={dotOpacity}
+            className={clickableClass}
+            onClick={() => onSelectStroke?.('focusDot')}
+          />
+        )}
 
         {frame.finalPulseProgress > 0 &&
           frame.finalPulseProgress < 1 &&
@@ -287,11 +320,11 @@ export const LogoStageCanvas: React.FC<LogoStageCanvasProps> = ({
             <circle
               cx={200}
               cy={130}
-              r={64 + frame.finalPulseProgress * 34}
+              r={58 + frame.finalPulseProgress * 46}
               fill="none"
               stroke={terracottaColor}
-              strokeWidth={1.3}
-              opacity={(1 - frame.finalPulseProgress) * 0.35}
+              strokeWidth={1.35}
+              opacity={Math.pow(1 - frame.finalPulseProgress, 1.5) * 0.48}
             />
           )}
 

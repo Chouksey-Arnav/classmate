@@ -40,6 +40,7 @@ import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -864,6 +865,7 @@ function registerIpc() {
   });
   // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
   handle('cvoice:answer', (yes: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
     const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
     update((s) => {
@@ -874,11 +876,13 @@ function registerIpc() {
     return id;
   });
   handle('cvoice:set', (on: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     update((s) => void (s.settings.classmateVoice = on ? 'on' : 'off'));
     if (on) fetchClassmateVoice(getState().settings.classmateVoiceModel);
     sendTo('ears', 'ears:command', { type: 'recheck' });
   });
   handle('cvoice:download', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     fetchClassmateVoice(id, false);
   });
@@ -926,7 +930,7 @@ async function clipboardUrl() {
 /** The Parakeet model Classmate Voice runs on now, or null (off, not downloaded, or no native runtime here). */
 function classmateVoiceModel(): ParakeetId | null {
   const s = getState().settings;
-  if (s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
+  if (CLASSMATE_VOICE_PAUSED || s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
   if (parakeetReady(s.classmateVoiceModel)) return s.classmateVoiceModel;
   const other: ParakeetId = s.classmateVoiceModel === 'parakeet-v2' ? 'parakeet-v3' : 'parakeet-v2';
   return parakeetReady(other) ? other : null; // the other one works while the chosen one downloads
@@ -952,6 +956,7 @@ function fetchClassmateVoice(id: ParakeetId, quiet = true) {
 let dictatingSince = 0;
 /** The Classmate Voice shortcut: start dictating, or stop and type. */
 function dictate(): 'started' | 'stopping' | 'unavailable' {
+  if (CLASSMATE_VOICE_PAUSED) return 'unavailable';
   if (!classmateVoiceModel()) {
     const s = getState().settings;
     summon('shortcut');
@@ -1015,6 +1020,7 @@ function registerShortcuts() {
   if (shortcutsPaused) return; // Settings is recording a new shortcut: the old ones mustn't fire meanwhile
   const s = getState().settings;
   for (const { name } of SHORTCUTS) {
+    if (name === 'voiceShortcut' && CLASSMATE_VOICE_PAUSED) continue; // Classmate Voice is paused (shared/features.ts)
     const accel = validAccelerator(s[name]) ? s[name] : SHORTCUT_DEFAULTS[name];
     try {
       if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[name])) shortcutTaken.add(name);

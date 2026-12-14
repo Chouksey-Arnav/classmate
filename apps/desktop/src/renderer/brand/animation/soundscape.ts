@@ -1,4 +1,4 @@
-// Ported verbatim from Chouksey-Arnav/Classmate-Animations@26a3425 src/animation/soundscape.ts. Edit there first, then re-copy.
+// Ported verbatim from Chouksey-Arnav/Classmate-Animations@af77c37 src/animation/soundscape.ts. Edit there first, then re-copy.
 import { AnimationCut } from './logoGeometry';
 
 class StudioSoundscape {
@@ -254,20 +254,38 @@ class StudioSoundscape {
     if (!this.enabled || !isPlaying) return;
 
     if (cut === 'signature') {
-      // Soft atmospheric breath as the dot blooms
-      if (timeMs >= 40 && timeMs < 320 && !this.firedCues.has('sig-breath')) {
-        this.firedCues.add('sig-breath');
-        this.playWarmVoice(293.66, 0.65, 0.035, 0, 900, 1600); // D4
-        this.playWarmVoice(440.0, 0.72, 0.028, 0.05, 1100, 1800); // A4
+      // 1. Orange wake arc enters
+      if (timeMs >= 30 && timeMs < 280 && !this.firedCues.has('sig-step-1')) {
+        this.firedCues.add('sig-step-1');
+        this.playMatteTone(293.66, 0.42, 0.026, 0, 920); // D4
       }
-      // Crisp crystalline major-9th lock as the Classmate mark snaps home
-      if (timeMs >= 1320 && timeMs < 1640 && !this.firedCues.has('sig-lock')) {
+      // 2. Bottom black line enters
+      if (timeMs >= 380 && timeMs < 620 && !this.firedCues.has('sig-step-2')) {
+        this.firedCues.add('sig-step-2');
+        this.playTactileClick(0, 780, 0.012);
+        this.playMatteTone(220.0, 0.32, 0.022, 0.008, 860); // A3
+      }
+      // 3. Lower-left black line above bottom enters
+      if (timeMs >= 760 && timeMs < 1000 && !this.firedCues.has('sig-step-3')) {
+        this.firedCues.add('sig-step-3');
+        this.playTactileClick(0, 880, 0.013);
+        this.playMatteTone(246.94, 0.32, 0.022, 0.008, 920); // B3
+      }
+      // 4. Top-right black line enters
+      if (timeMs >= 1100 && timeMs < 1340 && !this.firedCues.has('sig-step-4')) {
+        this.firedCues.add('sig-step-4');
+        this.playTactileClick(0, 980, 0.014);
+        this.playMatteTone(293.66, 0.34, 0.024, 0.008, 980); // D4
+      }
+      // 5. Terracotta dot lands with radiating impact & harmonic seal
+      if (timeMs >= 1520 && timeMs < 1860 && !this.firedCues.has('sig-lock')) {
         this.firedCues.add('sig-lock');
-        this.playTactileClick(0, 1080, 0.022);
-        this.playWarmVoice(587.33, 1.05, 0.042, 0.01, 2800, 850); // D5
-        this.playWarmVoice(739.99, 1.1, 0.028, 0.04, 2600, 850); // F#5
-        this.playWarmVoice(880.0, 1.2, 0.026, 0.07, 2900, 900); // A5
-        this.playWarmVoice(1318.51, 1.25, 0.016, 0.11, 3200, 1000); // E6
+        this.playTactileClick(0, 1140, 0.024);
+        this.playMatteTone(146.83, 1.05, 0.044, 0, 840); // D3 anchor
+        this.playWarmVoice(440.0, 1.05, 0.032, 0.015, 2200, 740); // A4
+        this.playWarmVoice(587.33, 1.15, 0.034, 0.035, 2500, 820); // D5
+        this.playWarmVoice(739.99, 1.2, 0.024, 0.065, 2600, 860); // F#5
+        this.playWarmVoice(1318.51, 1.25, 0.014, 0.1, 2900, 950); // E6
       }
       return;
     }
@@ -311,6 +329,218 @@ class StudioSoundscape {
     if (timeMs >= 16250 && timeMs < 16560 && !this.firedCues.has('story-final-tap')) {
       this.firedCues.add('story-final-tap');
       this.playTactileClick(0, 1140, 0.02);
+    }
+  }
+
+  /**
+   * Direct, matte studio tone: warm low-mid fundamental with steep damping
+   * and zero bright high-octave sparkle.
+   */
+  private playMatteTone(
+    freq: number,
+    durationSec: number,
+    peak = 0.05,
+    delaySec = 0,
+    cutoffHz = 1050
+  ) {
+    if (!this.enabled) return;
+    const ctx = this.ensureGraph();
+    if (!ctx || !this.masterGain || !this.reverbInput) return;
+
+    const start = ctx.currentTime + delaySec;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, start);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(freq * 0.5, start);
+
+    const subGain = ctx.createGain();
+    subGain.gain.value = 0.14;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoffHz, start);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(180, cutoffHz * 0.38),
+      start + durationSec
+    );
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peak, start + 0.009);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
+
+    osc.connect(filter);
+    sub.connect(subGain);
+    subGain.connect(filter);
+    filter.connect(env);
+
+    env.connect(this.masterGain);
+    env.connect(this.reverbInput);
+
+    osc.start(start);
+    sub.start(start);
+    osc.stop(start + durationSec + 0.03);
+    sub.stop(start + durationSec + 0.03);
+  }
+
+  /**
+   * Composed, serious executive studio chord (grounded Dsus2: D3 · A3 · E4)
+   */
+  public playChromaticPop() {
+    if (!this.enabled) return;
+    this.playTactileClick(0, 740, 0.02);
+    this.playMatteTone(146.83, 0.72, 0.052, 0.0, 780); // D3
+    this.playMatteTone(220.0, 0.76, 0.044, 0.04, 920); // A3
+    this.playMatteTone(329.63, 0.82, 0.03, 0.08, 1080); // E4
+  }
+
+  /**
+   * Direct Wispr Flow wake cue: dry micro-snap + low-mid precision fifth (A3 -> E4)
+   */
+  public playVoicePillPop() {
+    if (!this.enabled) return;
+    this.playTactileClick(0, 920, 0.022);
+    this.playMatteTone(220.0, 0.2, 0.044, 0.008, 960); // A3
+    this.playMatteTone(329.63, 0.28, 0.036, 0.055, 1120); // E4
+  }
+
+  /**
+   * Crisp downward settle when dictation completes (E4 -> A3)
+   */
+  public playVoicePillTuck() {
+    if (!this.enabled) return;
+    this.playTactileClick(0, 680, 0.016);
+    this.playMatteTone(329.63, 0.16, 0.028, 0.0, 900); // E4
+    this.playMatteTone(220.0, 0.26, 0.03, 0.045, 760); // A3
+  }
+
+  /**
+   * Measured, serious initialization cadence (steady low-mid telemetry lock)
+   */
+  public playFlowDownloadSweep() {
+    if (!this.enabled) return;
+    const steps = [220.0, 246.94, 293.66]; // A3 -> B3 -> D4
+    steps.forEach((freq, idx) => {
+      this.playTactileClick(idx * 0.16, 820 + idx * 70, 0.014);
+      this.playMatteTone(freq, 0.24, 0.028, idx * 0.16 + 0.008, 940);
+    });
+  }
+
+  /**
+   * Dry, understated mechanical keystroke (low matte thock, zero tinny click)
+   */
+  public playTypingKeyClick(stepIdx = 0) {
+    if (!this.enabled) return;
+    const ctx = this.ensureGraph();
+    if (!ctx || !this.masterGain) return;
+
+    const pitchScale = [1.0, 1.05, 0.96, 1.08, 1.01, 0.98][stepIdx % 6];
+    const start = ctx.currentTime;
+
+    const body = ctx.createOscillator();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(190 * pitchScale, start);
+    body.frequency.exponentialRampToValueAtTime(72 * pitchScale, start + 0.022);
+
+    const bodyEnv = ctx.createGain();
+    bodyEnv.gain.setValueAtTime(0.0001, start);
+    bodyEnv.gain.linearRampToValueAtTime(0.026, start + 0.002);
+    bodyEnv.gain.exponentialRampToValueAtTime(0.0001, start + 0.024);
+
+    body.connect(bodyEnv);
+    bodyEnv.connect(this.masterGain);
+    body.start(start);
+    body.stop(start + 0.028);
+
+    const tap = ctx.createOscillator();
+    tap.type = 'triangle';
+    tap.frequency.setValueAtTime(980 * pitchScale, start);
+    tap.frequency.exponentialRampToValueAtTime(420 * pitchScale, start + 0.012);
+
+    const tapEnv = ctx.createGain();
+    tapEnv.gain.setValueAtTime(0.0001, start);
+    tapEnv.gain.linearRampToValueAtTime(0.012, start + 0.0015);
+    tapEnv.gain.exponentialRampToValueAtTime(0.0001, start + 0.013);
+
+    tap.connect(tapEnv);
+    tapEnv.connect(this.masterGain);
+    tap.start(start);
+    tap.stop(start + 0.016);
+  }
+
+  /**
+   * Direct, crisp two-step mechanical lock (D4 -> A4, damped)
+   */
+  public playConfirmClick() {
+    if (!this.enabled) return;
+    this.playTactileClick(0, 960, 0.024);
+    this.playMatteTone(293.66, 0.22, 0.04, 0.006, 980); // D4
+    this.playMatteTone(440.0, 0.28, 0.032, 0.055, 1100); // A4
+  }
+
+  /**
+   * Grounded studio seal when Parakeet architecture settles (D3 · A3 · D4)
+   */
+  public playParakeetLock() {
+    if (!this.enabled) return;
+    this.playTactileClick(0, 840, 0.02);
+    this.playMatteTone(146.83, 0.62, 0.048, 0.0, 820); // D3
+    this.playMatteTone(220.0, 0.68, 0.042, 0.04, 960); // A3
+    this.playMatteTone(293.66, 0.76, 0.034, 0.08, 1080); // D4
+  }
+
+  /**
+   * Deterministic audio cue sync for the 24.0s Classmate Voice product intro video
+   */
+  public tickVoiceVideo(timeMs: number, isPlaying: boolean) {
+    if (!this.enabled || !isPlaying) return;
+
+    // Act I: Voice pill wake (180ms) -> Classmate mark & title lock (860ms)
+    if (timeMs >= 180 && timeMs < 500 && !this.firedCues.has('voice-act1-pop')) {
+      this.firedCues.add('voice-act1-pop');
+      this.playVoicePillPop();
+    }
+    if (timeMs >= 860 && timeMs < 1180 && !this.firedCues.has('voice-act1-wave')) {
+      this.firedCues.add('voice-act1-wave');
+      this.playChromaticPop();
+    }
+
+    // Act II: Voice pill pops out (5340ms) -> unhurried rhythmic typing -> pill tucks (11340ms)
+    if (timeMs >= 5340 && timeMs < 5660 && !this.firedCues.has('voice-act2-wake')) {
+      this.firedCues.add('voice-act2-wake');
+      this.playVoicePillPop();
+    }
+    for (let i = 0; i < 19; i++) {
+      const tickAt = 5720 + i * 220;
+      const cueKey = `voice-type-${i}`;
+      if (timeMs >= tickAt && timeMs < tickAt + 240 && !this.firedCues.has(cueKey)) {
+        this.firedCues.add(cueKey);
+        this.playTypingKeyClick(i);
+      }
+    }
+    if (timeMs >= 11340 && timeMs < 11660 && !this.firedCues.has('voice-act2-tuck')) {
+      this.firedCues.add('voice-act2-tuck');
+      this.playVoicePillTuck();
+    }
+
+    // Act III: Parakeet runtime cadence (12680ms) -> Parakeet V2 & V3 reveal (14580ms)
+    if (timeMs >= 12680 && timeMs < 13000 && !this.firedCues.has('voice-dl-start')) {
+      this.firedCues.add('voice-dl-start');
+      this.playFlowDownloadSweep();
+    }
+    if (timeMs >= 14580 && timeMs < 14920 && !this.firedCues.has('voice-models-reveal')) {
+      this.firedCues.add('voice-models-reveal');
+      this.playParakeetLock();
+    }
+
+    // Act IV: Serious closing lockup chord
+    if (timeMs >= 19840 && timeMs < 20180 && !this.firedCues.has('voice-finale')) {
+      this.firedCues.add('voice-finale');
+      this.playChromaticPop();
     }
   }
 }

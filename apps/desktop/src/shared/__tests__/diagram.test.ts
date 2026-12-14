@@ -6,7 +6,7 @@ import { exprProblem, parseExpr } from '../../../../mobile/src/lib/ai/expr.ts';
 import { angleDeg, closedRing, diagramProblems, geometryProblems, layoutDiagram, layoutGeometry, layoutPlot, niceStep, plotProblems, rankNodes, sampleFn, toDiagram, toGeometry, toPlot } from '../../../../mobile/src/lib/ai/diagram.ts';
 import { sceneToSvg, wrap, type Prim } from '../../../../mobile/src/lib/ai/scene.ts';
 import { labelBox, placeLabels, toSketch } from '../../../../mobile/src/lib/ai/sketch.ts';
-import { brokenVisuals, extractRich, replaceVisual, toVisual, unclosedVisual } from '../../../../mobile/src/lib/ai/rich.ts';
+import { brokenVisuals, extractRich, replaceVisual, streamingRich, toVisual, unclosedVisual } from '../../../../mobile/src/lib/ai/rich.ts';
 
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
 
@@ -206,4 +206,18 @@ test('a picture that ran out of room never shows as raw JSON, and the check pass
   const fixed = replaceVisual(cut, 0, '{"type":"diagram","nodes":[{"id":"a","text":"Evaporation"},{"id":"b","text":"Rain"}],"links":[{"from":"a","to":"b"}]}');
   assert.equal(extractRich(fixed).visuals[0]?.type, 'diagram');
   assert.equal(unclosedVisual('done <visual>{}</visual>'), null);
+});
+
+test('streaming: the reply is shaped like the finished one, a picture being written holds its place', () => {
+  const head = 'Here is how it works.\n<visual>{"type":"diagram","nodes":[{"id":"a","text":"A"},';
+  const a = streamingRich(head);
+  assert.equal(a.pending, true);
+  assert.equal(a.visible, 'Here is how it works.');
+  const done = `${head}{"id":"b","text":"B"}],"links":[{"from":"a","to":"b"}]}</visual>\nThen practise`;
+  const b = streamingRich(done);
+  assert.equal(b.pending, false);
+  assert.equal(b.visuals[0]?.type, 'diagram', 'a finished picture shows before the reply ends');
+  assert.deepEqual(extractRich(done).visuals.length, b.visuals.length);
+  assert.equal(streamingRich('Sure thing <vis').visible, 'Sure thing', 'a half-typed tag is held back');
+  assert.equal(streamingRich('Noted. <remember>likes bio').visible, 'Noted.');
 });

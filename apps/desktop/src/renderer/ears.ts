@@ -5,6 +5,7 @@
 import type { State } from '../shared/types.ts';
 import { transcribe, useModel, warmUp } from './lib/transcribe.ts';
 import { WakeListener } from './lib/wake.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
 
 type Bridge = { invoke: <T = unknown>(c: string, p?: unknown) => Promise<T>; on: (e: string, fn: (p: any) => void) => () => void };
 const cm = (window as unknown as { classmate: Bridge }).classmate;
@@ -21,7 +22,7 @@ async function sync() {
   const [wake, voice] = await Promise.all([cm.invoke<{ ready: boolean }>('wake:status'), cm.invoke<{ ready: boolean; model?: string | null; native?: boolean }>('voice:status')]);
   const wakeOn = settings.wakeWord && wake.ready;
   // Classmate Voice on (Parakeet downloaded) or accurate hearing on (Whisper): main says which model is on disk.
-  const whisper = (settings.accurateVoice || settings.classmateVoice === 'on') && voice.ready;
+  const whisper = (settings.accurateVoice || (settings.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED)) && voice.ready;
   // Keywords ("snap" while the camera is open) need the small Vosk model even when "Hey Classmate" is off.
   const key = wakeOn || whisper || wake.ready ? `${wakeOn}:${whisper}:${wake.ready}:${whisper ? voice.model : ''}` : '';
   if (key === listenerKey) return;

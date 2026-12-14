@@ -316,7 +316,7 @@ export function dedupeParagraphs(text: string): string {
 /** timerMinutes: the student said they're stepping away ("10 min shower"); the app sets a real timer. */
 export type Rich = { visible: string; memories: string[]; visuals: Visual[]; choices: string[]; timerMinutes: number | null };
 
-export function extractRich(text: string): Rich {
+export function extractRich(text: string, opts: { streaming?: boolean } = {}): Rich {
   const memories: string[] = [];
   const visuals: Visual[] = [];
   let choices: string[] = [];
@@ -350,8 +350,27 @@ export function extractRich(text: string): Rich {
   // check pass may still bring it back whole).
   const cut = visible.toLowerCase().lastIndexOf('<visual>');
   if (cut !== -1) visible = visible.slice(0, cut);
-  visible = dedupeParagraphs(stripNarration(visible).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
+  visible = dedupeParagraphs(stripNarration(visible, !!opts.streaming).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
   return { visible, memories, visuals, choices, timerMinutes };
+}
+
+/** A reply while it's still arriving, shaped like the finished one so the screen never jumps when it ends: text and
+ *  finished pictures in order, and `pending` while a <visual> is still being written (the app holds its place with a
+ *  same-size card instead of popping it in later). A tag cut mid-word at the very end ("<vis") is held back. */
+export function streamingRich(partial: string): Rich & { pending: boolean } {
+  let t = partial;
+  const tail = t.match(/<\/?([a-z]{0,8})$/i);
+  if (tail && TAGS.some((x) => x.startsWith(tail[1].toLowerCase()))) t = t.slice(0, tail.index);
+  let pending = false;
+  for (const tag of TAGS) {
+    const lo = t.toLowerCase();
+    const at = lo.lastIndexOf(`<${tag}>`);
+    if (at !== -1 && lo.indexOf(`</${tag}>`, at) === -1) {
+      if (tag === 'visual') pending = true;
+      t = t.slice(0, at);
+    }
+  }
+  return { ...extractRich(t, { streaming: true }), pending };
 }
 
 /** Text and diagrams in the order the model wrote them. */

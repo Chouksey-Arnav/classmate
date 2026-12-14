@@ -9,6 +9,7 @@ import { recordShortcut, shortcutLabel, SHORTCUTS, type ShortcutName } from '../
 import type { State } from '../../shared/types.ts';
 import { errorText, invoke, on } from '../lib/api.ts';
 import { Badge, Kbd, Panel, Row, Toggle, accent, ghost, primary } from '../components/ui.tsx';
+import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 
 type Model = { id: 'parakeet-v2' | 'parakeet-v3'; name: string; languages: string; mb: number; ready: boolean; progress: number | null };
 type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null };
@@ -216,7 +217,7 @@ export function ShortcutSettings({ state, mac }: { state: State; mac: boolean })
 
   return (
     <Panel title="Shortcuts" sub="Click one, then press the 2 or 3 keys you want together. They work from any app.">
-      {SHORTCUTS.map((x) => (
+      {SHORTCUTS.filter((x) => !(x.name === 'voiceShortcut' && CLASSMATE_VOICE_PAUSED)).map((x) => (
         <Row key={x.name} title={x.label} desc={msg?.name === x.name ? <span className={msg.ok ? 'text-success' : 'text-danger'}>{msg.text}</span> : taken.includes(x.name) ? <span className="text-danger">Another app is using this one, so it won’t work. Pick another.</span> : x.hint}>
           <div className="flex items-center gap-2">
             <button

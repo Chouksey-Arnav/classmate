@@ -28,6 +28,7 @@ import { Visual } from '../components/Visual.tsx';
 import { groupTasks } from './TasksPanel.tsx';
 import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 
 type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
@@ -514,9 +515,9 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
       <UpdateBanner />
-      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk />}
       <PermissionBanner go={go} />
       <Asks state={state} openNote={openNote} go={go} />
       <QuickCapture openNote={openNote} />
@@ -1089,7 +1090,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
     <>
       <PageHeader title="Settings" />
       <div className="mb-6 flex gap-1 border-b border-line">
-        {SECTIONS.map(([id, label]) => (
+        {SECTIONS.filter(([id]) => !(id === 'cvoice' && CLASSMATE_VOICE_PAUSED)).map(([id, label]) => (
           <button key={id} onClick={() => setSec(id)} className={`-mb-px border-b-2 px-3 pb-2.5 text-[13px] transition ${sec === id ? 'border-ember font-medium text-ink' : 'border-transparent text-ink-muted hover:text-ink'}`}>{label}</button>
         ))}
       </div>
@@ -1141,7 +1142,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
       {sec === 'general' && <UpdatesPanel />}
       {sec === 'account' && <AccountSettings state={state} />}
       {sec === 'voice' && <VoiceSettings state={state} />}
-      {sec === 'cvoice' && <ClassmateVoiceSettings state={state} mac={platform === 'darwin'} />}
+      {sec === 'cvoice' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceSettings state={state} mac={platform === 'darwin'} />}
       {sec === 'shortcuts' && <ShortcutSettings state={state} mac={platform === 'darwin'} />}
       {sec === 'ai' && <AiSettings state={state} />}
       {sec === 'integrations' && <CalendarSettings state={state} />}
@@ -1933,7 +1934,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           {cur === 'ready' && (
             <>
               <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app.</>} />
-              {s.classmateVoice === 'unasked' && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
+              {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
               <Panel>
                 <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
                 <Row title="Always-on icon" desc="The small Classmate icon at the bottom of your screen. Click it any time to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>
