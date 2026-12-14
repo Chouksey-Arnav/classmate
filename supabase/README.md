@@ -8,6 +8,7 @@ Firebase: the account is keyed by a **fingerprint of the email, never the email 
 | `migrations/20261213202000_classmate_accounts.sql` | Tables, RLS lock-down, the Vault pepper, sign-in/sign-up/session SQL |
 | `migrations/20261213202018_classmate_account_api.sql` | Profile, devices, focus, export, delete as `cm_*` functions |
 | `migrations/20261214120000_classmate_sync.sql` | Tasks + timer sync (`sync_tasks`, `sync_timer`, `cm_sync_pull/push`, Realtime ping), sign-in log `auth_events`, `ios` platform |
+| `migrations/20261214180000_classmate_answer_quota.sql` | Server-counted daily answer cap for `/api/chat` (`answer_days`, `cm_answer_take`, `app_config.daily_answers`); export carries the counts |
 | `functions/api/rules.ts` | **The allow-list** of what may be stored. Imported by the desktop app too. Pure. |
 | `functions/api/app.ts` | The HTTP API (routes listed at the top). Runtime-free, so it's testable in Node |
 | `functions/api/mail.ts` | The code mailer: Nodemailer over SMTP (port 465), runtime-free |

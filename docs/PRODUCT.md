@@ -14,8 +14,13 @@ A study app for high schoolers is exactly that. So:
 - **What we ship instead (Dec 2026):** an *optional* "Use your own free Gemini key" flow (`src/app/key.tsx`), gated on "I'm 18 or older", with a step-by-step Google AI Studio walkthrough, paste-from-clipboard, and live verification. The key sits in the iOS Keychain and the phone calls Google directly, so it truly never reaches us. This lowers our bill only for adult users (seniors who turned 18, college students, parents). It does **not** remove this blocker: the under-18 majority still runs on our backend.
 - **Production goes through our backend** (`apps/web/src/app/api/chat`). The provider lives in one file (`apps/web/src/lib/provider.ts`). Before launch, switch to a provider or plan whose terms explicitly allow a teen-facing product, and get that confirmed in writing or by counsel. Nothing else in the app changes.
 
-### 2. Backend has no auth
-Anyone who finds `/api/chat` can spend our model budget. The per-IP limiter only slows abuse down. Add Sign in with Apple and per-user daily quotas before any public link exists.
+### 2. ~~Backend has no auth~~ (closed in code Dec 14, 2026; live once deployed)
+`/api/chat` now answers only a signed-in Classmate account (`Authorization: Bearer cm_…`). Before each answer it asks
+the account API to take one off today's cap (`POST /me/answer` → `cm_answer_take`, counted on the server in
+`answer_days`, cap in `app_config.daily_answers`, 150 to start, UTC days). No token, a dead token or a used-up day never
+reaches the model, and if the account API is down the answer is refused, not let through. The desktop app sends its
+account token. **The iPhone app has no sign-in yet**, so its Classmate answers stop until it gets one (its own-key path
+still works). Deploy order: migration `20261214180000_classmate_answer_quota.sql`, then the `api` function, then the site.
 
 ### 3. Legal pages are drafts
 `/privacy` and `/terms` are placeholders. App Store Connect requires a privacy policy URL. Get them reviewed. The founder is a minor, so a parent or guardian needs to be on the Apple Developer account and the business side anyway.

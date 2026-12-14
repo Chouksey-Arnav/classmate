@@ -138,7 +138,19 @@ async function* streamProxy(args: StreamArgs, history: ChatTurn[]): AsyncGenerat
   } catch {
     throw new ClassmateError("Can't reach Classmate right now. Check your connection and try again.");
   }
-  if (!res.ok || !res.body) throw new ClassmateError(await explainHttp(res.status, await res.text().catch(() => '')));
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => '');
+    // The server needs a Classmate account for its answers, and this app can't sign in yet (desktop and web can).
+    if (res.status === 401) throw new ClassmateError('Classmate’s answers need a Classmate account, and the iPhone app can’t sign in yet.');
+    let why: { error?: unknown; code?: unknown } | null = null;
+    try {
+      why = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    if (typeof why?.error === 'string' && typeof why.code === 'string') throw new ClassmateError(why.error);
+    throw new ClassmateError(await explainHttp(res.status, text));
+  }
   yield* parseSse(res.body, (json) => (typeof json?.text === 'string' ? json.text : ''));
 }
 

@@ -11,6 +11,8 @@
 //   PUT  /me/settings   {data, baseRev}                          → {rev, data} | 409 {rev, data}
 //   POST /me/focus      {sessions: [{id, day, minutes}]}
 //   POST /me/usage      {day, answers, light, standard, heavy, tokens, autoRuns}
+//   POST /me/answer                                              → {used, limit} | 429 {error: "daily_limit", used, limit}
+//                       (called by apps/web /api/chat before each answer on Classmate's model key; the server's own count)
 //   GET  /me/devices    DELETE /me/devices/:id
 //   GET  /me/export     DELETE /me {confirm: "DELETE"}
 //   GET  /me/sync?since=N                                        → {seq, reset, channel, tasks, timer}
@@ -191,6 +193,12 @@ export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string
       if (!u) return err(400, 'bad_usage');
       await call(deps, 'cm_usage_put', { p_account: a.account, p_day: u.day, p_answers: u.answers, p_light: u.light, p_standard: u.standard, p_heavy: u.heavy, p_tokens: u.tokens, p_auto: u.autoRuns });
       return json(200, { ok: true });
+    }
+
+    if (route === 'POST /me/answer') {
+      const r = await call<{ ok: boolean; used: number; limit: number }>(deps, 'cm_answer_take', { p_account: a.account });
+      if (!r?.ok) return err(429, 'daily_limit', { used: r?.used ?? 0, limit: r?.limit ?? 0 });
+      return json(200, { used: r.used, limit: r.limit });
     }
 
     if (route === 'GET /me/sync') {

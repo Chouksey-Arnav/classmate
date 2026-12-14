@@ -6,9 +6,7 @@
 // guard. Only the routes the web app uses are forwarded. Env: CLASSMATE_API_URL (the function's URL), PROXY_KEY
 // (optional, the same value as the function's secret, so its rate limits see the student's IP and not ours).
 import type { NextRequest } from 'next/server';
-
-// The live account API (not a secret). CLASSMATE_API_URL overrides it, e.g. for a staging project.
-const API = (process.env.CLASSMATE_API_URL || 'https://fswtipaajefyxgqdbfop.supabase.co/functions/v1/api').replace(/\/+$/, '');
+import { ACCOUNT_API as API, proxyHeaders, SESSION_TOKEN } from '@/lib/accountApi';
 const COOKIE = 'cm_session';
 const MAX_AGE = 90 * 24 * 3600;
 const ALLOWED: [string, RegExp][] = [
@@ -60,8 +58,8 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
       method: req.method,
       headers: {
         'content-type': 'application/json',
-        ...(token && /^cm_[A-Za-z0-9_-]{40,60}$/.test(token) ? { authorization: `Bearer ${token}` } : {}),
-        ...(process.env.PROXY_KEY && ip ? { 'x-classmate-proxy-key': process.env.PROXY_KEY, 'x-classmate-client-ip': ip } : {}),
+        ...(token && SESSION_TOKEN.test(token) ? { authorization: `Bearer ${token}` } : {}),
+        ...proxyHeaders(ip),
       },
       body,
       signal: AbortSignal.timeout(15_000),

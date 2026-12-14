@@ -55,6 +55,15 @@ r = await call('POST', '/me/focus', { sessions: [s1, s1, { id: 'nope', day, minu
 r = await call('POST', '/me/focus', { sessions: [s1] }, tok); assert.equal(r.body.added, 0);
 r = await call('POST', '/me/usage', { day, answers: 4, light: 2, standard: 2, heavy: 0, tokens: 900, autoRuns: 1 }, tok); assert.equal(r.status, 200);
 r = await call('POST', '/me/usage', { day, answers: -1 }, tok); assert.equal(r.status, 400);
+// The server's own answer cap (what /api/chat checks before every answer)
+r = await call('POST', '/me/answer'); assert.equal(r.status, 401);
+await c.query("reset role; update public.app_config set value = '3' where key = 'daily_answers'; set role service_role");
+for (let i = 1; i <= 3; i++) { r = await call('POST', '/me/answer', undefined, tok); assert.equal(r.status, 200); assert.deepEqual(r.body, { used: i, limit: 3 }); }
+r = await call('POST', '/me/answer', undefined, tok); assert.equal(r.status, 429); assert.equal(r.body.error, 'daily_limit'); assert.equal(r.body.used, 3);
+const raced = await Promise.all([1, 2, 3].map(() => call('POST', '/me/answer', undefined, tok))); assert.ok(raced.every((x) => x.status === 429));
+await c.query("reset role; update public.app_config set value = '5' where key = 'daily_answers'; set role service_role");
+r = await call('POST', '/me/answer', undefined, tok); assert.deepEqual(r.body, { used: 4, limit: 5 });
+await c.query("reset role; update public.app_config set value = '150' where key = 'daily_answers'; set role service_role");
 r = await call('GET', '/me', undefined, tok); assert.deepEqual(r.body.focus, [{ day, minutes: 25 }]);
 // second device signs in (existing account → token straight away)
 await age();
@@ -111,6 +120,7 @@ const exported = JSON.stringify(r.body);
 assert.ok(!/school\.org|email/i.test(exported), 'export holds no email');
 assert.ok(Array.isArray(r.body.signInLog) && r.body.signInLog.length > 0, 'export has the sign-in log');
 assert.equal(r.body.focusSessions.length, 1); assert.equal(r.body.usage[0].answers, 4);
+assert.equal(r.body.answersCounted[0].answers, 4, 'export has the server answer counts');
 r = await call('POST', '/auth/signout', undefined, tok); assert.equal(r.body.ok, true);
 r = await call('GET', '/me', undefined, tok); assert.equal(r.status, 401);
 // the auth log: what happened and on which platform, never an email or IP

@@ -328,10 +328,13 @@ async function* streamBackend(mode: DesktopMode, history: Turn[], ctx: DesktopCo
   const backendMode = mode === 'learn' ? 'learn' : mode === 'ask' ? 'ask' : mode === 'quiz' ? 'quiz' : 'auto';
   const base = getState().settings.backendUrl.trim().replace(/\/$/, '');
   if (!/^https:\/\//.test(base)) throw new ClassmateError('The Classmate server isn’t set up in this build. Use your own Claude or Gemini key in Settings → AI, or enter an https:// server address there.');
+  // Classmate's own answers need the account (the server counts each one against a daily cap).
+  const token = getSecret('account:token');
+  if (!token) throw new ClassmateError('Sign in to your Classmate account in Settings → Account to get answers, or use your own Claude or Gemini key in Settings → AI.');
   const res = await fetch(`${base}/api/chat`, {
     method: 'POST',
     signal,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({
       mode: backendMode,
       tier: budget.grade === 'heavy' || (mode !== 'ask' && budget.grade !== 'light') ? 'smart' : 'fast',
@@ -344,7 +347,13 @@ async function* streamBackend(mode: DesktopMode, history: Turn[], ctx: DesktopCo
   }).catch(() => {
     throw new ClassmateError('Can’t reach Classmate right now. Check your connection.');
   });
-  if (!res.ok || !res.body) throw new ClassmateError(res.status === 429 ? 'Slow down a little, then try again.' : `Classmate hit a snag (${res.status}).`);
+  if (!res.ok || !res.body) {
+    // The server says why in {error, code}: signed_out, daily_limit, account_offline, slow_down.
+    const why = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+    if (res.status === 401) throw new ClassmateError('Your Classmate sign-in ended. Sign in again in Settings → Account.');
+    if (typeof why?.error === 'string' && typeof why.code === 'string') throw new ClassmateError(why.error);
+    throw new ClassmateError(res.status === 429 ? 'Slow down a little, then try again.' : `Classmate hit a snag (${res.status}).`);
+  }
   for await (const json of sse(res.body)) {
     if (typeof json?.error === 'string') throw new ClassmateError(json.error);
     if (typeof json?.text === 'string') yield json.text;
