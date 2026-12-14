@@ -44,7 +44,7 @@ export type SyncMeta = {
 };
 export const emptyMeta = (): SyncMeta => ({ cursor: 0, known: {}, timer: '', channel: null });
 
-export type PullResult = { seq: number; reset?: boolean; channel?: string; tasks: WireTask[]; timer: { data: WireTimer | null; updatedAt: number } | null };
+export type PullResult = { seq: number; more?: boolean; reset?: boolean; channel?: string; tasks: WireTask[]; timer: { data: WireTimer | null; updatedAt: number } | null };
 export type Transport = {
   pull(since: number): Promise<PullResult>;
   push(body: { tasks?: WireTask[]; timer?: { data: WireTimer | null; updatedAt: number } }): Promise<{ seq: number | null; applied: number }>;
@@ -177,7 +177,8 @@ export class SyncEngine {
       // On a `reset` (the server lost track of this device) what's here and not on the server is pushed again on the
       // next run rather than deleted: incoming() forgets what it knew, so those tasks look new.
       const pull = await this.transport.pull(this.local.meta().cursor);
-      if (pull.reset) this.again = true;
+      // More than one page waiting (a device away through lots of changes): `seq` is where this page stopped, so go again.
+      if (pull.reset || pull.more) this.again = true;
       const change = incoming(pull, { tasks: this.local.tasks(), timer: this.local.timer() }, this.local.meta());
       this.local.apply(change);
       this.set({ state: 'idle', lastSyncedAt: now(), error: undefined });

@@ -100,6 +100,22 @@ r = await call('POST', '/me/sync', { timer: { data: null, updatedAt: Date.now() 
 r = await call('GET', '/me/sync?since=0', undefined, tok); assert.equal(r.body.timer.data, null);
 // a cursor from the future (restored server) starts over
 r = await call('GET', '/me/sync?since=999999', undefined, tok); assert.equal(r.body.reset, true);
+// pages: a device that was away while 6000 rows changed gets 5000, a cursor at the last one and more = true, then the
+// other 1000; before, it got 5000 and the account's latest seq, skipping 1000 rows for good
+{
+  r = await call('GET', '/me/sync?since=0', undefined, tok); const before = r.body.seq as number; assert.equal(r.body.more, false);
+  await c.query(`reset role;
+    insert into public.sync_tasks (account_id, id, title, created_at, updated_at, deleted, seq)
+      select a.id, 'bulk' || lpad(g::text, 6, '0'), '', 1, 1, true, a.sync_seq + g from public.accounts a, generate_series(1, 6000) g;
+    update public.accounts set sync_seq = sync_seq + 6000;
+    set role service_role`);
+  r = await call('GET', `/me/sync?since=${before}`, undefined, tok);
+  assert.equal(r.body.tasks.length, 5000); assert.equal(r.body.more, true); assert.equal(r.body.seq, before + 5000);
+  r = await call('GET', `/me/sync?since=${r.body.seq}`, undefined, tok);
+  assert.equal(r.body.tasks.length, 1000); assert.equal(r.body.more, false); assert.equal(r.body.seq, before + 6000);
+  assert.equal(r.body.tasks.at(-1).id, 'bulk006000');
+  await c.query("reset role; delete from public.sync_tasks where id like 'bulk%'; set role service_role");
+}
 r = await call('GET', '/me/sync', undefined); assert.equal(r.status, 401);
 // iPhone sign-ins are a platform
 await age();
