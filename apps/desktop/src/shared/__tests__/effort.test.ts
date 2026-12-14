@@ -2,7 +2,7 @@
 // several tasks in one line, the <task> tag, Flash-Lite as the normal Gemini model, the slim prompt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addUsage, budgetFor, dayKey, gradeRequest } from '../effort.ts';
+import { addUsage, budgetFor, dayKey, gradeRequest, wantsDrawing } from '../effort.ts';
 import { noteScore, notesForModel } from '../notes.ts';
 import { splitTasks } from '../intents.ts';
 import { actionsOf, stripActions } from '../actions.ts';
@@ -112,4 +112,17 @@ test('effort: asking for a picture never gets the light tier (it has no drawing 
     assert.notEqual(gradeRequest(q, { mode: 'ask' }), 'light', q);
   }
   assert.equal(gradeRequest('what is a cell', { mode: 'ask' }), 'light');
+});
+
+test('budgetFor: a standard Ask question thinks at the lowest level, a drawing keeps a short think', () => {
+  assert.equal(budgetFor('standard', 'ask').thinking, 'minimal');
+  assert.equal(budgetFor('standard', 'ask', { draw: true }).thinking, 'low');
+  assert.equal(budgetFor('standard', 'learn').thinking, 'low');
+  assert.equal(budgetFor('heavy', 'ask').thinking, 'high');
+});
+
+test('wantsDrawing: picture requests, including the "Draw it" chip', () => {
+  for (const t of ['Draw it', 'draw the water cycle', 'graph y = x^2', 'make a flowchart of mitosis']) assert.ok(wantsDrawing(t), t);
+  for (const t of ['what is mitosis', 'thanks', '12% of 80']) assert.ok(!wantsDrawing(t), t);
+  assert.equal(gradeRequest('Draw it'), 'standard');
 });

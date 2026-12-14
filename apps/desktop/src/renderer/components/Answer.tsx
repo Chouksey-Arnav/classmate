@@ -6,6 +6,7 @@ import { extractRich, segments, streamingRich } from '../../../../mobile/src/lib
 import type { Msg } from '../lib/useChat.ts';
 import { invoke } from '../lib/api.ts';
 import { Markdown } from './Markdown.tsx';
+import { splitLead } from '../../shared/lead.ts';
 import { Visual } from './Visual.tsx';
 
 export function Answer({ m, tone = 'light', onChoice, onToast }: { m: Msg; tone?: 'light' | 'dark'; onChoice?: (c: string) => void; onToast?: (t: string) => void }) {
@@ -26,7 +27,7 @@ export function Answer({ m, tone = 'light', onChoice, onToast }: { m: Msg; tone?
   if (live && !live.visible && !live.pending && !live.visuals.length) return <Dots tone={tone} />;
   return (
     <div className="space-y-1">
-      {segments(r.visible).map((s, i) => ('text' in s ? <Markdown key={i} text={s.text} className="text-[14px]" /> : r.visuals[s.visual] ? <Visual key={`v${s.visual}`} v={r.visuals[s.visual]} tone={tone} onSaved={onToast} /> : null))}
+      {segments(r.visible).map((s, i) => ('text' in s ? i === 0 ? <Opening key={i} text={s.text} /> : <Markdown key={i} text={s.text} className="text-[14px]" /> : r.visuals[s.visual] ? <Visual key={`v${s.visual}`} v={r.visuals[s.visual]} tone={tone} onSaved={onToast} /> : null))}
       {r.pending && <DrawingPlaceholder />}
       {!m.streaming && r.choices.length > 0 && onChoice && (
         <div className="flex flex-wrap gap-1.5 pt-1">
@@ -49,6 +50,19 @@ export function Answer({ m, tone = 'light', onChoice, onToast }: { m: Msg; tone?
         </button>
       )}
     </div>
+  );
+}
+
+/** The reply's first text: its answer line a touch heavier (shared/lead.ts), then the rest as usual. Same size and
+ *  spacing as the rest, so the line never moves when the reply finishes. */
+function Opening({ text }: { text: string }) {
+  const { lead, rest } = splitLead(text);
+  if (!lead) return <Markdown text={text} className="text-[14px]" />;
+  return (
+    <>
+      <Markdown text={lead} className="text-[14px] font-medium" />
+      {rest && <Markdown text={rest} className="text-[14px]" />}
+    </>
   );
 }
 

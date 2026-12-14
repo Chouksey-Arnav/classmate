@@ -7,6 +7,7 @@
 import { ProviderError, streamModel, type Tier, type Turn } from '@/lib/provider';
 import { systemPrompt, type Mode } from '@/lib/prompts';
 import { quizSystemPrompt } from '@/lib/quizPrompt';
+import { desktopBoard } from '@/lib/boardPrompt';
 
 export const maxDuration = 120; // Auto mode thinks longer
 
@@ -27,12 +28,14 @@ function limited(ip: string): boolean {
 
 const bad = (status: number, error: string) => Response.json({ error }, { status });
 
+const withBoard = (system: string, desktop: boolean) => (desktop ? `${system}\n\n${desktopBoard()}` : system);
+
 export async function POST(req: Request) {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
   if (limited(ip)) return bad(429, 'Slow down a little.');
   if (!process.env.GEMINI_API_KEY) return bad(503, 'Model provider is not configured.');
 
-  let body: { mode?: string; tier?: string; memories?: unknown; name?: unknown; agenda?: unknown; now?: unknown; history?: unknown };
+  let body: { mode?: string; tier?: string; client?: string; memories?: unknown; name?: unknown; agenda?: unknown; now?: unknown; history?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -43,6 +46,8 @@ export async function POST(req: Request) {
   const quiz = body.mode === 'quiz';
   const mode = MODES.includes(body.mode as Mode) ? (body.mode as Mode) : 'ask';
   const tier: Tier = body.tier === 'fast' || body.tier === 'deep' ? body.tier : 'smart';
+  // The desktop app draws flowcharts, graphs, figures and labelled drawings; the phone can't yet, so only it gets those rules.
+  const desktop = body.client === 'desktop';
   const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : undefined);
   const name = line(body.name, 40);
   const now = line(body.now, 40);
@@ -70,7 +75,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
       try {
-        for await (const text of streamModel({ system: quiz ? quizSystemPrompt({ name, now, memories }) : systemPrompt(mode, { name, now, memories, agenda }), history, tier, signal: req.signal })) {
+        for await (const text of streamModel({ system: quiz ? quizSystemPrompt({ name, now, memories }) : withBoard(systemPrompt(mode, { name, now, memories, agenda }), desktop), history, tier, signal: req.signal })) {
           send({ text });
         }
         controller.enqueue(encoder.encode('data: [DONE]\n\n'));

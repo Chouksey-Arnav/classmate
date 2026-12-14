@@ -221,3 +221,13 @@ test('streaming: the reply is shaped like the finished one, a picture being writ
   assert.equal(streamingRich('Sure thing <vis').visible, 'Sure thing', 'a half-typed tag is held back');
   assert.equal(streamingRich('Noted. <remember>likes bio').visible, 'Noted.');
 });
+
+// ---------- the Classmate server's copy of the drawing rules ----------
+import { readFileSync as readBoard } from 'node:fs';
+import { BOARD } from '../prompts.ts';
+
+test('server drawing rules: byte-identical to the desktop BOARD (no drift)', () => {
+  const web = readBoard(new URL('../../../../web/src/lib/boardPrompt.ts', import.meta.url), 'utf8');
+  assert.equal(web.match(/export const BOARD = `([\s\S]*?)`;/)?.[1], BOARD);
+  for (const kind of ['"diagram"', '"plot"', '"geometry"', '"sketch"']) assert.ok(BOARD.includes(`"type":${kind}`), kind);
+});

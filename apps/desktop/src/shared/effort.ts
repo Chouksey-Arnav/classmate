@@ -48,10 +48,16 @@ export function gradeRequest(text: string, opts: { mode?: DesktopMode; hasImage?
   return 'standard';
 }
 
-/** The spending limits for a grade. Token caps include Gemini's thinking, so they leave room for it. */
-export function budgetFor(grade: Grade, mode: DesktopMode): Budget {
+/** Is this a request for a picture (a diagram, graph, drawing)? Such a reply needs the drawing rules and room. */
+export const wantsDrawing = (text: string) => DRAW.test(String(text ?? ''));
+
+/** The spending limits for a grade. Token caps include Gemini's thinking, so they leave room for it.
+ *  A standard question in Ask that isn't a drawing thinks at the lowest level: the student is waiting for the first
+ *  words, and an explanation of a concept doesn't get better with a long think first. Drawings keep a short think,
+ *  because a picture's structure (what connects to what) has to be right the first time. */
+export function budgetFor(grade: Grade, mode: DesktopMode, opts: { draw?: boolean } = {}): Budget {
   if (grade === 'light') return { grade, maxTokens: 2048, thinking: 'minimal', effort: 'low', slimPrompt: mode === 'ask' };
-  if (grade === 'standard') return { grade, maxTokens: mode === 'learn' ? 8000 : 4000, thinking: 'low', effort: 'low', slimPrompt: false };
+  if (grade === 'standard') return { grade, maxTokens: mode === 'learn' ? 8000 : 4000, thinking: mode === 'ask' && !opts.draw ? 'minimal' : 'low', effort: 'low', slimPrompt: false };
   return { grade, maxTokens: mode === 'quiz' ? 16_000 : 12_000, thinking: 'high', effort: 'medium', slimPrompt: false };
 }
 
