@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { exprProblem, parseExpr } from '../../../../mobile/src/lib/ai/expr.ts';
-import { angleDeg, closedRing, diagramProblems, geometryProblems, layoutDiagram, layoutGeometry, layoutPlot, niceStep, plotProblems, rankNodes, sampleFn, toDiagram, toGeometry, toPlot } from '../../../../mobile/src/lib/ai/diagram.ts';
+import { angleDeg, closedRing, diagramProblems, diagramWords, geometryProblems, layoutDiagram, layoutGeometry, layoutPlot, niceStep, plotProblems, rankNodes, sampleFn, toDiagram, toGeometry, toPlot } from '../../../../mobile/src/lib/ai/diagram.ts';
 import { sceneToSvg, wrap, type Prim } from '../../../../mobile/src/lib/ai/scene.ts';
 import { labelBox, placeLabels, toSketch } from '../../../../mobile/src/lib/ai/sketch.ts';
 import { brokenVisuals, extractRich, replaceVisual, toVisual } from '../../../../mobile/src/lib/ai/rich.ts';
@@ -142,6 +142,8 @@ test('geometry: checker, fit, real angles and the right-angle mark', () => {
   close(angleDeg([0, 0], [4, 0], [0, 3]), 90);
   close(angleDeg([4, 0], [0, 0], [0, 3]), (Math.atan2(3, 4) * 180) / Math.PI);
   assert.deepEqual(closedRing(g.segments), ['A', 'B', 'C']);
+  // A bare figure (no labels, no angles) still has words for the phone and screen readers.
+  assert.deepEqual(diagramWords(toGeometry({ points: tri.points, segments: [{ from: 'A', to: 'B' }] })!), ['Points A, B, C']);
   const s = layoutGeometry(g);
   const texts = s.prims.filter((q) => q.p === 'text').map((q) => (q as Extract<Prim, { p: 'text' }>).lines[0]);
   assert.ok(texts.includes('37°'), texts.join(','));

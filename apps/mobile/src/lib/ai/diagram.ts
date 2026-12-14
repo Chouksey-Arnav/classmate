@@ -716,5 +716,6 @@ export function closedRing(segs: { from: string; to: string }[]): string[] | nul
 export function diagramWords(v: Diagram | Plot | Geometry): string[] {
   if (v.type === 'diagram') return v.nodes.map((n) => n.text);
   if (v.type === 'plot') return [...v.fns.map((f) => `${f.label ? `${f.label}: ` : ''}y = ${f.expr}`), ...v.points.map((p) => `${p.label ? `${p.label} ` : ''}(${p.x}, ${p.y})`)];
-  return [...v.segments.filter((s) => s.label).map((s) => `${s.from}${s.to} = ${s.label}`), ...v.angles.map((a) => `angle ${a.from}${a.at}${a.to}${a.label ? ` = ${a.label}` : ''}`)];
+  // Always name the points, so a bare figure (points and sides, nothing labelled) still says something on the phone.
+  return [`Points ${v.points.filter((p) => !p.hidden).map((p) => p.id).join(', ')}`, ...v.segments.filter((s) => s.label).map((s) => `${s.from}${s.to} = ${s.label}`), ...v.angles.map((a) => `angle ${a.from}${a.at}${a.to}${a.label ? ` = ${a.label}` : ''}`)];
 }

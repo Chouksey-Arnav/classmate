@@ -47,7 +47,7 @@ export function visualToMarkdown(v: V): string {
     case 'sketch': return t + `Drawing, labelled:\n${sketchLabels(v).map((l) => `- ${l}`).join('\n')}`;
     case 'diagram': return t + v.links.map((l) => `- ${v.nodes.find((n) => n.id === l.from)?.text} → ${v.nodes.find((n) => n.id === l.to)?.text}${l.label ? ` (${l.label})` : ''}`).join('\n');
     case 'plot': return t + diagramWords(v).map((w) => `- ${w}`).join('\n');
-    case 'geometry': return t + `Figure with points ${v.points.map((p) => p.id).join(', ')}${diagramWords(v).length ? `:\n${diagramWords(v).map((w) => `- ${w}`).join('\n')}` : ''}`;
+    case 'geometry': return t + diagramWords(v).map((w) => `- ${w}`).join('\n');
     case 'quiz': return t + v.questions.map((q, i) => `${i + 1}. ${q.q}\n${q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}. ${o}`).join('\n')}\n   → ${String.fromCharCode(65 + q.answer)}${q.explain ? `: ${q.explain}` : ''}`).join('\n\n');
   }
 }
