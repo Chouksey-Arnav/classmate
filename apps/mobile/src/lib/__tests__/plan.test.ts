@@ -83,3 +83,15 @@ test('pomodoro phases, pause and notifications', () => {
   assert.match(b[2].title, /done/i);
   assert.equal(boundaries(p, 26 * 60_000).length, 2);
 });
+
+test('timers: spoken numbers, alarms, and never seconds', async () => {
+  const { parseTimer, digitsForTime } = await import('../plan/pomodoro.ts');
+  assert.equal(parseTimer('set a timer for ten minutes'), 10);
+  assert.equal(parseTimer('set a forty-five minute timer'), 45);
+  assert.equal(parseTimer('timer for an hour and a half'), 90);
+  assert.equal(parseTimer('set an alarm for 20 minutes'), 20);
+  assert.equal(parseTimer('set an alarm for 7am'), null);
+  assert.equal(parseTimer('timer for 30 seconds'), null);
+  assert.equal(digitsForTime('call one friend'), 'call one friend');
+  assert.equal(digitsForTime('a couple of minutes'), '2 minutes');
+});

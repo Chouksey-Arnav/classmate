@@ -20,19 +20,41 @@ export type DesktopIntent =
   | { kind: 'pomodoroSetup' }
   | { kind: 'pomodoro'; work: number; rest: number; rounds: number }
   | { kind: 'timer'; minutes: number }
+  /** "set a timer" with no length: ask how long. */
+  | { kind: 'timerSetup' }
+  /** Stop / pause / resume the running timer or Pomodoro, or say how long is left. */
+  | { kind: 'timerControl'; action: 'stop' | 'pause' | 'resume' | 'left' }
   | { kind: 'reminder'; text: string }
   | { kind: 'saveLink'; name: string | null; url: string | null }
   | { kind: 'remember'; fact: string }
   | { kind: 'forget'; query: string }
   | { kind: 'open'; target: string }
-  | { kind: 'auto'; task: string }
+  /** Auto mode. `direct`: the student said "Auto" themselves, so it starts without "Want me to run this on Auto?".
+   *  An empty task means they turned Auto on without saying what to do yet. */
+  | { kind: 'auto'; task: string; direct?: boolean }
   | { kind: 'yes' }
   | { kind: 'no' }
   | { kind: 'search'; query: string; site: 'google' | 'youtube' }
   | { kind: 'act'; task: string }
   | { kind: 'ask'; text: string };
 
-const AUTO_EXPLICIT = /^(?:(?:go\s+|run\s+(?:this\s+)?|use\s+|start\s+|switch\s+to\s+)?(?:on\s+)?auto(?:\s*mode)?\b[\s,:-]*)(.*)$/i;
+const AUTO_EXPLICIT = /^(?:(?:go\s+|run\s+(?:this\s+)?(?:on\s+)?|use\s+|start\s+|switch\s+to\s+|turn\s+on\s+|enable\s+|put\s+(?:it\s+)?on\s+)?(?:on\s+)?auto(?:\s*mode)?\b[\s,:-]*)(.*)$/i;
+// "do my homework", "finish my english essay on google docs", "write my essay for me", "complete my Classroom
+// assignment", "fill out this worksheet for me", "answer the questions on this page". The real work Auto is for: it
+// used to fall through to the chat model, which can only talk, so the hands never moved.
+const WORK = String.raw`(?:home\s?work|hw|assignments?|essays?|worksheets?|papers?|lab(?:\s+report)?s?|projects?|problem\s+sets?|psets?|questions|discussion\s+posts?|responses?|reports?|class\s?work|work|quiz\s+corrections|readings?|slides|presentation|outline|draft|notes|flashcards|study\s+guide|form|application)`;
+const DO_WORK = new RegExp(String.raw`^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:(?:go\s+)?(?:do|finish|complete|write|fill\s+(?:in|out)|answer|work\s+on|start|knock\s+out|make)\s+(?:all\s+)?(?:of\s+)?(?:my|this|the|these|our|that)\s+(?:[\w'’-]+\s+){0,5}?${WORK}\b.*|(?:do|finish|complete|fill\s+(?:in|out)|answer)\s+(?:this|it|that)(?:\s+(?:one|page|form))?\s+for\s+me(?:\s+on\s+my\s+screen)?)$`, 'i');
+// "open google docs and write my essay": an app plus a job is Auto, not "open an app called …".
+const OPEN_AND_DO = /^(?:open|launch|go to|pull up)\s+.+?\s+and\s+(?:write|do|finish|complete|type|fill|answer|make|start|draft|create|work on|read|summari[sz]e|research)\b/i;
+const TIMER_WORD = String.raw`(?:the\s+|my\s+|this\s+)?(?:timer|pomodoro|pomo|focus(?:\s+(?:session|timer|block))?|study\s+(?:session|timer|block)|countdown|alarm|break)`;
+const TIMER_STOP = new RegExp(String.raw`^(?:stop|cancel|end|kill|clear|turn\s+off|delete|remove|reset|get\s+rid\s+of|shut\s+off)\s+${TIMER_WORD}$`, 'i');
+const TIMER_PAUSE = new RegExp(String.raw`^(?:pause|hold)\s+${TIMER_WORD}$|^pause$`, 'i');
+const TIMER_RESUME = new RegExp(String.raw`^(?:resume|unpause|un-pause|continue|restart|start)\s+${TIMER_WORD}(?:\s+again)?$|^(?:resume|unpause)$`, 'i');
+const TIMER_LEFT = /^(?:how\s+(?:much|long)\s+(?:time\s+)?(?:is\s+|'s\s+)?(?:left|remaining)(?:\s+on\s+(?:the|my)\s+(?:timer|pomodoro|focus session|break))?|how\s+long\s+(?:until|till|til)\s+(?:my\s+|the\s+)?(?:break|timer|the timer ends|focus ends)|time\s+(?:left|remaining)|what(?:'s| is)\s+(?:left\s+on\s+)?(?:the|my)\s+timer(?:\s+at)?|how(?:'s| is)\s+(?:the|my)\s+timer)$/i;
+// "set a timer", "start a timer", "timer" with no length: ask how long instead of guessing.
+const TIMER_BARE = /^(?:(?:set|start|make|begin)\s+(?:a\s+|an\s+|the\s+|up\s+a\s+)?)?(?:timer|countdown)(?:\s+(?:for\s+me|please))?$/i;
+// "I need to finish my lab report by friday, add that", "study for the chem test, save it to my list"
+const ADD_THAT = /^(.{3,}?)[,.;]?\s+(?:add|save|put)\s+(?:that|it|this)(?:\s+(?:to|on|in)\s+(?:my\s+)?(?:tasks?|to-?dos?|to[\s-]do\s+list|list))?$/i;
 // "...while I shower", "I'll be back in 20, handle X", "take care of my bio assignment"
 const AUTO_HINT =
   /\b(while i(?:'m| am)?\s+(?:in the\s+)?(?:shower|bath|away|gone|out|at practice|eating|asleep)|when i(?:'m| am)? (?:back|out of the shower)|i(?:'ll| will) be back|take care of|handle (?:my|the|this)|get (?:my|the|this) .+ done|work on (?:my|the|this) .+ for me)\b/i;
@@ -53,7 +75,7 @@ const ADD_TO = new RegExp(String.raw`^(?:add|put|stick|throw|write|jot|pop)\s+(.
 // "add to my tasks: X", "add to my daily to-dos read chapter 5", "add to my to do list"
 const ADD_TO_FIRST = new RegExp(String.raw`^(?:add|put)\s+(?:something\s+)?(?:to|on|onto|in|into)\s+${LIST}\s*[:,-]?\s*(.*)$`, 'i');
 // "new task: X", "add a task to study for bio", "todo: lab report thursday", "make a to-do for X"
-const NEW_TASK = /^(?:(?:add|create|make|new)\s+(?:a\s+)?(?:new\s+)?(?:task|to[\s-]?do)|new task|task|to[\s-]?do)(?:\s+(?:to|that|for|called))?\s*[:,-]?\s*(.*)$/i;
+const NEW_TASK = /^(?:(?:add|create|make|new|save|set|set up|write down|log)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:task|to[\s-]?do|reminder\s+task)|new task|task|to[\s-]?do)(?:\s+(?:to|that|for|called|named|saying|that says))?\s*[:,-]?\s*(.*)$/i;
 
 // Speech models often hear a quick "add" as "I had" / "and" / "at": "I had finished the lab to my tasks". Only taken
 // when the sentence still ends in "to my tasks/to-dos", which nobody says for any other reason.
@@ -61,7 +83,15 @@ const MISHEARD_ADD = new RegExp(String.raw`^(?:i\s+had|i'd|had|and|at|ad|added)\
 
 /** The task in "add X to my tasks" style requests; null if it isn't one. '' = they didn't say what yet. */
 export function taskToAdd(text: string): string | null {
+  const found = findTask(text);
+  // 'Add "study for the chem quiz" to my list' → study for the chem quiz (no quotes in the task).
+  return found === null ? null : found.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+}
+
+function findTask(text: string): string | null {
   const t = text.trim().replace(/[.!?]+$/, '');
+  const that = t.match(ADD_THAT);
+  if (that && !/^(?:can|could|would|will|should|did|do|does|is|are)\b/i.test(that[1])) return that[1].replace(/^i\s+(?:need|have|got)\s+to\s+/i, '').trim();
   const a = t.match(ADD_TO);
   if (a) return [a[1], a[2]].filter(Boolean).join(' ').replace(/^(?:a\s+task\s+(?:to\s+)?|to\s+)/i, '').trim();
   const b = t.match(ADD_TO_FIRST);
@@ -119,6 +149,12 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   const text = normalize(raw);
   const lower = text.toLowerCase().replace(/[.!?]+$/, '').trim();
 
+  // The running timer, before the plain "stop" (which stops talking and Auto mode).
+  if (TIMER_STOP.test(lower)) return { kind: 'timerControl', action: 'stop' };
+  if (TIMER_PAUSE.test(lower)) return { kind: 'timerControl', action: 'pause' };
+  if (TIMER_RESUME.test(lower)) return { kind: 'timerControl', action: 'resume' };
+  if (TIMER_LEFT.test(lower)) return { kind: 'timerControl', action: 'left' };
+  if (TIMER_BARE.test(lower)) return { kind: 'timerSetup' };
   if (/^(stop|cancel|never ?mind|nevermind|shut up|be quiet|quiet|pause auto|stop auto(?: mode)?)$/.test(lower)) return { kind: 'stop' };
   if (/^(done|did it|i did it|finished|checked? (?:it )?off|check (?:it|that) off|mark (?:it|that) (?:as )?done|complete)$/.test(lower)) return { kind: 'done' };
 
@@ -161,7 +197,12 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (bareSave) return { kind: 'saveLink', name: null, url: null };
 
   const auto = text.match(AUTO_EXPLICIT);
-  if (auto && /^auto|^(?:go|run|use|start|switch)/i.test(text)) return { kind: 'auto', task: auto[1].trim() };
+  if (auto && /^auto|^(?:go|run|use|start|switch|turn|enable|put)/i.test(text)) {
+    // "use auto mode to finish my homework" → "finish my homework"; "turn on auto mode" → no task yet.
+    const task = auto[1].trim().replace(/^(?:and|to|then|for me to|please)\s+/i, '').replace(/^(?:for me|please)$/i, '').trim();
+    return { kind: 'auto', task, direct: true };
+  }
+  if (OPEN_AND_DO.test(text) || DO_WORK.test(text)) return { kind: 'auto', task: text };
 
   if (SCREEN.test(text)) return { kind: 'screen', question: text };
 

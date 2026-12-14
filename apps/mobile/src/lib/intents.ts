@@ -77,7 +77,8 @@ export function parseIntent(raw: string): Intent {
   const open = text.match(/^(?:open|launch|start|go to|pull up)\s+(?:up\s+)?(?:my\s+|the\s+)?(.+)$/i);
   if (open) {
     const target = clean(open[1]).replace(/\s+(app|application|website|site)$/i, '');
-    if (target && target.toLowerCase() !== 'camera') return { kind: 'open', target };
+    // "start a timer" with no length is a question for the timer, never an app called "a timer".
+    if (target && target.toLowerCase() !== 'camera' && !/\b(?:timer|alarm|countdown|pomodoro|pomo|focus session|study session)\b/i.test(target)) return { kind: 'open', target };
   }
 
   return { kind: 'ask', text: raw.trim() };
