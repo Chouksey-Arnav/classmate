@@ -9,7 +9,8 @@ Firebase: the account is keyed by a **fingerprint of the email, never the email 
 | `migrations/20261213202018_classmate_account_api.sql` | Profile, devices, focus, export, delete as `cm_*` functions |
 | `functions/api/rules.ts` | **The allow-list** of what may be stored. Imported by the desktop app too. Pure. |
 | `functions/api/app.ts` | The HTTP API (routes listed at the top). Runtime-free, so it's testable in Node |
-| `functions/api/index.ts` | Deno entry: service-role client + Brevo mailer |
+| `functions/api/mail.ts` | The code mailer: Nodemailer over SMTP (port 465), runtime-free |
+| `functions/api/index.ts` | Deno entry: service-role client + Nodemailer transport |
 | `tests/run.sh` | Throwaway local Postgres → both migrations → full API test (sign-up, lockout, revoke, delete…) |
 
 ## Security model (why it's built this way)
@@ -30,19 +31,22 @@ Firebase: the account is keyed by a **fingerprint of the email, never the email 
 Supabase project `classmate` (ref `fswtipaajefyxgqdbfop`, us-west-2, org "Classmate AI Agent"). Both migrations
 and the `api` function (v1, JWT verification off) are deployed. API: `https://fswtipaajefyxgqdbfop.supabase.co/functions/v1/api`. It is the
 default in the desktop build and the web proxy; `CLASSMATE_API_URL` overrides it.
-Still needed: the Brevo secrets (step 5). Until then `/auth/start` answers `503 email_not_configured`.
+Still needed: the SMTP secrets (step 5). Until then `/auth/start` answers `503 email_not_configured`.
 
 ## Switching it on (one time)
 1. **Create the project** (Supabase dashboard or the MCP connector), any region near your students.
 2. **Apply the migrations** in order (dashboard SQL editor, `supabase db push`, or the MCP `apply_migration`).
 3. **Deploy the function** `api` from `functions/api` with **JWT verification off** (it does its own auth):
    `supabase functions deploy api --no-verify-jwt`.
-4. **Brevo:** Senders, Domains & Dedicated IPs → add and verify a sender (ideally your own domain with DKIM/DMARC,
-   or codes land in spam). Settings → turn **off** open and click tracking for transactional email (the code email
-   has no links anyway). SMTP & API → API keys → create a v3 key.
-5. **Function secrets** (Edge Functions → Secrets): `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, optional
-   `BREVO_SENDER_NAME` ("Classmate"), optional `PROXY_KEY` (any long random string; put the same value in Netlify).
-   Without the Brevo pair, `/auth/start` answers `503 email_not_configured` instead of pretending.
+4. **A mailbox to send from (no domain needed).** Make a Gmail account just for Classmate, turn on 2-Step
+   Verification, then Google Account → Security → App passwords → create one ("Classmate API"). Any SMTP host works
+   if it offers **port 465** (SMTP over TLS): Supabase Edge Functions block outbound 25 and 587, so STARTTLS on 587
+   fails there. Gmail sends ~500 messages/day from a normal account; move to your own domain (with SPF/DKIM/DMARC)
+   before that's tight, or codes start landing in spam.
+5. **Function secrets** (Edge Functions → Secrets): `SMTP_USER` (the Gmail address), `SMTP_PASS` (the 16-letter
+   app password), optional `SMTP_HOST` (default `smtp.gmail.com`), `SMTP_PORT` (default `465`), `SMTP_FROM_NAME`
+   (default "Classmate"), optional `PROXY_KEY` (any long random string; put the same value in Netlify).
+   Without `SMTP_USER` + `SMTP_PASS`, `/auth/start` answers `503 email_not_configured` instead of pretending.
 6. **Point the apps at it.** The URL is `https://<project-ref>.supabase.co/functions/v1/api`.
    - Desktop: GitHub → Settings → Secrets and variables → Actions → **Variables** → `CLASSMATE_API_URL`.
      (Dev: `CLASSMATE_API_URL=… npm run dev`; `http://localhost` is allowed only in unpackaged builds.)
