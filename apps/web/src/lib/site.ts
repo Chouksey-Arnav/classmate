@@ -10,3 +10,6 @@ export const DMG_URL = {
   arm64: `${DOWNLOAD_BASE}/Classmate-mac-arm64.dmg`,
   x64: `${DOWNLOAD_BASE}/Classmate-mac-x64.dmg`,
 } as const;
+
+// The iPhone app's App Store page. Empty until it's live: then the site says it's coming instead of linking nowhere.
+export const IOS_APP_URL = (process.env.NEXT_PUBLIC_IOS_APP_URL || '').trim();

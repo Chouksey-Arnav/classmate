@@ -5,7 +5,7 @@ import { boundaries, pause, resume, type Pomodoro } from './pomodoro.ts';
 import { formatWhen, parseWhen } from './when.ts';
 
 /** The nudge copy matters: "stop" and "submit" reminders should actually make a tired student act. */
-function nudge(title: string): { title: string; body: string } {
+export function nudge(title: string): { title: string; body: string } {
   if (/\b(stop|wrap up|bed|sleep)\b/i.test(title)) return { title: `⏰ ${title}`, body: 'Wrap it up. Save your work, submit what’s due, and call it a night.' };
   if (/\b(submit|turn in|due)\b/i.test(title)) return { title: `📤 ${title}`, body: 'Open it, give it one last look, and hit submit.' };
   return { title: `⏰ ${title}`, body: 'Classmate reminder. Tap to open your plan.' };

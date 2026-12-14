@@ -16,7 +16,8 @@ import { FISH_KEYS_URL, FISH_VOICES_URL } from '../../../../mobile/src/lib/voice
 import type { InboxItem, Note, Run, State, Task } from '../../shared/types.ts';
 import { NOTE_LENGTHS } from '../../shared/importance.ts';
 import { shortcutLabel } from '../../shared/accelerator.ts';
-import { ClassmateVoiceAsk, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
+import { ClassmateVoiceAsk, ClassmateVoicePage, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
+import { shortcutHowTo } from '../../shared/accelerator.ts';
 import { localDay } from '../../shared/account.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
@@ -30,7 +31,7 @@ import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle,
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 
-type Tab = 'home' | 'notes' | 'tasks' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
+type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
   {
     group: '',
@@ -44,6 +45,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
     items: [
       { id: 'notes', label: 'Notes', icon: <NotebookPen size={15} />, tip: 'Briefings, camera snaps, sketches and saved diagrams' },
       { id: 'tasks', label: 'Tasks', icon: <ListChecks size={15} />, tip: 'Your to-dos. Give one a time and Classmate reminds you' },
+      ...(CLASSMATE_VOICE_PAUSED ? [] : [{ id: 'voice' as Tab, label: 'Classmate Voice', icon: <AudioLines size={15} />, tip: 'Talk instead of type in any app, and copy what you said' }]),
     ],
   },
   {
@@ -59,7 +61,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
 const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
 type Sec = (typeof SECTIONS)[number][0];
 type Go = (t: Tab, sec?: Sec) => void;
-const TABS: Tab[] = ['home', 'notes', 'tasks', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
+const TABS: Tab[] = ['home', 'notes', 'tasks', 'voice', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
 /** "Due Mon" for day-only tasks ("essay MON"), "Fri 3:00 PM" otherwise. */
 const dueLabel = (t: Pick<Task, 'at' | 'dayOnly'>, now: Date) => {
   if (!t.at) return '';
@@ -75,6 +77,7 @@ export function AppShell() {
   const [sec, setSec] = useState<Sec>('general');
   const [noteId, setNoteId] = useState<string | null>(null);
   const [platform, setPlatform] = useState('darwin');
+  const accountOn = useAccountConfig()?.configured;
   // The launch film plays every time the window opens (skippable, and off in Settings → General).
   const [launching, setLaunching] = useState(true);
   const [introFailed, setIntroFailed] = useState(false);
@@ -111,6 +114,7 @@ export function AppShell() {
   if (!state) return null;
   const s = state.settings;
   const mac = platform === 'darwin';
+  const guest = !!accountOn && !state.account;
   // Shown once, before setup. If it couldn't play, it isn't marked seen: setup offers it again.
   if (!s.introSeen && !introFailed) return <IntroFilm onDone={(watched) => (setLaunching(false), watched ? void setSettings({ introSeen: true }) : setIntroFailed(true))} />;
   if (launching && s.launchAnimation !== false) return <LaunchSequenceOverlay darkMode={false} onEnterApp={endLaunch} />;
@@ -145,7 +149,8 @@ export function AppShell() {
                     <button onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === t.id ? 'bg-ink/[0.065] font-medium text-ink' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
                       <span className={tab === t.id ? 'text-ember' : ''}>{t.icon}</span>
                       <span className="flex-1 text-left">{t.label}</span>
-                      {t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
+                      {guest && LOCKED.includes(t.id) && <Lock size={11} className="text-ink-faint" />}
+                      {!guest && t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
                       {t.id === 'auto' && running && <span className="h-1.5 w-1.5 rounded-full bg-ember" />}
                     </button>
                   </Tip>
@@ -173,15 +178,19 @@ export function AppShell() {
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className={`drag sticky top-0 z-10 h-8 ${mac ? '' : 'hidden'}`} />
         <div className="mx-auto max-w-[880px] px-10 pb-12 pt-4">
+          {guest && (tab === 'notes' || tab === 'tasks') && <GuestBar go={go} />}
+          {guest && LOCKED.includes(tab) ? <GuestWall tab={tab} go={go} /> : <>
           {tab === 'home' && <Home state={state} go={go} openNote={openNote} mac={mac} />}
           {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
           {tab === 'tasks' && <Tasks state={state} />}
+          {tab === 'voice' && <ClassmateVoicePage state={state} mac={mac} openSettings={() => go('settings', 'cvoice')} />}
           {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
           {tab === 'links' && <Links state={state} />}
           {tab === 'logins' && <Logins state={state} />}
           {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
           {tab === 'settings' && <Settings state={state} platform={platform} sec={sec} setSec={setSec} />}
           {tab === 'pomodoro' && <PomodoroPage state={state} close={() => setTab('home')} />}
+          </>}
         </div>
       </main>
     </div>
@@ -515,9 +524,16 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">{s.wakeWord ? <>Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.</> : <>Press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app. Turn on “Hey Classmate” below to talk to it hands-free.</>}{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">{s.wakeWord ? <>Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.</> : <>Press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app. Turn on “Hey Classmate” below to talk to it hands-free.</>}{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere: {shortcutHowTo(s.voiceShortcut, mac).replace(/^\w/, (c) => c.toLowerCase())}.</>}</p>
       <UpdateBanner />
       {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'off' && !CLASSMATE_VOICE_PAUSED && (
+        <button onClick={() => go('voice')} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-ember/40">
+          <AudioLines size={16} className="shrink-0 text-ember" />
+          <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">Typing it all by hand?</b> Classmate Voice types what you say in any app, about 3× faster. Free, and it stays on your computer.</span>
+          <ChevronRight size={15} className="text-ink-faint" />
+        </button>
+      )}
       <PermissionBanner go={go} />
       <Asks state={state} openNote={openNote} go={go} />
       <QuickCapture openNote={openNote} />
@@ -878,6 +894,74 @@ function RunCard({ run, open, toggle, openNote }: { run: Run; open: boolean; tog
 }
 
 // ---------- Links ----------
+/** Links → paste everything: one big box, Classmate sorts it (names, school sites, teachers it can see). */
+function PasteLinks() {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await invoke<{ links: number; facts: number; summary: string }>('links:paste', text);
+      setMsg({ ok: true, text: `${r.summary.charAt(0).toUpperCase()}${r.summary.slice(1)}.` });
+      setText('');
+    } catch (x) {
+      setMsg({ ok: false, text: errorText(x) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Paste all your links" sub="Classes, Google Classroom, Canvas, assignment docs, your textbook: paste them all at once, in any order, with any notes around them. Classmate names each one, marks your school sites, and remembers teachers it sees (“AP Bio, Ms. Rao: https://…”)." className="mb-5">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={'AP Bio, Ms. Rao: https://classroom.google.com/c/…\nHistory essay doc https://docs.google.com/document/d/…\nhttps://myschool.instructure.com'} className={`${input} resize-y font-mono text-[12.5px] leading-relaxed`} />
+      <div className="mt-2.5 flex items-center gap-3">
+        <button className={primary} disabled={busy || !text.trim()} onClick={() => void save()}>{busy ? 'Sorting…' : 'Sort and save'}</button>
+        {msg && <span className={`text-[13px] ${msg.ok ? 'text-success' : 'text-danger'}`}>{msg.text}</span>}
+      </div>
+    </Panel>
+  );
+}
+
+/** Your school and teachers, kept in Memory so answers and Auto mode know them. Filled from what's remembered. */
+function SchoolInfo({ state }: { state: State }) {
+  const mem = state.memories.map((m) => m.text);
+  const pick = (re: RegExp) => mem.map((t) => re.exec(t)?.[1]).find(Boolean) ?? '';
+  const known = mem.map((t) => /^(.+?) teacher: (.+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m && m[1] !== 'A').map((m) => ({ name: m[1], teacher: m[2] }));
+  const [school, setSchool] = useState(() => pick(/^School: (.+)$/));
+  const [grade, setGrade] = useState(() => pick(/^Grade: (.+)$/));
+  const [classes, setClasses] = useState(() => (known.length ? known : [{ name: '', teacher: '' }]).slice(0, 12));
+  const [saved, setSaved] = useState('');
+  const set = (i: number, k: 'name' | 'teacher', v: string) => setClasses((c) => c.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <Panel title="Your school" sub="So Classmate and Auto mode know whose class is whose without asking every time. Classmate also learns these as you talk." className="mb-5">
+      <div className="grid grid-cols-[2fr_1fr] gap-2">
+        <input value={school} onChange={(e) => setSchool(e.target.value)} placeholder="School (e.g. Lincoln High)" className={input} />
+        <input value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="Grade (e.g. 11th)" className={input} />
+      </div>
+      <Label><span className="mt-3 block">Classes and teachers</span></Label>
+      <div className="space-y-2">
+        {classes.map((c, i) => (
+          <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+            <input value={c.name} onChange={(e) => set(i, 'name', e.target.value)} placeholder="Class (e.g. AP Bio)" className={input} />
+            <input value={c.teacher} onChange={(e) => set(i, 'teacher', e.target.value)} placeholder="Teacher (e.g. Ms. Rao)" className={input} />
+            <button aria-label="Remove class" className={iconBtn} onClick={() => setClasses((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : [{ name: '', teacher: '' }]))}><X size={14} /></button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
+        {classes.length < 12 && <button className={ghost} onClick={() => setClasses((x) => [...x, { name: '', teacher: '' }])}><Plus size={14} />Add a class</button>}
+        <button className={primary} onClick={async () => {
+          const n = await invoke<number>('school:save', { school, grade, classes: classes.filter((c) => c.name.trim()) });
+          setSaved(n ? 'Saved. Classmate will remember.' : 'Nothing to save yet.');
+          setTimeout(() => setSaved(''), 3000);
+        }}>Save</button>
+        {saved && <span className="text-[13px] text-ink-muted">{saved}</span>}
+      </div>
+    </Panel>
+  );
+}
+
 function Links({ state }: { state: State }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -885,7 +969,10 @@ function Links({ state }: { state: State }) {
   const [err, setErr] = useState('');
   return (
     <>
-      <PageHeader title="Links" sub="Say “Hey Classmate, save this link as TED Talk” on any page, then “open TED Talk” any time. Mark your school sites (Canvas, Google Classroom, your textbook) as School: Auto mode goes straight to them instead of searching." />
+      <PageHeader title="Links" sub="Paste your school links once and Auto mode goes straight to them. Say “open <name>” any time to jump back." />
+      <PasteLinks />
+      <SchoolInfo state={state} />
+      <Label>Add one link</Label>
       <form
         className="mb-5 grid grid-cols-[1fr_2fr_auto_auto] gap-2"
         onSubmit={async (e) => {
@@ -1721,6 +1808,54 @@ type Device = { id: string; platform: string; appVersion: string | null; created
 const GRADE_LABEL: Record<string, string> = { '6': '6th grade', '7': '7th grade', '8': '8th grade', '9': '9th grade (freshman)', '10': '10th grade (sophomore)', '11': '11th grade (junior)', '12': '12th grade (senior)', college: 'College', other: 'Something else' };
 const PLATFORM_LABEL: Record<string, string> = { mac: 'Mac', windows: 'Windows PC', linux: 'Linux', web: 'Web browser' };
 
+// ---------- guests: Notes and Tasks only; everything else asks for a free account ----------
+const LOCKED: Tab[] = ['home', 'inbox', 'voice', 'auto', 'links', 'logins'];
+const WALL: Partial<Record<Tab, { title: string; line: string }>> = {
+  home: { title: 'Make your free account to start', line: 'Right now you’re a guest: Notes and Tasks work, and that’s it. Your account turns on the rest.' },
+  inbox: { title: 'Notifications need an account', line: 'What Classmate finished, and anything it needs from you, shows up here once you’re signed in.' },
+  voice: { title: 'Classmate Voice needs an account', line: 'Talk instead of type in any app, about 3× faster. It still runs on your computer; the account just turns it on.' },
+  auto: { title: 'Auto mode needs an account', line: 'Hand Classmate an assignment and walk away: it finds the work, opens the doc and does the busywork.' },
+  links: { title: 'Links need an account', line: 'Paste all your school links once and Auto mode goes straight to them.' },
+  logins: { title: 'Logins need an account', line: 'Save your school sign-ins (encrypted on this computer) so Auto mode can get into Classroom and Canvas.' },
+};
+const UNLOCKS = [
+  ['Ask Classmate anything', 'Say “Hey Classmate” or use the shortcut from any app.'],
+  ['Auto mode', 'Hand off an assignment and walk away.'],
+  ['Classmate Voice', 'Talk instead of type, anywhere.'],
+  ['Your iPhone and the web', 'Tasks and your timer stay the same everywhere you sign in.'],
+  ['Quizzes, links, logins, notifications', 'All of it, free.'],
+] as const;
+
+function GuestWall({ tab, go }: { tab: Tab; go: Go }) {
+  const cfg = useAccountConfig();
+  const w = WALL[tab] ?? WALL.home!;
+  return (
+    <>
+      <PageHeader title={w.title} sub={w.line} />
+      <div className="mb-5 grid gap-x-6 gap-y-2.5 rounded-2xl border border-line bg-surface px-5 py-4 sm:grid-cols-2">
+        {UNLOCKS.map(([t, d]) => (
+          <div key={t} className="flex items-start gap-2.5"><Check size={14} className="mt-0.5 shrink-0 text-ember" /><div className="text-[13px] leading-snug"><b className="font-medium text-ink">{t}.</b> <span className="text-ink-muted">{d}</span></div></div>
+        ))}
+      </div>
+      {cfg && <SignIn site={cfg.site} />}
+      <p className="mt-4 text-[12.5px] text-ink-faint">
+        Not now? <button className="font-medium text-ink underline decoration-line underline-offset-2" onClick={() => go('notes')}>Keep using Notes</button> and <button className="font-medium text-ink underline decoration-line underline-offset-2" onClick={() => go('tasks')}>Tasks</button> as a guest. Under 13? Accounts are 13+, so Notes and Tasks are what you get for now.
+      </p>
+    </>
+  );
+}
+
+/** The one-line reminder on the pages a guest can use. */
+function GuestBar({ go }: { go: Go }) {
+  return (
+    <button onClick={() => go('home')} className="mb-5 flex w-full items-center gap-3 rounded-xl border border-ember/25 bg-ember-soft/40 px-4 py-2.5 text-left transition hover:border-ember/50">
+      <Lock size={14} className="shrink-0 text-ember" />
+      <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">You’re using Classmate as a guest.</b> Make a free account to ask Classmate, use Auto mode, Classmate Voice and sync to your iPhone.</span>
+      <span className="text-[12.5px] font-medium text-ember">Make my account</span>
+    </button>
+  );
+}
+
 function useAccountConfig() {
   const [c, setC] = useState<{ configured: boolean; site: string } | null>(null);
   useEffect(() => void invoke<{ configured: boolean; site: string }>('account:configured').then(setC), []);
@@ -1793,7 +1928,7 @@ function SignIn({ site }: { site: string }) {
                 <button key={v} type="button" onClick={() => setAge(v)} className={`rounded-[9px] border px-3.5 py-2 text-[13px] ${age === v ? 'border-ember bg-ember-soft font-medium text-ink' : 'border-line text-ink-muted hover:text-ink'}`}>{l}</button>
               ))}
             </div>
-            {age === 'under13' && <div className="mt-2 text-[12.5px] leading-relaxed text-ink-muted">Classmate accounts are for students 13 and older. You can still use everything on this computer without one: just skip this step.</div>}
+            {age === 'under13' && <div className="mt-2 text-[12.5px] leading-relaxed text-ink-muted">Classmate accounts are for students 13 and older. You can still use Notes and Tasks on this computer without one: continue as a guest.</div>}
           </div>
           <label className="flex items-start gap-2.5 text-[13px] leading-relaxed text-ink-muted">
             <input type="checkbox" className="mt-1" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
@@ -1926,7 +2061,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
               <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
             </>
           )}
-          {cur === 'account' && (<><PageHeader title="Make your Classmate account" sub="Optional. Your tasks, timer, settings and focus time show up on your iPhone and on the web too. Your notes and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
+          {cur === 'account' && (<><PageHeader title="Make your free Classmate account" sub="It’s what turns Classmate on: asking it anything, Auto mode, Classmate Voice, and your tasks and timer on your iPhone and the web. Your notes and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
           {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="A free Gemini key runs everything, Auto mode included. Claude is optional." /><AiSettings state={state} /></>)}
           {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
           {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}
@@ -1943,8 +2078,9 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           )}
           <div className="mt-8 flex items-center gap-2">
             {step > 0 && <button className={ghost} onClick={() => go(step - 1)}>Back</button>}
-            <button className={accent} onClick={() => { if (cur === 'name' && name.trim()) void setSettings({ name: name.trim() }); next(); }}>{cur === 'ready' ? 'Start using Classmate' : 'Continue'}<ArrowRight size={14} /></button>
-            {cur !== 'name' && cur !== 'ready' && <button className="px-3 text-[13px] text-ink-faint hover:text-ink" onClick={next}>Skip for now</button>}
+            {(cur !== 'account' || state.account) && <button className={accent} onClick={() => { if (cur === 'name' && name.trim()) void setSettings({ name: name.trim() }); next(); }}>{cur === 'ready' ? 'Start using Classmate' : 'Continue'}<ArrowRight size={14} /></button>}
+            {cur === 'account' && !state.account && <button className="px-3 text-[13px] text-ink-faint hover:text-ink" onClick={next}>Continue as a guest (Notes and Tasks only)</button>}
+            {cur !== 'name' && cur !== 'ready' && cur !== 'account' && <button className="px-3 text-[13px] text-ink-faint hover:text-ink" onClick={next}>Skip for now</button>}
           </div>
         </div>
       </main>

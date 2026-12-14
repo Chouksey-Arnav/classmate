@@ -8,7 +8,7 @@
 // Never once the app was downloaded from this browser in the last day (then it says "open the app" instead, briefly).
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from '@/components/landing/Download';
+import { GetApp, getAppTitle, useDevice } from '@/components/landing/GetApp';
 
 const FIRST_MS = 6_000;
 const AGAIN_MS = 90_000;
@@ -18,7 +18,11 @@ type Reason = { title: string; body: string } | null;
 
 const DEFAULT: NonNullable<Reason> = {
   title: 'Classmate works in the app.',
-  body: 'The web is just your account. Say “Hey Classmate” from any app, talk instead of type with Classmate Voice, let Auto mode do the setup while you’re away, and get real notes and quizzes: all of it is in the free Mac app.',
+  body: 'The web is just your tasks, timer and account. Say “Hey Classmate” from any app, talk instead of type with Classmate Voice, let Auto mode do the setup while you’re away, and get real notes and quizzes: all of it is in the free Mac app.',
+};
+const PHONE: NonNullable<Reason> = {
+  title: 'Download the phone app.',
+  body: 'Classmate on your iPhone: ask it anything, snap your homework, and plan your week. The web only has your tasks and timer.',
 };
 
 /** Open the popup from anywhere on the page (a locked feature, a "Try it" button). */
@@ -28,6 +32,8 @@ export function openDownload(feature?: { title: string; body: string }) {
 
 export function DownloadNudge() {
   const path = usePathname() ?? '/';
+  const device = useDevice();
+  const phone = device === 'iphone' || device === 'ipad';
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<Reason>(null);
   const timer = useRef<number | null>(null);
@@ -76,22 +82,24 @@ export function DownloadNudge() {
   }, [open, close]);
 
   if (!open || skip) return null;
-  const r = reason ?? DEFAULT;
+  const r = reason ?? (phone ? PHONE : DEFAULT);
   return (
     <div className="nudge-backdrop" onClick={close} role="presentation">
       <div className="nudge" role="dialog" aria-modal="true" aria-labelledby="nudge-title" onClick={(e) => e.stopPropagation()}>
         <button className="nudge-x" onClick={close} aria-label="Close">×</button>
-        <div className="nudge-badge">Free for Mac</div>
+        <div className="nudge-badge">{phone ? 'For iPhone' : device === 'android' ? getAppTitle(device) : 'Free for Mac'}</div>
         <h2 id="nudge-title" className="nudge-title">{r.title}</h2>
         <p className="nudge-body">{r.body}</p>
-        <ul className="nudge-list">
-          <li><b>Hey Classmate</b> from any app, out loud</li>
-          <li><b>Classmate Voice</b>: talk, and it types for you, on your computer only</li>
-          <li><b>Auto mode</b> opens the links, reads the articles and sets up the work</li>
-          <li><b>Notes and quizzes</b> built from what you’re studying</li>
-        </ul>
+        {!phone && (
+          <ul className="nudge-list">
+            <li><b>Hey Classmate</b> from any app, out loud</li>
+            <li><b>Classmate Voice</b>: talk, and it types for you, on your computer only</li>
+            <li><b>Auto mode</b> opens the links, reads the articles and sets up the work</li>
+            <li><b>Notes and quizzes</b> built from what you’re studying</li>
+          </ul>
+        )}
         <div onClick={() => rememberDownload()}>
-          <Download />
+          <GetApp />
         </div>
         <button className="nudge-later" onClick={close}>Keep browsing</button>
       </div>

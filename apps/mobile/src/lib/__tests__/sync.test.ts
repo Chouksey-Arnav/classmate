@@ -218,6 +218,32 @@ test('sync: tasks the server never had (a reset) are sent again, not deleted', a
   assert.equal(fresh.tasks.get('task000001')?.title, 'Kept');
 });
 
+test('sync: a device that missed many changes pulls page after page in one sync, skipping none', async () => {
+  const s = new Server();
+  const mac = new Device(s);
+  const phone = new Device(s);
+  await phone.engine.sync();
+  for (let i = 0; i < 25; i++) mac.add(`task${String(i).padStart(6, '0')}`, `Task ${i}`);
+  await mac.engine.sync();
+  // The server's rule (cm_sync_pull): a full page reports the seq of its last row and more = true.
+  const tr = s.transport();
+  let pulls = 0;
+  (phone.engine as unknown as { transport: Transport }).transport = {
+    ...tr,
+    pull: async (since) => {
+      pulls++;
+      const all = await tr.pull(since);
+      if (all.tasks.length <= 10) return { ...all, more: false };
+      const page = all.tasks.slice(0, 10);
+      return { ...all, tasks: page, more: true, seq: s.tasks.get(page.at(-1)!.id)!.seq } as PullResult;
+    },
+  };
+  await phone.engine.sync();
+  assert.equal(phone.list.length, 25);
+  assert.equal(pulls, 3);
+  assert.equal(phone.m.cursor, s.seq);
+});
+
 test('sync: a big first sync goes up in batches the server accepts', async () => {
   const s = new Server();
   const mac = new Device(s);

@@ -28,6 +28,19 @@ export async function scheduleAt(at: number, title: string, body: string): Promi
   }).catch(() => null);
 }
 
+/** For reminders that arrive from another device: never asks for permission (that's asked at the moment the student
+ *  sets a reminder here), just schedules if it's already allowed. */
+export async function scheduleIfAllowed(at: number, title: string, body: string): Promise<string | null> {
+  if (at <= Date.now() + 1000) return null;
+  const cur = granted ?? (await Notifications.getPermissionsAsync().catch(() => null))?.granted ?? false;
+  if (!cur) return null;
+  granted = true;
+  return Notifications.scheduleNotificationAsync({
+    content: { title, body, sound: true },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at) },
+  }).catch(() => null);
+}
+
 export async function cancel(ids: (string | null | undefined)[]) {
   await Promise.all(ids.filter((x): x is string => !!x).map((i) => Notifications.cancelScheduledNotificationAsync(i).catch(() => {})));
 }

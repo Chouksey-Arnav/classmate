@@ -2,6 +2,7 @@
 // One field takes anything ("bio test fri 8am", "remind me at 9 to stop", "pomodoro 50/10", "timer 10 min").
 // Every reminder and phase change is a local notification, so it works with the app closed.
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Chip, Eyebrow, Title } from '@/components/ui';
@@ -32,6 +33,7 @@ export default function Plan() {
   const tasks = useStore((s) => s.tasks);
   const pomodoro = useStore((s) => s.pomodoro);
   const timer = useStore((s) => s.timer);
+  const signedIn = useStore((s) => !!s.account);
   const [text, setText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -68,6 +70,12 @@ export default function Plan() {
     <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
       <Eyebrow>Plan</Eyebrow>
       <Title>What’s on your plate?</Title>
+      {!signedIn && (
+        <Pressable onPress={() => router.push('/account')} accessibilityRole="button" style={styles.syncNudge}>
+          <Text style={styles.syncNudgeText}>Use Classmate on your Mac? Sign in to see the same tasks and timer here.</Text>
+          <Text style={styles.syncNudgeCta}>Sign in</Text>
+        </Pressable>
+      )}
 
       <TextInput
         value={text}
@@ -213,6 +221,9 @@ function group(tasks: Task[], now: number): [string, Task[]][] {
 }
 
 const styles = StyleSheet.create({
+  syncNudge: { flexDirection: 'row', alignItems: 'center', gap: space(3), borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, padding: space(3), backgroundColor: colors.surface },
+  syncNudgeText: { flex: 1, fontFamily: fonts.regular, fontSize: 13, color: colors.inkMuted, lineHeight: 18 },
+  syncNudgeCta: { fontFamily: fonts.semibold, fontSize: 13, color: colors.ember },
   wrap: { padding: space(5), gap: space(3), paddingBottom: space(16) },
   input: {
     minHeight: 50,

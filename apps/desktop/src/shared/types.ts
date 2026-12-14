@@ -180,6 +180,8 @@ export type State = {
   account?: import('./account.ts').AccountInfo | null;
   /** Finished Pomodoro blocks waiting to be sent (offline, or the server was down). */
   accountQueue?: import('./account.ts').FocusSession[];
+  /** Classmate Voice: the last 7 things dictated, newest first. On this computer only, never synced. */
+  dictations?: { id: string; text: string; at: number }[];
   /** Tasks + timer sync with the account (main/sync.ts): the server's cursor and what was last agreed. */
   syncMeta?: import('../../../mobile/src/lib/sync/engine.ts').SyncMeta;
 };

@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // Classmate on the web lives at /web (it was /app). Old links and bookmarks still land there.
+  redirects() {
+    return [{ source: '/app', destination: '/web', permanent: false }];
+  },
 };
 
 export default nextConfig;

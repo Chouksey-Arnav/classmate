@@ -32,8 +32,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Built on an Intel Mac: GitHub's Apple Silicon runners ran out of capacity (Dec 14 2026: every job sat in the queue
+  # for 30+ minutes, then was dropped), which held back every build and every release. electron-builder makes both
+  # DMGs on either kind of Mac (no native code is compiled), so the build doesn't need Apple Silicon. The Apple Silicon
+  # app is still opened on a real Apple Silicon Mac by the arm64-launch job below, whenever GitHub has one free.
   dmg:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
       run:
@@ -91,10 +95,11 @@ jobs:
             lipo -archs "$app/Contents/MacOS/Classmate"
             hdiutil detach "$mnt" >/dev/null
           done
-          # The arm64 build must actually start on this (Apple Silicon) runner: launch it, give it 15s, make sure it
-          # didn't crash on startup (missing signature, library validation, a bad main bundle).
+          # The build for this runner's chip must actually start: launch it, give it 15s, make sure it didn't crash on
+          # startup (missing signature, library validation, a bad main bundle). The other chip: the arm64-launch job.
+          host=$(uname -m); [ "$host" = x86_64 ] && host=x64
           mnt=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/Classmate-mac-arm64.dmg >/dev/null
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/Classmate-mac-$host.dmg" >/dev/null
           cp -R "$mnt/Classmate.app" "$RUNNER_TEMP/"
           hdiutil detach "$mnt" >/dev/null
           "$RUNNER_TEMP/Classmate.app/Contents/MacOS/Classmate" > "$RUNNER_TEMP/launch.log" 2>&1 &
@@ -140,11 +145,12 @@ jobs:
           '
           apps="$RUNNER_TEMP/Apps"; mkdir -p "$apps"
           mnt=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/Classmate-mac-arm64.dmg >/dev/null
+          host=$(uname -m); [ "$host" = x86_64 ] && host=x64
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/Classmate-mac-$host.dmg" >/dev/null
           ditto "$mnt/Classmate.app" "$apps/Classmate.app"
           hdiutil detach "$mnt" >/dev/null
           touch "$apps/Classmate.app/OLD_MARKER"
-          cp dist/Classmate-mac-arm64.dmg "$RUNNER_TEMP/update.dmg"
+          cp "dist/Classmate-mac-$host.dmg" "$RUNNER_TEMP/update.dmg"
           sleep 3 & fake=$!
           code=0; bash "$RUNNER_TEMP/install.sh" "$fake" "$RUNNER_TEMP/update.dmg" "$apps/Classmate.app" 0 "$RUNNER_TEMP/install.log" || code=$?
           cat "$RUNNER_TEMP/install.log"
@@ -186,4 +192,32 @@ jobs:
           else
             gh release create "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json \
               --target "$GITHUB_SHA" --title "Classmate for Mac $version" --notes "$notes" --latest
+          fi
+
+  # The Apple Silicon app must start on a real Apple Silicon Mac, the same 15-second check as above. Separate so a
+  # shortage of these runners never holds back the build or a release; it reports as its own check.
+  arm64-launch:
+    needs: dmg
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Classmate-mac-dmg
+          path: dist
+      - name: Open the Apple Silicon app
+        run: |
+          set -euo pipefail
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/Classmate-mac-arm64.dmg >/dev/null
+          cp -R "$mnt/Classmate.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mnt" >/dev/null
+          codesign --verify --deep --strict "$RUNNER_TEMP/Classmate.app"
+          "$RUNNER_TEMP/Classmate.app/Contents/MacOS/Classmate" > "$RUNNER_TEMP/launch.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Classmate (Apple Silicon) is running after 15s"; kill "$pid" || true
+          else
+            echo "Classmate exited during startup:"; cat "$RUNNER_TEMP/launch.log"; exit 1
           fi

@@ -11,6 +11,7 @@ import { POLICY } from '../shared/agentPolicy.ts';
 import { desktopSystemPrompt } from '../shared/prompts.ts';
 import { COMMITTING, needsStudent } from '../shared/safety.ts';
 import { SCREEN_TOOL_NAMES, SCREEN_TOOLS, toComputerActions, toGeminiSchema, trimScreenshots, turnIntent, type FunctionDecl } from '../shared/geminiActions.ts';
+import { KEEP_WORKING, textOnlyTurn } from '../shared/agentTurn.ts';
 import { Agent, CUSTOM_TOOLS } from './agent.ts';
 import { ClassmateError, GEMINI_SAFETY, geminiFetch } from './ai.ts';
 import { captureScreen } from './screen.ts';
@@ -39,7 +40,7 @@ export class GeminiAgent extends Agent {
     const keepPhotos = new Set<unknown>();
     const contents: Content[] = [{ role: 'user', parts: [{ text: this.run.task }, await this.screenshotPart()] }];
     let summary = '';
-    let calledAnything = false;
+    let nudges = 0;
     let model: string | undefined; // the model this run is on (it moves only if that one hits its limit)
 
     for (let turn = 0; turn < policy.maxSteps && !this.stopped; turn++) {
@@ -81,12 +82,24 @@ export class GeminiAgent extends Agent {
       if (narration) this.hooks.step({ kind: 'say', text: narration });
       const calls = content.parts.filter((p) => p.functionCall).map((p) => p.functionCall as { name: string; args?: Record<string, unknown> });
       if (!calls.length) {
-        summary = narration;
-        if (calledAnything) break;
-        contents.push({ role: 'user', parts: [{ text: 'Use the tools to do the task, then call finish.' }] });
+        // Words and no action never end the job by themselves (shared/agentTurn.ts).
+        const next = textOnlyTurn(narration, nudges);
+        if (next.kind === 'end') {
+          summary = narration;
+          break;
+        }
+        if (next.kind === 'ask') {
+          this.hooks.step({ kind: 'ask', text: next.question });
+          const answer = await this.askStudent(next.question);
+          if (this.stopped) break;
+          contents.push({ role: 'user', parts: [{ text: `The student answered: ${answer}\n\n${KEEP_WORKING}` }, await this.screenshotPart()] });
+        } else {
+          nudges++;
+          contents.push({ role: 'user', parts: [{ text: next.message }] });
+        }
         continue;
       }
-      calledAnything = true;
+      nudges = 0;
 
       // Same hard stop as the Claude loop: a "final" step (submit, send, buy, delete, start a quiz) waits for a yes.
       const shot = this.shot;

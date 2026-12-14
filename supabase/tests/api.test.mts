@@ -7,7 +7,7 @@ const c = new pg.Client({ host: process.env.PGHOST ?? '/var/tmp/cmpg', port: Num
 await c.connect();
 await c.query('truncate public.accounts, public.otp_codes, public.signup_tickets, public.rate_events cascade');
 await c.query('set role service_role');
-const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+const rpcNow = async (fn: string, args: Record<string, unknown> = {}) => {
   const keys = Object.keys(args);
   const vals = keys.map((k) => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
   const named = keys.map((k, i) => `${k} => $${i + 1}`).join(', ');
@@ -16,6 +16,10 @@ const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
     return { data: (await c.query(`select public.${fn}(${named}) as r`, vals)).rows[0].r, error: null };
   } catch (e) { return { data: null, error: { message: (e as Error).message } }; }
 };
+// Like supabase-js's db.rpc(): a thenable builder, not a Promise (no .catch / .finally). The live API returned 500 on
+// every wrong code because app.ts called .catch on it.
+const rpc = (fn: string, args: Record<string, unknown> = {}) =>
+  ({ then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => rpcNow(fn, args).then(ok, bad) }) as unknown as ReturnType<typeof rpcNow>;
 let inbox: { to: string; subject: string }[] = [];
 const mail = { configured: true, send: async (to: string, m: { subject: string }) => (inbox.push({ to, subject: m.subject }), true) };
 const logs: string[] = [];
@@ -96,6 +100,22 @@ r = await call('POST', '/me/sync', { timer: { data: null, updatedAt: Date.now() 
 r = await call('GET', '/me/sync?since=0', undefined, tok); assert.equal(r.body.timer.data, null);
 // a cursor from the future (restored server) starts over
 r = await call('GET', '/me/sync?since=999999', undefined, tok); assert.equal(r.body.reset, true);
+// pages: a device that was away while 6000 rows changed gets 5000, a cursor at the last one and more = true, then the
+// other 1000; before, it got 5000 and the account's latest seq, skipping 1000 rows for good
+{
+  r = await call('GET', '/me/sync?since=0', undefined, tok); const before = r.body.seq as number; assert.equal(r.body.more, false);
+  await c.query(`reset role;
+    insert into public.sync_tasks (account_id, id, title, created_at, updated_at, deleted, seq)
+      select a.id, 'bulk' || lpad(g::text, 6, '0'), '', 1, 1, true, a.sync_seq + g from public.accounts a, generate_series(1, 6000) g;
+    update public.accounts set sync_seq = sync_seq + 6000;
+    set role service_role`);
+  r = await call('GET', `/me/sync?since=${before}`, undefined, tok);
+  assert.equal(r.body.tasks.length, 5000); assert.equal(r.body.more, true); assert.equal(r.body.seq, before + 5000);
+  r = await call('GET', `/me/sync?since=${r.body.seq}`, undefined, tok);
+  assert.equal(r.body.tasks.length, 1000); assert.equal(r.body.more, false); assert.equal(r.body.seq, before + 6000);
+  assert.equal(r.body.tasks.at(-1).id, 'bulk006000');
+  await c.query("reset role; delete from public.sync_tasks where id like 'bulk%'; set role service_role");
+}
 r = await call('GET', '/me/sync', undefined); assert.equal(r.status, 401);
 // iPhone sign-ins are a platform
 await age();

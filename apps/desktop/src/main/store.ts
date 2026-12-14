@@ -54,14 +54,15 @@ const DEFAULTS: State = {
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 5,
+    layoutVersion: 6,
     browsersAsked: false,
     googleScopes: '',
     classroomSync: true,
     autoProvider: 'gemini',
     classmateVoice: 'unasked',
     classmateVoiceModel: 'parakeet-v2',
-    voiceShortcut: 'Alt+Shift+D',
+    // Tap Shift twice (main/modTaps.ts). Linux has no watcher, so it keeps a key combo.
+    voiceShortcut: process.platform === 'linux' ? 'Alt+Shift+D' : 'DoubleTap:Shift',
     stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
     tasksShortcut: 'Alt+Shift+T',
     geminiModels: { ...GEMINI_DEFAULTS },
@@ -121,6 +122,11 @@ export function loadStore(dir = app.getPath('userData')): State {
       if ((state.settings.layoutVersion ?? 4) < 5) {
         if (!state.settings.onboarded && state.settings.onboardingStep >= 1) state.settings.onboardingStep += 1;
         state.settings.layoutVersion = 5;
+      }
+      // v6: Classmate Voice is "tap Shift twice" by default. Only the old default moves; a shortcut they picked stays.
+      if ((state.settings.layoutVersion ?? 5) < 6) {
+        if (state.settings.voiceShortcut === 'Alt+Shift+D') state.settings.voiceShortcut = DEFAULTS.settings.voiceShortcut;
+        state.settings.layoutVersion = 6;
       }
       if (!isParakeetId(state.settings.classmateVoiceModel)) state.settings.classmateVoiceModel = 'parakeet-v2';
       // A quiz still "generating" when the app quit will never finish.
