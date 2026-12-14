@@ -13,12 +13,14 @@
 //   POST /me/usage      {day, answers, light, standard, heavy, tokens, autoRuns}
 //   GET  /me/devices    DELETE /me/devices/:id
 //   GET  /me/export     DELETE /me {confirm: "DELETE"}
-//   GET  /config
-import { cleanFocus, cleanSettings, cleanUsage, cleanVersion, codeEmail, isAgeBand, isCode, isGrade, isPlatform, normEmail, TERMS_VERSION } from './rules.ts';
+//   GET  /me/sync?since=N                                        → {seq, reset, channel, tasks, timer}
+//   POST /me/sync       {tasks?: [...], timer?: {data, updatedAt}}  → {seq, applied}
+//   GET  /config                                                 → {termsVersion, minDesktopVersion, realtime}
+import { cleanFocus, cleanSettings, cleanTasks, cleanTimerChange, cleanUsage, cleanVersion, codeEmail, isAgeBand, isCode, isGrade, isPlatform, normEmail, TERMS_VERSION } from './rules.ts';
 
 export type Rpc = (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
 export type Mailer = { configured: boolean; send(to: string, mail: { subject: string; text: string; html: string }): Promise<boolean> };
-export type Deps = { rpc: Rpc; mail: Mailer; log?: (msg: string) => void };
+export type Deps = { rpc: Rpc; mail: Mailer; log?: (msg: string) => void; realtime?: { url: string; key: string } | null };
 
 const MAX_BODY = 64 * 1024;
 const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
@@ -82,6 +84,13 @@ async function auth(req: Request, deps: Deps): Promise<Authed> {
 
 const RETRY: Record<string, number> = { too_soon: 429, too_many: 429 };
 
+/** The auth log (auth_events): what happened and on which platform, never who by email or from which IP.
+ *  A log that can't be written never fails the sign-in itself. */
+async function authLog(deps: Deps, kind: string, platform: string | null) {
+  const { error } = await deps.rpc('cm_log', { p_kind: kind, p_platform: platform }).catch((e: Error) => ({ error: { message: e.message } }));
+  if (error) deps.log?.(`auth log ${kind} failed: ${error.message}`);
+}
+
 export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string } = {}): Promise<Response> {
   try {
     const url = new URL(req.url);
@@ -92,7 +101,8 @@ export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string
 
     if (route === 'GET /config') {
       const c = (await call<Record<string, unknown>>(deps, 'cm_config')) ?? {};
-      return json(200, { termsVersion: TERMS_VERSION, minDesktopVersion: c.min_desktop_version ?? null });
+      // The Realtime address + publishable key (public by design) for the "something changed" pings.
+      return json(200, { termsVersion: TERMS_VERSION, minDesktopVersion: c.min_desktop_version ?? null, realtime: deps.realtime ?? null });
     }
 
     if (route === 'POST /auth/start') {
@@ -101,7 +111,10 @@ export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string
       if (!email) return err(400, 'bad_email');
       if (!deps.mail.configured) return err(503, 'email_not_configured');
       const r = await call<{ ok?: boolean; code?: string; error?: string; retry_after?: number }>(deps, 'cm_otp_start', { p_email: email, p_ip: clientIp(req, opts.proxyKey) });
-      if (r.error) return err(RETRY[r.error] ?? 400, r.error, { retryAfter: r.retry_after ?? 60 });
+      if (r.error) {
+        await authLog(deps, 'rate_limited', null);
+        return err(RETRY[r.error] ?? 400, r.error, { retryAfter: r.retry_after ?? 60 });
+      }
       const sent = await deps.mail.send(email, codeEmail(r.code!));
       if (!sent) return err(502, 'email_failed');
       return json(200, { ok: true });
@@ -117,7 +130,11 @@ export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string
       const r = await call<{ token?: string; account_id?: string; signup_ticket?: string; error?: string; tries_left?: number }>(deps, 'cm_otp_verify', {
         p_email: email, p_code: b.code, p_ip: clientIp(req, opts.proxyKey), p_platform: platform, p_version: cleanVersion(b.version),
       });
-      if (r.error) return err(r.error === 'too_many' ? 429 : 400, r.error, r.tries_left !== undefined ? { triesLeft: r.tries_left } : {});
+      if (r.error) {
+        const kind = { wrong_code: 'code_wrong', expired: 'code_expired', too_many_tries: 'code_locked', too_many: 'rate_limited' }[r.error];
+        if (kind) await authLog(deps, kind, platform);
+        return err(r.error === 'too_many' ? 429 : 400, r.error, r.tries_left !== undefined ? { triesLeft: r.tries_left } : {});
+      }
       if (r.signup_ticket) return json(200, { signupTicket: r.signup_ticket });
       return json(200, { token: r.token, me: await call(deps, 'cm_me', { p_account: r.account_id }) });
     }
@@ -174,6 +191,18 @@ export async function handle(req: Request, deps: Deps, opts: { proxyKey?: string
       if (!u) return err(400, 'bad_usage');
       await call(deps, 'cm_usage_put', { p_account: a.account, p_day: u.day, p_answers: u.answers, p_light: u.light, p_standard: u.standard, p_heavy: u.heavy, p_tokens: u.tokens, p_auto: u.autoRuns });
       return json(200, { ok: true });
+    }
+
+    if (route === 'GET /me/sync') {
+      const since = Number(new URL(req.url).searchParams.get('since') ?? 0);
+      return json(200, await call(deps, 'cm_sync_pull', { p_account: a.account, p_since: Number.isSafeInteger(since) && since >= 0 ? since : 0 }));
+    }
+    if (route === 'POST /me/sync') {
+      const b = await body(req);
+      const tasks = cleanTasks(b.tasks);
+      const timer = cleanTimerChange(b.timer);
+      if (!tasks.length && !timer) return json(200, { seq: null, applied: 0 });
+      return json(200, await call(deps, 'cm_sync_push', { p_account: a.account, p_tasks: tasks, p_timer: timer }));
     }
 
     if (route === 'GET /me/devices') return json(200, { devices: await call(deps, 'cm_devices', { p_account: a.account, p_current: a.session }) });

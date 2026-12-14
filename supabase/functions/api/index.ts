@@ -27,9 +27,21 @@ if (!key) {
 }
 const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
+// The publishable (anon) key is public by design: it's what every Supabase web page ships. Devices use it only to
+// listen for the empty "changed" pings on their account's secret channel (migration classmate_sync).
+let anon = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+if (!anon) {
+  try {
+    anon = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default ?? '';
+  } catch {
+    anon = '';
+  }
+}
+const realtime = url && anon ? { url: url.replace(/^http/, 'ws') + '/realtime/v1/websocket', key: anon } : null;
+
 const smtp = smtpConfig((k) => Deno.env.get(k));
 const mail = smtpMailer(smtp, (opts) => nodemailer.createTransport(opts), (m) => console.error(m));
 
 Deno.serve((req) =>
-  handle(req, { rpc: (fn, args) => db.rpc(fn, args) as unknown as ReturnType<Parameters<typeof handle>[1]['rpc']>, mail, log: (m) => console.error(m) }, { proxyKey: Deno.env.get('PROXY_KEY') || undefined }),
+  handle(req, { rpc: (fn, args) => db.rpc(fn, args) as unknown as ReturnType<Parameters<typeof handle>[1]['rpc']>, mail, log: (m) => console.error(m), realtime }, { proxyKey: Deno.env.get('PROXY_KEY') || undefined }),
 );

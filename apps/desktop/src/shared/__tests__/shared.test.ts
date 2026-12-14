@@ -48,13 +48,51 @@ test('intents: links, open, reminders, memory', () => {
 });
 
 test('intents: auto needs the word or an away hint; act is for on-screen chores; screen reads the screen', () => {
-  assert.deepEqual(p('auto mode: organize my bio notes'), { kind: 'auto', task: 'organize my bio notes' });
+  assert.deepEqual(p('auto mode: organize my bio notes'), { kind: 'auto', task: 'organize my bio notes', direct: true });
   assert.equal(p('take care of my history reading notes while I shower').kind, 'auto');
   assert.equal(p('scroll down').kind, 'act');
   assert.equal(p('click the submit button').kind, 'act');
   assert.equal(p('look at my screen and help me with this question').kind, 'screen');
   assert.equal(p('what is osmosis').kind, 'ask');
   assert.equal(p('define photosynthesis').kind, 'ask');
+});
+
+test('intents: real homework requests reach Auto mode, never the chat model', () => {
+  // These used to go to the chat model, which can only talk: the hands never moved.
+  for (const t of ['do my homework', 'can you do my assignment', 'write my essay for me', 'complete my Classroom assignment', 'finish my english essay on google docs', 'fill out this worksheet for me', 'do this for me']) {
+    const r = p(t);
+    assert.equal(r.kind, 'auto', t);
+    assert.ok(!('direct' in r && r.direct), `${t}: inferred, so it asks once`);
+  }
+  // "open X and do Y" is a job, not an app called "X and do Y".
+  assert.equal(p('open google docs and write my essay').kind, 'auto');
+  assert.deepEqual(p('open spotify'), { kind: 'open', target: 'spotify' });
+  // Said "Auto" themselves: starts straight away; with no job yet it asks what to do.
+  assert.deepEqual(p('use auto mode to finish my homework'), { kind: 'auto', task: 'finish my homework', direct: true });
+  assert.deepEqual(p('turn on auto mode'), { kind: 'auto', task: '', direct: true });
+  assert.deepEqual(p('start auto mode'), { kind: 'auto', task: '', direct: true });
+  // Still a question for the tutor, not Auto.
+  for (const t of ['help me with my homework', 'explain my homework', 'what is my homework', 'do I have homework']) assert.equal(p(t).kind, 'ask', t);
+});
+
+test('intents: timers and tasks never wait on the model', () => {
+  for (const [t, m] of [['set a timer for ten minutes', 10], ['set a timer for one hour', 60], ['start a timer for five minutes', 5], ['set an alarm for 10 minutes', 10], ['set a timer for twenty five minutes', 25], ['timer for an hour and a half', 90]] as const) {
+    assert.deepEqual(p(t), { kind: 'timer', minutes: m }, t);
+  }
+  assert.equal(p('set an alarm for 7am').kind, 'ask'); // a clock time, not a countdown
+  assert.equal(p('start a timer').kind, 'timerSetup'); // never "open an app called a timer"
+  assert.deepEqual(p('stop the timer'), { kind: 'timerControl', action: 'stop' });
+  assert.deepEqual(p('cancel my pomodoro'), { kind: 'timerControl', action: 'stop' });
+  assert.deepEqual(p('pause the timer'), { kind: 'timerControl', action: 'pause' });
+  assert.deepEqual(p('resume the timer'), { kind: 'timerControl', action: 'resume' });
+  assert.deepEqual(p('how much time is left'), { kind: 'timerControl', action: 'left' });
+  assert.deepEqual(p('stop'), { kind: 'stop' });
+  assert.deepEqual(p('save a task to finish my essay'), { kind: 'addTask', text: 'finish my essay' });
+  assert.deepEqual(p('save a task called study chemistry'), { kind: 'addTask', text: 'study chemistry' });
+  assert.deepEqual(p('Add "study for the chem quiz" to my to-do list.'), { kind: 'addTask', text: 'study for the chem quiz' });
+  assert.deepEqual(p('I need to finish my lab report by friday, add that'), { kind: 'addTask', text: 'finish my lab report by friday' });
+  assert.equal(p('do you know photosynthesis, add that').kind, 'ask');
+  assert.equal(p('call one friend tomorrow').kind, 'ask'); // "one" isn't turned into a number away from a time word
 });
 
 test('tone: wants the answer now', () => {

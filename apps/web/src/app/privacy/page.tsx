@@ -19,8 +19,8 @@ export default function Privacy() {
 
       <p>
         Classmate is a study app for students. We collect as little as we can, we don’t sell data, we don’t show ads, and we don’t track you across apps or
-        websites. Classmate has no analytics or advertising SDKs. A Classmate account is optional, and it’s built so that what you write, say and
-        show Classmate never reaches our server: that stays on your device.
+        websites. Classmate has no analytics or advertising SDKs. A Classmate account is optional. With one, only your tasks and the timer you’re running reach our server, so
+        they’re the same on every device; what you write in notes, say and show Classmate never does.
       </p>
 
       <h2>What stays on your phone</h2>
@@ -84,7 +84,8 @@ export default function Privacy() {
 
       <h2>Classmate account (optional)</h2>
       <p>
-        You can use Classmate without an account. With one, your settings and focus time follow you between your Mac, PC and the web app. You sign in
+        You can use Classmate without an account. With one, your tasks, the timer you’re running, your settings and focus time follow you between your Mac,
+        PC, iPhone and the web app. You sign in
         with a 6-digit code we email you; there’s no password.
       </p>
       <ul>
@@ -92,16 +93,26 @@ export default function Privacy() {
           <strong>What our server keeps:</strong> a random account ID; your age range (13–17 or 18 and over); which version of these Terms you agreed to and
           when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths, how Auto mode
           handles homework, and whether Classmate Voice is on and which speech model it uses); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
-          (counts only, never the questions or answers); and, for each place you’re signed in, the kind of device (Mac, Windows, Linux or web), the app
+          (counts only, never the questions or answers); and, for each place you’re signed in, the kind of device (Mac, Windows, Linux, iPhone or web), the app
           version and when it was last used.
+        </li>
+        <li>
+          <strong>Your tasks and timer:</strong> each task’s title, its due date or reminder time, whether it’s done and when, where it came from (you,
+          Classmate, Auto mode or Google Classroom, and for Classroom the course and assignment numbers), and the timer that’s running (its lengths,
+          label and start time). These are kept so they show up on every device you sign in on. When you delete a task, its words are removed from our
+          server at once; a blank marker stays for up to 60 days so your other devices delete it too.
+        </li>
+        <li>
+          <strong>Sign-in log:</strong> when a code was sent, a code was wrong or expired, someone signed in, signed up or out, a device was removed, or
+          an account was deleted, with the kind of device and the time. Never your email or IP address. Kept 180 days, so we can spot and stop abuse.
         </li>
         <li>
           <strong>Not your email address.</strong> We keep only a one-way fingerprint of it (a keyed hash) so we can recognise you next time. It can’t be
           turned back into your address. Sign-in codes and session keys are also stored only as hashes. Codes expire after 10 minutes.
         </li>
         <li>
-          <strong>Never on our server:</strong> your name, notes, tasks, memories, school, classes, teachers, saved logins, API keys, Google account, photos,
-          screenshots, and anything you ask or tell Classmate. Those stay on your computer (or, for the web app’s tasks and timer, in your browser).
+          <strong>Never on our server:</strong> your name, notes, memories, school, classes, teachers, saved logins, API keys, Google account, photos,
+          screenshots, and anything you ask or tell Classmate. Those stay on your device. Signed out, your tasks and timer stay on your device too.
         </li>
         <li>
           <strong>Email delivery:</strong> to send your code, your address goes to the mailbox provider that sends Classmate’s email
@@ -116,7 +127,7 @@ export default function Privacy() {
           fingerprint of your IP address. Those counts are deleted after a day; we never store your IP address itself.
         </li>
         <li>
-          <strong>Your controls:</strong> in Settings → Account (Mac) or on the web app you can see where you’re signed in and sign any of them out, download
+          <strong>Your controls:</strong> in Settings → Account (Mac or iPhone) or on the web app you can see where you’re signed in and sign any of them out, download
           everything your account holds, and delete your account. Deleting removes it from our server right away. Nothing on your computer is deleted.
         </li>
       </ul>

@@ -122,6 +122,9 @@ export function Presence() {
   const voiceTurn = useRef(false);
   /** Classmate just asked "What should I add?": the next thing said or typed is the task. */
   const awaitingTask = useRef(false);
+  /** "Set a timer" … "How long?" … this is the answer. Same for "turn on Auto mode" … "What should I do?". */
+  const awaitingTimer = useRef(false);
+  const awaitingAuto = useRef(false);
   const [listenForTask, setListenForTask] = useState(0);
   const lastLook = useRef<Look | null>(null);
   const lastUserText = useRef('');
@@ -450,6 +453,18 @@ export function Presence() {
     [card, reply, runAgent],
   );
 
+  /** A plain countdown: starts at once (no model), then the same "float the clock?" choice as Pomodoro. */
+  const startTimer = useCallback(
+    async (text: string, minutes: number) => {
+      const pref = settingsRef.current?.pomodoroFloat;
+      const r = await invoke<string>('pomodoro:start', { work: minutes, rest: 0, rounds: 1, label: 'Timer', float: pref === 'float' });
+      cue('seal');
+      if (pref === 'ask') setCard({ type: 'pomo-float' });
+      return reply(text, r);
+    },
+    [cue, reply],
+  );
+
   const handle = useCallback(
     async (raw: string, voice: boolean) => {
       const text = raw.trim();
@@ -473,6 +488,16 @@ export function Presence() {
           const r = await invoke<{ say: string }>('tasks:addAndShow', text.replace(/[.!?]+$/, ''));
           return reply(text, r.say);
         }
+      }
+      if (awaitingTimer.current) {
+        awaitingTimer.current = false;
+        const asked = parseDesktopIntent(/\btimer\b/i.test(text) ? text : `timer ${text}`);
+        if (asked.kind === 'timer') return startTimer(text, asked.minutes);
+      }
+      if (awaitingAuto.current) {
+        awaitingAuto.current = false;
+        const k = parseDesktopIntent(text).kind;
+        if (k !== 'stop' && k !== 'no') return runAgent('auto', text.replace(/[.!?]+$/, ''));
       }
       // "Want notes on the key points? How long?" A length, a yes (= short) or a no, said out loud.
       if (card?.type === 'briefing-offer') {
@@ -547,13 +572,39 @@ export function Presence() {
           if (settingsRef.current?.pomodoroFloat === 'ask') setCard({ type: 'pomo-float' });
           return reply(text, r);
         }
-        case 'timer': {
-          // Same choice as Pomodoro: a tiny clock top-left, or just the menu bar + a chime. It always counts down in
-          // the menu bar and in the app either way.
-          const pref = settingsRef.current?.pomodoroFloat;
-          const r = await invoke<string>('pomodoro:start', { work: intent.minutes, rest: 0, rounds: 1, label: 'Timer', float: pref === 'float' });
-          if (pref === 'ask') setCard({ type: 'pomo-float' });
-          return reply(text, r);
+        case 'timer':
+          return startTimer(text, intent.minutes);
+        case 'timerSetup':
+          awaitingTimer.current = true;
+          reply(text, 'For how long?');
+          if (voice) setListenForTask((n) => n + 1); // listen for the answer; no "Hey Classmate" needed
+          return;
+        case 'timerControl': {
+          const p = state?.pomodoro;
+          const run = state?.runs.find((r) => r.status === 'running' || r.status === 'paused');
+          if (!p) {
+            // "Pause" with no timer but Auto working: pause Auto. "Resume": carry on.
+            if (run && intent.action === 'pause') return void (await invoke('agent:pause', run.id));
+            if (run && intent.action === 'resume') return void (await invoke('agent:resume', run.id));
+            return reply(text, 'There’s no timer running.');
+          }
+          if (intent.action === 'stop') {
+            await invoke('pomodoro:stop');
+            return reply(text, 'Timer stopped.');
+          }
+          if (intent.action === 'pause') {
+            if (p.pausedAt) return reply(text, 'It’s already paused.');
+            await invoke('pomodoro:pause', true);
+            return reply(text, 'Paused. Say “resume the timer” when you’re ready.');
+          }
+          if (intent.action === 'resume') {
+            if (!p.pausedAt) return reply(text, 'It’s already running.');
+            await invoke('pomodoro:pause', false);
+            return reply(text, 'Back on.');
+          }
+          const ph = phaseAt(p, Date.now());
+          const left = mmss(ph.remainingMs);
+          return reply(text, ph.phase === 'rest' ? `${left} left on your break.` : p.rounds > 1 ? `${left} left in round ${ph.round} of ${p.rounds}.` : `${left} left.`);
         }
         case 'reminder': {
           const r = await invoke<{ say: string }>('tasks:add', intent.text);
@@ -585,7 +636,17 @@ export function Presence() {
             return reply(text, errorText(e));
           }
         case 'auto':
-          offerAuto(intent.task || text);
+          if (!intent.task) {
+            // "Turn on Auto mode": nothing to do yet. Ask, and take the next thing they say as the job.
+            awaitingAuto.current = true;
+            reply(text, 'Auto mode is ready. What should I do?');
+            if (voice) setListenForTask((n) => n + 1);
+            return;
+          }
+          // They said "Auto" themselves: start now. Inferred ("do my homework"): one yes first, because Auto takes
+          // over the mouse and keyboard.
+          if (intent.direct) return runAgent('auto', intent.task);
+          offerAuto(intent.task);
           return reply(text, 'Want me to run this on Auto?');
         case 'act':
           return runAgent('act', intent.task);
@@ -601,7 +662,7 @@ export function Presence() {
         }
       }
     },
-    [answerCard, ask, cam, card, chat, cue, lookAtPaper, offerAuto, reply, runAgent, snapScreen, state, writeNotes], // eslint-disable-line react-hooks/exhaustive-deps
+    [answerCard, ask, cam, card, chat, cue, lookAtPaper, offerAuto, reply, runAgent, snapScreen, startTimer, state, writeNotes], // eslint-disable-line react-hooks/exhaustive-deps
   );
   handleRef.current = (t, v) => void handle(t, v);
 
