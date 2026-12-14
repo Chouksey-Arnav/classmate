@@ -109,12 +109,13 @@ function patchRun(runId: string, fn: (r: Run) => void) {
 /** Who runs Auto mode. Gemini needs nothing but a Gemini key; Claude runs it only when the student picked Claude AND
  *  saved an Anthropic key. "Claude" picked with no Anthropic key never blocks Auto: it runs on Gemini. */
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
-  const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini') });
+  const server = getState().settings.backendUrl.trim().replace(/\/+$/, '');
+  const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini'), server: /^https:\/\/\S+$/.test(server) });
   if (!engine) {
     openAppTab('settings:ai');
     throw new ClassmateError(NO_AUTO_ENGINE);
   }
-  const onGemini = engine === 'gemini';
+  const onGemini = engine !== 'claude'; // the Classmate server runs the same loop as a Gemini key
   // No Accessibility = macOS drops every click and keystroke without an error. Stop here and say so.
   const missing = await handsMissing();
   if (missing) {
@@ -182,6 +183,7 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
     },
     () => getState().credentials,
   );
+  if (engine === 'classmate') (agent as GeminiAgent).server = server;
   agents.set(run.id, agent);
   cue('think-start');
   handsBusy(true);

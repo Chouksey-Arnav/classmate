@@ -29,3 +29,13 @@ test('parseDesktopIntent: "on auto, …" and "in auto mode …" start Auto with 
   assert.deepEqual(parseDesktopIntent('in auto mode finish my bio worksheet'), { kind: 'auto', task: 'finish my bio worksheet', direct: true });
   assert.equal(parseDesktopIntent('what is auto mode').kind, 'ask');
 });
+
+test('autoEngine: with no key of their own, Auto runs through the Classmate account', () => {
+  assert.equal(autoEngine({ autoProvider: 'gemini' }, { anthropic: false, gemini: false, server: true }), 'classmate');
+  // Their own key always comes first, so the server is only used when they have none.
+  assert.equal(autoEngine({ autoProvider: 'gemini' }, { anthropic: true, gemini: false, server: true }), 'claude');
+  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: true }, { anthropic: false, gemini: true, server: true }), 'gemini');
+  // A Gemini key without the 18+ confirmation is skipped, not a dead end.
+  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: false }, { anthropic: false, gemini: true, server: true }), 'classmate');
+  assert.equal(autoEngine({}, { anthropic: false, gemini: false, server: false }), null);
+});

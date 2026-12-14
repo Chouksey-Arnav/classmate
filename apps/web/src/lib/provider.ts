@@ -8,7 +8,7 @@
 export type Tier = 'fast' | 'smart' | 'deep';
 export type Turn = { role: 'user' | 'model'; text: string; imageBase64?: string };
 
-const MODELS: Record<Tier, string> = {
+export const MODELS: Record<Tier, string> = {
   fast: process.env.MODEL_FAST ?? 'gemini-3.5-flash-lite',
   smart: process.env.MODEL_SMART ?? 'gemini-3.8-flash',
   deep: process.env.MODEL_DEEP ?? process.env.MODEL_SMART ?? 'gemini-3.8-flash',

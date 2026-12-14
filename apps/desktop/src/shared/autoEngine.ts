@@ -1,23 +1,25 @@
 // Which model drives Auto mode. PURE MODULE (unit-tested).
-// Auto mode controls the student's computer, so it needs a model with computer use on the student's own key: the
-// Classmate account can answer questions but can't drive a computer. The student's pick in Settings wins when its key
-// is there; otherwise Auto uses whichever key they do have, instead of failing on a provider they never set up
-// (the default pick was Gemini, so a student with only a Claude key got "needs your Gemini key" every time).
+// Every student's own setup decides, never a key built into the app: their own Claude key, their own Gemini key (18+),
+// or, with neither, their Classmate account through the Classmate server (POST /api/agent, the server's key).
+// The pick in Settings wins when its key is there; otherwise Auto uses what they do have, instead of failing on a
+// provider they never set up (the default pick was Gemini, so a student with only a Claude key always got
+// "needs your Gemini key").
 
-export type AutoEngine = 'claude' | 'gemini';
+export type AutoEngine = 'claude' | 'gemini' | 'classmate';
 
-export function autoEngine(s: { autoProvider?: AutoEngine; gemini18?: boolean }, has: { anthropic: boolean; gemini: boolean }): AutoEngine | null {
+export function autoEngine(s: { autoProvider?: 'claude' | 'gemini'; gemini18?: boolean }, has: { anthropic: boolean; gemini: boolean; server?: boolean }): AutoEngine | null {
   const claude = has.anthropic;
   const gemini = has.gemini && !!s.gemini18;
   if (s.autoProvider === 'claude' && claude) return 'claude';
   if (s.autoProvider === 'gemini' && gemini) return 'gemini';
   if (claude) return 'claude';
   if (gemini) return 'gemini';
+  if (has.server) return 'classmate';
   return null;
 }
 
 export const NO_AUTO_ENGINE =
-  'Auto mode works your computer, so it needs your own Claude key (or a Gemini key, 18+). Add one in Settings → AI and Auto mode is ready.';
+  'Auto mode needs an AI to drive it. Add your own Claude key (or a Gemini key, 18+) in Settings → AI and Auto mode is ready.';
 
 /** What the student said while Auto works: a question about progress, or something for the agent to take into account. */
 export function steerKind(text: string): 'status' | 'steer' {
