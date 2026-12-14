@@ -25,6 +25,7 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Tags the model writes that become actions (`<note>`, `<event>`, `<open>`, `<auto>`…) | `src/shared/actions.ts`, documented to the model in `src/shared/prompts.ts` |
 | What the model is told (voice, learn, auto, notes rules) | `src/shared/prompts.ts`; context per request in `src/main/context.ts` |
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
+| One-shortcut browser chores ("open a new tab", back, reload: no model) + small jobs sent to Auto run on the light `act` policy | `src/shared/chores.ts` (pure, tested); `runChore` + `handFocusBack` in `src/main/index.ts`; routed from the pill by `parseDesktopIntent` |
 | Auto mode on Gemini | `src/main/geminiAgent.ts` (extends `Agent`); call → computer action mapping `src/shared/geminiActions.ts` |
 | How much model a question gets (light / standard / heavy → model, prompt size, thinking, token cap) + today's usage | `src/shared/effort.ts` (pure, tested); applied in `streamAnswer` in `src/main/ai.ts` (also the no-words watchdog); shown by `UsageToday` in AppShell |
 | Notes the model can read on each question | `src/shared/notes.ts` (`notesForModel`), called from `buildContext(extra, question)` |
@@ -114,6 +115,10 @@ when capture starts, typing starts or the camera opens.
   the pill plays a short `WakeLogoRibbon` boot on each app start.
 - **Whisper in WebAssembly was 18 s per sentence** (one thread, no cross-origin isolation). Don't move transcription
   back to the renderer as the main path; the native utility process is the fast one.
+- **Auto did nothing when started from the app window (macOS)**: minimizing our window doesn't hand focus to the app
+  underneath, so Classmate stayed the front app and the hands-off list refused every click and key. `handFocusBack` hides
+  the app (`app.hide()`) and shows the pill again without focus. It also blurs the pill, which keeps the keyboard while
+  you type in it.
 - `voice:transcribe` payloads are validated in main (Float32Array, ≤ 40 s, known model id). Keep it that way.
 - **Screen Recording "still off" after switching it on**: macOS answers `getMediaAccessStatus('screen')` once per
   launch. `permissions.ts` also checks live (can it see another app's window?) and `permissions:screenRestart` makes

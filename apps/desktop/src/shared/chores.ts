@@ -1,0 +1,95 @@
+// Small on-screen chores, so Auto mode doesn't treat "open a new tab" like an essay. PURE MODULE (unit-tested).
+//
+// Two lanes:
+//  - quickChore(): a browser chore that is one keyboard shortcut ("open a new tab", "go back", "refresh"). The app
+//    presses the keys itself: no model call, no screenshot, done in well under a second.
+//  - isSmallChore(): a short, single-step request ("scroll down", "open Spotify and play my liked songs"). It still
+//    needs the model, but with the light "act" policy (low effort, small screenshots, no plan, no study notes)
+//    instead of Auto's homework pipeline. The safety gates are the same in both (agent.ts → shared/safety.ts).
+
+import type { Combo } from './keys.ts';
+
+export type ChoreId = 'new-tab' | 'close-tab' | 'reopen-tab' | 'new-window' | 'reload' | 'back' | 'forward' | 'next-tab' | 'prev-tab';
+export type Chore = {
+  id: ChoreId;
+  combo: Combo;
+  /** Can be done with no browser open yet (a new tab or window opens the default browser). */
+  startsBrowser: boolean;
+  /** A browser the student named ("in Safari"); bring it to the front first. */
+  app?: string;
+  /** What the run's history says it did. */
+  done: string;
+};
+
+const BROWSER_NAMES = 'google chrome|chrome|safari|arc|firefox|microsoft edge|edge|brave|brave browser|opera|vivaldi|chromium|zen|orion|dia';
+/** A front app that is a web browser (tabs, back/forward, reload all work the same way). */
+export const isBrowser = (app: string | null | undefined) => !!app && new RegExp(`^(${BROWSER_NAMES})\\b`, 'i').test(app.trim());
+
+const PROPER: Record<string, string> = {
+  'google chrome': 'Google Chrome', chrome: 'Google Chrome', safari: 'Safari', arc: 'Arc', firefox: 'Firefox', 'microsoft edge': 'Microsoft Edge',
+  edge: 'Microsoft Edge', brave: 'Brave Browser', 'brave browser': 'Brave Browser', opera: 'Opera', vivaldi: 'Vivaldi', chromium: 'Chromium', zen: 'Zen',
+  orion: 'Orion', dia: 'Dia',
+};
+
+/** "hey classmate, can you please open a new tab for me in auto mode thanks" → "open a new tab". */
+export function plainRequest(text: string): string {
+  let t = String(text ?? '').toLowerCase().replace(/[’‘]/g, "'").replace(/[.!?,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const lead = /^(?:hey |ok |okay |yo )?(?:classmate )?(?:(?:can|could|would|will) you |please |pls |plz |i want you to |i need you to |go ahead and |just |quickly |real quick )+/;
+  const tail = /(?: (?:please|pls|plz|for me|thanks|thank you|now|right now|real quick|quickly|in auto(?: mode)?|on auto(?: mode)?|with auto(?: mode)?|using auto(?: mode)?))+$/;
+  for (let i = 0; i < 3; i++) t = t.replace(/^(?:hey |ok |okay )?classmate /, '').replace(lead, '').replace(tail, '').trim();
+  return t;
+}
+
+type Rule = { id: ChoreId; re: RegExp; mac: string; other: string; startsBrowser: boolean; done: string };
+const TAB = '(?:browser )?tab';
+const RULES: Rule[] = [
+  { id: 'reopen-tab', re: new RegExp(`^(?:re-?open|bring back|undo close|restore)(?: the| that| my)?(?: last)?(?: closed)? ${TAB}(?: i (?:just )?closed)?$`), mac: 'cmd+shift+t', other: 'ctrl+shift+t', startsBrowser: false, done: 'Reopened the last closed tab' },
+  { id: 'new-tab', re: new RegExp(`^(?:(?:open|make|start|create|give me|get me|pull up|bring up)(?: up)?(?: me)? )?(?:a |an |one )?(?:new|blank|fresh|empty|another) ${TAB}$`), mac: 'cmd+t', other: 'ctrl+t', startsBrowser: true, done: 'Opened a new tab' },
+  { id: 'close-tab', re: new RegExp(`^(?:close|shut|get rid of|kill)(?: the| this| my)?(?: current)? ${TAB}$`), mac: 'cmd+w', other: 'ctrl+w', startsBrowser: false, done: 'Closed the tab' },
+  { id: 'new-window', re: /^(?:(?:open|make|start|create|give me|pull up)(?: up)?(?: me)? )?(?:a |an )?(?:new|another|fresh) (?:browser )?window$/, mac: 'cmd+n', other: 'ctrl+n', startsBrowser: true, done: 'Opened a new window' },
+  { id: 'reload', re: /^(?:refresh|reload)(?: the| this| my)?(?: web)?(?: page| tab| site)?$/, mac: 'cmd+r', other: 'ctrl+r', startsBrowser: false, done: 'Reloaded the page' },
+  { id: 'back', re: /^(?:go |navigate )?back(?: a page| one page| to the (?:last|previous) page)?$/, mac: 'cmd+[', other: 'alt+left', startsBrowser: false, done: 'Went back a page' },
+  { id: 'forward', re: /^(?:go |navigate )?forward(?: a page| one page)?$/, mac: 'cmd+]', other: 'alt+right', startsBrowser: false, done: 'Went forward a page' },
+  { id: 'next-tab', re: new RegExp(`^(?:go to |switch to |move to )?(?:the )?next ${TAB}$`), mac: 'ctrl+tab', other: 'ctrl+tab', startsBrowser: false, done: 'Switched to the next tab' },
+  { id: 'prev-tab', re: new RegExp(`^(?:go to |switch to |move to )?(?:the )?(?:previous|last|prior) ${TAB}$`), mac: 'ctrl+shift+tab', other: 'ctrl+shift+tab', startsBrowser: false, done: 'Switched to the previous tab' },
+];
+
+function combo(text: string): Combo {
+  const parts = text.split('+');
+  const key = parts.pop()!;
+  const mods = parts.map((m) => (m === 'cmd' ? 'super' : m)) as Combo['mods'];
+  return { mods, key };
+}
+
+/** A browser chore that's exactly one shortcut, or null (anything more goes to the model). */
+export function quickChore(text: string, platform: string): Chore | null {
+  let t = plainRequest(text);
+  if (!t || t.length > 80) return null;
+  let app: string | undefined;
+  const named = t.match(new RegExp(` (?:in|on|using|with) (?:my |the )?(${BROWSER_NAMES})(?: browser)?$`));
+  if (named) {
+    app = PROPER[named[1]];
+    t = t.slice(0, named.index).trim();
+  }
+  for (const r of RULES) {
+    if (!r.re.test(t)) continue;
+    return { id: r.id, combo: combo(platform === 'darwin' ? r.mac : r.other), startsBrowser: r.startsBrowser, done: r.done, ...(app ? { app } : {}) };
+  }
+  return null;
+}
+
+// A job, not a chore: anything that writes, finishes, studies or repeats over many things stays on Auto.
+const JOB = /\b(essay|assignment|homework|worksheet|write|rewrite|draft|finish|complete|research|study|notes?|summari[sz]e|outline|slides?|presentation|quiz|test|exam|lab|report|paper|project|answer|solve|fill (?:in|out)|every|all (?:of|the|my)|each|organi[sz]e|clean up|sort|collect|gather|find all|then .* then)\b/;
+const CHORE_VERB = /^(?:open|close|click|tap|press|hit|scroll|go to|go back|switch to|play|pause|resume|stop|skip|mute|unmute|search(?: for)?|look up|google|find|show|hide|minimi[sz]e|maximi[sz]e|full ?screen|zoom (?:in|out)|select|copy|paste|type|refresh|reload|bookmark|turn (?:up|down|on|off)|launch|start|quit|exit|log ?in to|sign in to|go)\b/;
+
+/** A short, single-step request: worth the light "act" policy, not Auto's long-job one. */
+export function isSmallChore(text: string): boolean {
+  const t = plainRequest(text);
+  if (!t) return false;
+  const words = t.split(' ').length;
+  if (words > 14) return false;
+  if (JOB.test(t)) return false;
+  // "open X and play Y" is still small; three or more steps is a job.
+  if ((t.match(/\b(?:and|then)\b/g) ?? []).length > 1) return false;
+  return CHORE_VERB.test(t);
+}
