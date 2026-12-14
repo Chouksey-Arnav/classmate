@@ -6,6 +6,8 @@ import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { brokenVisuals, toVisual } from '../../../mobile/src/lib/ai/rich.ts';
+import { wantsDrawing } from '../shared/effort.ts';
+import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
@@ -41,6 +43,7 @@ import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
+import { autoEngine, NO_AUTO_ENGINE } from '../shared/autoEngine.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -105,16 +108,13 @@ function patchRun(runId: string, fn: (r: Run) => void) {
 
 /** Who runs Auto mode. Gemini needs nothing but a Gemini key; Claude runs it only when the student picked Claude AND
  *  saved an Anthropic key. "Claude" picked with no Anthropic key never blocks Auto: it runs on Gemini. */
-function autoOnGemini(): boolean {
-  const s = getState().settings;
-  return !(s.autoProvider === 'claude' && hasSecret('anthropic'));
-}
-
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
-  const onGemini = autoOnGemini();
-  if (onGemini) {
-    if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
+  const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini') });
+  if (!engine) {
+    openAppTab('settings:ai');
+    throw new ClassmateError(NO_AUTO_ENGINE);
   }
+  const onGemini = engine === 'gemini';
   // No Accessibility = macOS drops every click and keystroke without an error. Stop here and say so.
   const missing = await handsMissing();
   if (missing) {
@@ -312,6 +312,27 @@ const patchQuiz = (quizId: string, fn: (q: Quiz) => void) => update((s) => {
  *  found, and swap the fixed one in (chat:visualFix). The answer itself is already on screen; this only adds the
  *  picture. One try per block; a fix that still doesn't check out is dropped, as before. */
 async function fixVisuals(chatId: string, reply: string, question: string, sender: Electron.WebContents, signal: AbortSignal) {
+  // They asked for a picture and the answer came back as words only: ask once more for just the picture, and add it
+  // under the answer (chat:visualAdd). A request for a drawing always ends with a drawing when the model can make one.
+  if (wantsDrawing(question) && !/<visual>/i.test(reply) && !signal.aborted) {
+    const ask = [
+      `The student asked: "${question.slice(0, 400)}"`,
+      `Your answer was: "${stripActions(reply).slice(0, 1_500)}"`,
+      'They asked for a picture, but the answer had none. Reply with ONLY one <visual>{…}</visual> on one line that draws it, using the shapes in your instructions (diagram, plot, geometry, sketch, flow, cycle, timeline, table, mindmap, bars, steps or math). Never code, SVG or Mermaid. No other words.',
+    ].join('\n');
+    try {
+      const text = await complete('ask', [{ role: 'user', text: ask }], buildContext({}, question));
+      const json = /<visual>([\s\S]*?)<\/visual>/i.exec(text)?.[1]?.trim() ?? /(\{[\s\S]*\})/.exec(text)?.[1]?.trim();
+      let parsed: unknown = null;
+      try {
+        parsed = json ? JSON.parse(json) : null;
+      } catch {}
+      if (parsed && toVisual(parsed) && !signal.aborted && !sender.isDestroyed()) sender.send('chat:visualAdd', { chatId, json: JSON.stringify(parsed) });
+    } catch {
+      /* the answer stands on its own */
+    }
+    return;
+  }
   for (const b of brokenVisuals(reply).slice(0, 2)) {
     if (signal.aborted || sender.isDestroyed()) return;
     const ask = [
@@ -740,6 +761,12 @@ function registerIpc() {
     }
     cue('dismiss');
   });
+  // The student talks while Auto works: the running agent reads it on its next turn. False if nothing is running.
+  handle('agent:tell', (text: string) => {
+    const running = [...agents.values()].filter((a) => !a.stopped);
+    for (const a of running) a.tell(String(text ?? ''));
+    return running.length > 0;
+  });
   handle('agent:pause', (runId: string) => agents.get(runId)?.pause('Paused. Say “keep going” or press Resume.'));
   handle('agent:resume', (runId?: string) => {
     for (const [rid, a] of agents) if (!runId || rid === runId) a.resume();
@@ -931,7 +958,9 @@ async function clipboardUrl() {
 /** The Parakeet model Classmate Voice runs on now, or null (off, not downloaded, or no native runtime here). */
 function classmateVoiceModel(): ParakeetId | null {
   const s = getState().settings;
-  if (CLASSMATE_VOICE_PAUSED || s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
+  // While Classmate Voice is paused, dictation anywhere is off, but a model already on this computer keeps doing the
+  // hearing for "Hey Classmate" and spoken questions: pausing must not leave the ears with nothing accurate to use.
+  if (s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
   if (parakeetReady(s.classmateVoiceModel)) return s.classmateVoiceModel;
   const other: ParakeetId = s.classmateVoiceModel === 'parakeet-v2' ? 'parakeet-v3' : 'parakeet-v2';
   return parakeetReady(other) ? other : null; // the other one works while the chosen one downloads
@@ -1153,6 +1182,16 @@ app.whenReady().then(async () => {
   {
     const cv = getState().settings;
     if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+  }
+  // "Hey Classmate" is on (set here, or on another computer through account sync) but its small model isn't on this
+  // computer: nothing would listen and nothing would say why. Fetch it quietly (~40 MB), then tell the ears.
+  if (getState().settings.wakeWord && !modelReady() && !process.env.CLASSMATE_VOICE_SELFTEST) {
+    setTimeout(() => void downloadModel(() => {}).then(() => sendTo('ears', 'ears:command', { type: 'recheck' })).catch(() => {}), 10_000);
+  }
+  // Accurate hearing is on but there's nothing accurate to hear with (Classmate Voice used to do it, and it's paused):
+  // get Whisper, so what they say after "Hey Classmate" is understood instead of guessed by the small model.
+  if (getState().settings.accurateVoice && !whisperReady() && !classmateVoiceModel() && !process.env.CLASSMATE_VOICE_SELFTEST) {
+    setTimeout(() => void downloadWhisper(() => {}).then(() => sendTo('ears', 'ears:command', { type: 'recheck' })).catch(() => {}), 30_000);
   }
   // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
   // until every file is here and checked), then tell the ears to switch.

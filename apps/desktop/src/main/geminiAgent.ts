@@ -151,7 +151,8 @@ export class GeminiAgent extends Agent {
       }
       if (this.stopped || finished) break;
       reply.push({ text: 'The screen now:' }, await this.screenshotPart());
-      contents.push({ role: 'user', parts: reply });
+      const said = this.heard();
+      contents.push({ role: 'user', parts: said ? [...reply, { text: said }] : reply });
     }
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }

@@ -122,11 +122,11 @@ export function AppShell() {
   const openNote = (id: string) => (setNoteId(id), setTab('notes'));
 
   return (
-    <div className="flex h-full bg-paper text-ink">
-      <nav className={`drag flex w-[224px] shrink-0 flex-col border-r border-line bg-[#F3F2EE] px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
+    <div className="flex h-full bg-page text-ink">
+      <nav className={`drag flex w-[224px] shrink-0 flex-col border-r border-line bg-card/60 px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <ClassmateMarkSeal progress={1} size={22} />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">Classmate</span>
+          <span className="font-display text-[20px] tracking-[-0.02em]">Classmate</span>
         </div>
         <div className="no-drag space-y-4">
           {pomoLive && (
@@ -515,7 +515,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">{s.wakeWord ? <>Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.</> : <>Press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app. Turn on “Hey Classmate” below to talk to it hands-free.</>}{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere with <Kbd>{shortcutLabel(s.voiceShortcut, mac)}</Kbd>.</>}</p>
       <UpdateBanner />
       {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk />}
       <PermissionBanner go={go} />

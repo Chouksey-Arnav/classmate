@@ -167,6 +167,22 @@ export class Agent {
     protected credentials: () => { id: string; label: string; origin: string; allowInAuto: boolean }[],
   ) {}
 
+  /** What the student said while the run works, not yet seen by the model. */
+  private told: string[] = [];
+  /** The student said something while Auto works ("use the other tab", "skip #4"): the model reads it next turn. */
+  tell(text: string) {
+    const t = text.trim().slice(0, 500);
+    if (!t) return;
+    this.told.push(t);
+    this.hooks.step({ kind: 'ask', text: `You said: ${t}` });
+  }
+  /** The student's words since the last turn, as a line for the model, or null. */
+  protected heard(): string | null {
+    if (!this.told.length) return null;
+    const lines = this.told.splice(0).map((t) => `“${t}”`).join(' then ');
+    return `While you worked, the student said: ${lines}. Take it into account from now on (it may change the plan). If it's a question, answer it in one short sentence of narration, then carry on.`;
+  }
+
   stop() {
     this.abort.abort();
     this.resumeFn?.();
@@ -286,7 +302,8 @@ export class Agent {
         results.push({ type: 'tool_result', tool_use_id: u.id, content: text(o.text), ...(o.isError ? { is_error: true } : {}) });
       }
       if (this.stopped) break;
-      messages.push({ role: 'user', content: results });
+      const said = finished ? null : this.heard();
+      messages.push({ role: 'user', content: said ? [...results, { type: 'text', text: said }] : results });
       if (finished) break;
     }
     return this.stopped ? 'Stopped.' : summary || 'Done.';

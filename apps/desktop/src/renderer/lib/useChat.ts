@@ -50,6 +50,10 @@ export function useChat(onEvent?: (e: 'start' | 'first' | 'done' | 'error') => v
     const offV = on('chat:visualFix', ({ chatId, index, json }: { chatId: string; index: number; json: string }) => {
       setMsgs((m) => m.map((x) => (x.id === chatId && !x.streaming ? { ...x, text: replaceVisual(x.text, index, json) } : x)));
     });
+    // They asked for a picture and the answer had none: the check pass drew one. It goes under the answer.
+    const offA = on('chat:visualAdd', ({ chatId, json }: { chatId: string; json: string }) => {
+      setMsgs((m) => m.map((x) => (x.id === chatId && !x.streaming && !x.error ? { ...x, text: `${x.text}\n\n<visual>${json}</visual>` } : x)));
+    });
     const offE = on('chat:error', ({ chatId, error }: { chatId: string; error: string }) => {
       if (chatId !== active.current) return;
       setMsgs((m) => m.map((x) => (x.id === chatId ? { ...x, text: error, streaming: false, error: true } : x)));
@@ -57,7 +61,7 @@ export function useChat(onEvent?: (e: 'start' | 'first' | 'done' | 'error') => v
       setBusy(false);
       eventRef.current?.('error');
     });
-    return () => (offD(), offF(), offV(), offE());
+    return () => (offD(), offF(), offV(), offA(), offE());
   }, [setMsgs]);
 
   const cancel = useCallback(() => {
