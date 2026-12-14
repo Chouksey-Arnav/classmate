@@ -87,7 +87,13 @@ const RETRY: Record<string, number> = { too_soon: 429, too_many: 429 };
 /** The auth log (auth_events): what happened and on which platform, never who by email or from which IP.
  *  A log that can't be written never fails the sign-in itself. */
 async function authLog(deps: Deps, kind: string, platform: string | null) {
-  const { error } = await deps.rpc('cm_log', { p_kind: kind, p_platform: platform }).catch((e: Error) => ({ error: { message: e.message } }));
+  // deps.rpc is supabase-js's builder in production: a thenable without .catch, so await it inside try.
+  let error: { message: string } | null;
+  try {
+    ({ error } = await deps.rpc('cm_log', { p_kind: kind, p_platform: platform }));
+  } catch (e) {
+    error = { message: (e as Error)?.message ?? String(e) };
+  }
   if (error) deps.log?.(`auth log ${kind} failed: ${error.message}`);
 }
 

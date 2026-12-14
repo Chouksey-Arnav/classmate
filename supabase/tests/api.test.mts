@@ -7,7 +7,7 @@ const c = new pg.Client({ host: process.env.PGHOST ?? '/var/tmp/cmpg', port: Num
 await c.connect();
 await c.query('truncate public.accounts, public.otp_codes, public.signup_tickets, public.rate_events cascade');
 await c.query('set role service_role');
-const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+const rpcNow = async (fn: string, args: Record<string, unknown> = {}) => {
   const keys = Object.keys(args);
   const vals = keys.map((k) => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
   const named = keys.map((k, i) => `${k} => $${i + 1}`).join(', ');
@@ -16,6 +16,10 @@ const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
     return { data: (await c.query(`select public.${fn}(${named}) as r`, vals)).rows[0].r, error: null };
   } catch (e) { return { data: null, error: { message: (e as Error).message } }; }
 };
+// Like supabase-js's db.rpc(): a thenable builder, not a Promise (no .catch / .finally). The live API returned 500 on
+// every wrong code because app.ts called .catch on it.
+const rpc = (fn: string, args: Record<string, unknown> = {}) =>
+  ({ then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => rpcNow(fn, args).then(ok, bad) }) as unknown as ReturnType<typeof rpcNow>;
 let inbox: { to: string; subject: string }[] = [];
 const mail = { configured: true, send: async (to: string, m: { subject: string }) => (inbox.push({ to, subject: m.subject }), true) };
 const logs: string[] = [];

@@ -43,5 +43,6 @@ const smtp = smtpConfig((k) => Deno.env.get(k));
 const mail = smtpMailer(smtp, (opts) => nodemailer.createTransport(opts), (m) => console.error(m));
 
 Deno.serve((req) =>
-  handle(req, { rpc: (fn, args) => db.rpc(fn, args) as unknown as ReturnType<Parameters<typeof handle>[1]['rpc']>, mail, log: (m) => console.error(m), realtime }, { proxyKey: Deno.env.get('PROXY_KEY') || undefined }),
+  handle(req, { rpc: async (fn, args) => (await db.rpc(fn, args)) as Awaited<ReturnType<Parameters<typeof handle>[1]['rpc']>>, // a real Promise, not supabase-js's thenable
+    mail, log: (m) => console.error(m), realtime }, { proxyKey: Deno.env.get('PROXY_KEY') || undefined }),
 );
