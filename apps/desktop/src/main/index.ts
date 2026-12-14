@@ -109,7 +109,19 @@ function autoOnGemini(): boolean {
   return !(s.autoProvider === 'claude' && hasSecret('anthropic'));
 }
 
+// ---------- guests ----------
+// Without an account (a guest), Notes and Tasks work and that's it: asking Classmate, Auto mode, quizzes, Classmate
+// Voice, links and logins need a free account. Checked here, in main, so no window can get round it. A build with
+// no account server switched on can't sign anyone in, so it never locks anything.
+export const isGuest = () => accountsConfigured() && !getState().account;
+function requireAccount(what: string) {
+  if (!isGuest()) return;
+  openAppTab('home');
+  throw new ClassmateError(`${what} needs a free Classmate account. It takes 30 seconds: your email and a code. Notes and Tasks work without one.`);
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
+  requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
   const onGemini = autoOnGemini();
   if (onGemini) {
     if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
@@ -337,6 +349,7 @@ const patchQuiz = (quizId: string, fn: (q: Quiz) => void) => update((s) => {
  *  sets a fair A/B/C/D key in code. If the model says it doesn't know enough, the panel closes and the question goes
  *  back to the student instead (with a study guide in Notes when the model wrote one). */
 async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string): Promise<QuizResult> {
+  requireAccount('Quizzes');
   const count = Math.min(20, Math.max(3, Math.round(Number(p.count) || 8)));
   const draft: QuizDraft = { topic: String(p.topic ?? '').slice(0, 160), level: String(p.level ?? '').slice(0, 80), count, focus: p.focus ? String(p.focus).slice(0, 400) : undefined };
   if (draft.topic.trim().length < 2) throw new Error('What should the quiz be on?');
@@ -512,6 +525,7 @@ function registerIpc() {
     const ac = new AbortController();
     chats.set(chatId, ac);
     try {
+      requireAccount('Asking Classmate');
       // A picture must be one the models read, and small enough to send (the pill shrinks photos before this).
       for (const t of history) {
         if (!t.imageBase64) continue;
@@ -612,7 +626,7 @@ function registerIpc() {
   });
   handle('tasks:sync', async () => ({ changed: await pullTasks(), error: taskSyncError() }));
 
-  handle('links:add', ({ name, url, school }: { name: string; url: string; school?: boolean }) => saveLink(name, url, school));
+  handle('links:add', ({ name, url, school }: { name: string; url: string; school?: boolean }) => (requireAccount('Saving links'), saveLink(name, url, school)));
   handle('links:school', ({ linkId, school }: { linkId: string; school: boolean }) => update((s) => {
     const l = s.links.find((x) => x.id === linkId);
     if (l) l.school = !!school || undefined;
@@ -659,6 +673,7 @@ function registerIpc() {
     return r === 'Remembered.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
   });
   handle('links:paste', (text: string) => {
+    requireAccount('Saving links');
     if (typeof text !== 'string' || !text.trim()) throw new ClassmateError('Paste your links first.');
     const r = saveLinksFrom(text);
     if (!r.links && !r.facts) throw new ClassmateError('No links in there. Paste the full addresses (https://…).');
@@ -702,7 +717,7 @@ function registerIpc() {
   });
   handle('memory:remove', (memId: string) => update((s) => void (s.memories = s.memories.filter((m) => m.id !== memId))) && true);
 
-  handle('vault:add', (c: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => saveCredential(c));
+  handle('vault:add', (c: { label: string; origin: string; username: string; password: string; allowInAuto: boolean }) => (requireAccount('Saving logins'), saveCredential(c)));
   handle('agent:login', async ({ runId, login }: { runId: string; login: { label: string; origin: string; username: string; password: string } | null }) => {
     const done = pendingLogin.get(runId);
     if (!done) return null;
@@ -969,6 +984,12 @@ function fetchClassmateVoice(id: ParakeetId, quiet = true) {
 let dictatingSince = 0;
 /** The Classmate Voice shortcut: start dictating, or stop and type. */
 function dictate(): 'started' | 'stopping' | 'unavailable' {
+  if (isGuest() && !dictatingSince) {
+    summon('shortcut');
+    sendTo('presence', 'presence:flash', 'Classmate Voice needs a free Classmate account. Make one in the Classmate window.');
+    openAppTab('voice');
+    return 'unavailable';
+  }
   if (!classmateVoiceModel()) {
     const s = getState().settings;
     summon('shortcut');
