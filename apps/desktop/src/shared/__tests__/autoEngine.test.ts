@@ -2,22 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { autoEngine, steerKind } from '../autoEngine.ts';
 
-test('autoEngine: Gemini first, their own key, then their Classmate account', () => {
-  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: true }, { anthropic: false, gemini: true, server: true }), 'gemini');
-  assert.equal(autoEngine({ autoProvider: 'gemini' }, { anthropic: false, gemini: false, server: true }), 'classmate');
-  // A Gemini key without the 18+ confirmation is skipped, not a dead end.
-  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: false }, { anthropic: false, gemini: true, server: true }), 'classmate');
-});
-
-test('autoEngine: a Claude key is used only when they picked Claude', () => {
-  assert.equal(autoEngine({ autoProvider: 'gemini' }, { anthropic: true, gemini: false, server: true }), 'classmate');
-  assert.equal(autoEngine({ autoProvider: 'claude' }, { anthropic: true, gemini: false, server: true }), 'claude');
+test('autoEngine: the student\'s own Gemini key, never a server or built-in key', () => {
+  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: true }, { anthropic: false, gemini: true }), 'gemini');
+  // A Claude key is used only when they picked Claude.
+  assert.equal(autoEngine({ autoProvider: 'gemini', gemini18: true }, { anthropic: true, gemini: true }), 'gemini');
+  assert.equal(autoEngine({ autoProvider: 'claude' }, { anthropic: true, gemini: false }), 'claude');
   assert.equal(autoEngine({ autoProvider: 'claude', gemini18: true }, { anthropic: false, gemini: true }), 'gemini');
 });
 
-test('autoEngine: nothing set up is null (the app says to add a Gemini key)', () => {
-  assert.equal(autoEngine({}, { anthropic: false, gemini: false, server: false }), null);
-  assert.equal(autoEngine({ gemini18: false }, { anthropic: false, gemini: true, server: false }), null);
+test('autoEngine: no usable Gemini key is null (the app says where to add one)', () => {
+  assert.equal(autoEngine({}, { anthropic: false, gemini: false }), null);
+  assert.equal(autoEngine({ gemini18: false }, { anthropic: false, gemini: true }), null);
+  assert.equal(autoEngine({ autoProvider: 'gemini' }, { anthropic: true, gemini: false }), null);
 });
 
 test('steerKind: progress questions vs things to take into account', () => {

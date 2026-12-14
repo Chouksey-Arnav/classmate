@@ -24,23 +24,6 @@ type Content = { role: 'user' | 'model'; parts: Part[] };
 const HOW_TO_SEE = `HOW YOU SEE AND ACT (Gemini): after every turn you get a fresh screenshot of the student's whole screen. Point with x and y on a 0-999 grid over that screenshot (0,0 top-left, 999,999 bottom-right); aim for the middle of what you click. Use the screen tools (click, type_text, press_keys, scroll, drag, wait) and Classmate's tools (fill_login, ask_student, open, search_web, save_note, add_task, finish…). Call several tools in one turn when the order is obvious (click a field, then type). Every screen action has an "intent": name the button or field plainly ("click Turn in", "type answer 3"). Never hide a final step (submit, turn in, send, post, buy, delete, start a quiz) behind a vague intent: the app checks with the student first, and that is how they stay in charge.`;
 
 export class GeminiAgent extends Agent {
-  /** The Classmate server's address when this run goes through the student's Classmate account (no key of their
-   *  own): each turn is asked of the server's /api/agent, which answers exactly as Gemini does. Null = own key. */
-  server: string | null = null;
-
-  /** One turn: the student's own Gemini key, or the Classmate server. */
-  private async turn(body: unknown, model?: string): Promise<{ res: Response; model?: string }> {
-    if (!this.server) return geminiFetch('auto', 'generateContent', body, this.abort.signal, model);
-    const res = await fetch(`${this.server}/api/agent`, { method: 'POST', signal: this.abort.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch((e) => {
-      if ((e as Error)?.name === 'AbortError') throw e;
-      throw new ClassmateError('Can’t reach Classmate right now. Check your connection.');
-    });
-    if (!res.ok) {
-      const msg = ((await res.json().catch(() => ({}))) as { error?: unknown }).error;
-      throw new ClassmateError(res.status === 429 ? 'Classmate is busy right now. Try Auto again in a minute.' : typeof msg === 'string' && msg ? `Classmate couldn’t take that step: ${msg}` : `Classmate hit a snag (${res.status}).`);
-    }
-    return { res };
-  }
 
   private declarations(): FunctionDecl[] {
     const custom = CUSTOM_TOOLS.filter((t): t is Extract<(typeof CUSTOM_TOOLS)[number], { name: string; input_schema: unknown }> => 'name' in t && 'input_schema' in t)
@@ -50,7 +33,7 @@ export class GeminiAgent extends Agent {
   }
 
   async start(): Promise<string> {
-    if (!this.server && (!getSecret('gemini') || !getState().settings.gemini18)) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
+    if (!getSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
     const policy = POLICY[this.run.mode];
     const system = `${desktopSystemPrompt(this.run.mode, this.ctx)}\n\n${HOW_TO_SEE}`;
     const keepPhotos = new Set<unknown>();
@@ -65,7 +48,9 @@ export class GeminiAgent extends Agent {
       trimScreenshots(contents, 3, keepPhotos);
       let res: Response;
       try {
-        ({ res, model } = await this.turn(
+        ({ res, model } = await geminiFetch(
+          'auto',
+          'generateContent',
           {
             systemInstruction: { parts: [{ text: system }] },
             contents,
@@ -75,6 +60,7 @@ export class GeminiAgent extends Agent {
             generationConfig: { maxOutputTokens: Math.min(policy.maxTokens, 16_000), thinkingConfig: { thinkingLevel: policy.effort === 'low' ? 'low' : 'high' } },
             safetySettings: GEMINI_SAFETY,
           },
+          this.abort.signal,
           model,
         ));
       } catch (e) {
