@@ -233,3 +233,12 @@ test('server drawing rules: byte-identical to the desktop BOARD (no drift)', () 
   assert.equal(web.match(/export const BOARD = `([\s\S]*?)`;/)?.[1], BOARD);
   for (const kind of ['"diagram"', '"plot"', '"geometry"', '"sketch"']) assert.ok(BOARD.includes(`"type":${kind}`), kind);
 });
+
+test('layoutDiagram: a long word widens its node instead of being cut', async () => {
+  const { layoutDiagram, toDiagram } = await import('../../../../mobile/src/lib/ai/diagram.ts');
+  const d = toDiagram({ type: 'diagram', nodes: [{ id: 'p', text: 'Precipitation', shape: 'circle' }, { id: 'e', text: 'Evaporation', shape: 'circle' }], links: [{ from: 'p', to: 'e' }] });
+  assert.ok(d);
+  const words = JSON.stringify(layoutDiagram(d!));
+  assert.match(words, /Precipitation/);
+  assert.doesNotMatch(words, /…/);
+});

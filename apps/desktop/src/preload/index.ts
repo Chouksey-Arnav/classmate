@@ -7,7 +7,7 @@ const INVOKE = new Set([
   'notes:add', 'notes:update', 'notes:remove', 'tasks:add', 'tasks:toggle', 'tasks:snooze', 'tasks:remove',
   'links:add', 'links:remove', 'memory:add', 'memory:remove',
   'vault:add', 'vault:update', 'vault:remove', 'vault:copyUsername',
-  'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:confirm', 'agent:login', 'briefing:write',
+  'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:tell', 'agent:confirm', 'agent:login', 'briefing:write',
   'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear', 'inbox:answer',
   'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
   'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command', 'tasks:addAndShow',
@@ -22,7 +22,7 @@ const INVOKE = new Set([
   'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
-  'state', 'chat:delta', 'chat:done', 'chat:visualFix', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
+  'state', 'chat:delta', 'chat:done', 'chat:visualFix', 'chat:visualAdd', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
   'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash',
 ]);
 

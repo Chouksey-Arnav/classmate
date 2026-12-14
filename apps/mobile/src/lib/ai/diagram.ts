@@ -128,7 +128,10 @@ const NODE_FONT = 12;
 const EDGE_FONT = 10.5;
 
 function nodeBox(n: DNode): { w: number; h: number; lines: string[] } {
-  const lines = wrap(n.text, n.shape === 'diamond' ? 14 : n.shape === 'circle' ? 12 : 20);
+  // A long word ("Precipitation", "photosynthesis") widens its shape instead of being cut to "Precipitati…".
+  const base = n.shape === 'diamond' ? 14 : n.shape === 'circle' ? 12 : 20;
+  const longest = Math.max(0, ...n.text.trim().split(/\s+/).map((w) => w.length));
+  const lines = wrap(n.text, Math.max(base, Math.min(22, longest)));
   const tw = Math.max(...lines.map((l) => textWidth(l, NODE_FONT)));
   const th = lines.length * NODE_FONT * 1.25;
   if (n.shape === 'diamond') return { w: Math.max(96, tw * 1.55 + 26), h: Math.max(56, th * 1.7 + 20), lines };

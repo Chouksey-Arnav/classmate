@@ -108,7 +108,9 @@ export const Empty = ({ icon, title, children }: { icon?: React.ReactNode; title
 
 export const Label = ({ children }: { children: React.ReactNode }) => <div className="mb-1.5 text-[12px] font-medium text-ink-muted">{children}</div>;
 export const input = 'w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-faint transition focus:border-ember/60 focus:outline-none focus:ring-[3px] focus:ring-ember/12';
-export const primary = 'inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-ink px-3.5 py-2 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition hover:bg-ink/88 active:translate-y-px disabled:opacity-40';
-export const accent = 'inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-ember px-3.5 py-2 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition hover:bg-ember/90 active:translate-y-px disabled:opacity-40';
-export const ghost = 'inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink transition hover:bg-ink/[0.03] active:translate-y-px disabled:opacity-40';
+// Buttons as on the landing page (apps/web globals.css .btn): full pills, dark ink for the main action, white with a
+// hairline for the rest. Ember stays an accent colour (a dot, a selected row), never a big button.
+export const primary = 'inline-flex items-center justify-center gap-1.5 rounded-full bg-ink px-4 py-2 text-[13px] font-medium text-paper transition hover:bg-black active:translate-y-px disabled:opacity-40';
+export const accent = primary;
+export const ghost = 'inline-flex items-center justify-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-[13px] text-ink transition hover:bg-ink/[0.03] active:translate-y-px disabled:opacity-40';
 export const iconBtn = 'grid h-8 w-8 place-items-center rounded-[9px] text-ink-muted transition hover:bg-ink/[0.05] hover:text-ink';

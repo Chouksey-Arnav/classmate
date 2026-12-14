@@ -38,7 +38,7 @@ export type DesktopIntent =
   | { kind: 'act'; task: string }
   | { kind: 'ask'; text: string };
 
-const AUTO_EXPLICIT = /^(?:(?:go\s+|run\s+(?:this\s+)?(?:on\s+)?|use\s+|start\s+|switch\s+to\s+|turn\s+on\s+|enable\s+|put\s+(?:it\s+)?on\s+)?(?:on\s+)?auto(?:\s*mode)?\b[\s,:-]*)(.*)$/i;
+const AUTO_EXPLICIT = /^(?:(?:go\s+|run\s+(?:this\s+)?(?:on\s+)?|use\s+|start\s+|switch\s+to\s+|turn\s+on\s+|enable\s+|put\s+(?:it\s+)?on\s+)?(?:(?:on|in|with)\s+)?auto(?:\s*mode)?\b[\s,:-]*)(.*)$/i;
 // "do my homework", "finish my english essay on google docs", "write my essay for me", "complete my Classroom
 // assignment", "fill out this worksheet for me", "answer the questions on this page". The real work Auto is for: it
 // used to fall through to the chat model, which can only talk, so the hands never moved.
@@ -197,7 +197,7 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (bareSave) return { kind: 'saveLink', name: null, url: null };
 
   const auto = text.match(AUTO_EXPLICIT);
-  if (auto && /^auto|^(?:go|run|use|start|switch|turn|enable|put)/i.test(text)) {
+  if (auto && /^(?:(?:on|in|with)\s+)?auto|^(?:go|run|use|start|switch|turn|enable|put)/i.test(text)) {
     // "use auto mode to finish my homework" → "finish my homework"; "turn on auto mode" → no task yet.
     const task = auto[1].trim().replace(/^(?:and|to|then|for me to|please)\s+/i, '').replace(/^(?:for me|please)$/i, '').trim();
     return { kind: 'auto', task, direct: true };
