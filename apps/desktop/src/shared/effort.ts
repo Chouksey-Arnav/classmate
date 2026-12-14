@@ -21,6 +21,9 @@ const HEAVY = [
   /\b(study guide|cheat ?sheet|summari[sz]e (?:this|the|chapter|unit)|practice (?:problems|questions)|flash ?cards)\b/i,
   /\b(code|program|function|debug|algorithm|python|java(?:script)?)\b/i,
 ];
+// Asking for a picture: never the light tier. The light prompt has no drawing rules and a 2,048-token cap, so a short
+// "draw the water cycle" came back as raw code (the model improvised SVG or Mermaid, or its diagram JSON was cut off).
+const DRAW = /\b(draw|sketch|diagram|flow ?chart|flow ?diagram|graph(?:ing)?|plot|chart|visuali[sz]e|illustrat\w*|map (?:it )?out|concept map|mind ?map|picture of|show me (?:a |the )?(?:picture|diagram|graph)|label(?:led|ed)? (?:diagram|picture))\b/i;
 // Small talk and one-line lookups: never worth more than the light tier.
 const CHITCHAT = /^\s*(thanks?( you)?|thx|ty|ok(ay)?|cool|nice|great|got it|perfect|awesome|yes|yep|yeah|no|nope|sure|hi|hello|hey|good (morning|night|afternoon)|lol|bye)\b[\s.!?]*$/i;
 const LOOKUP = /^\s*(what(?:'s| is| are| was| were| does)|who(?:'s| is| was)|when (?:is|was|did)|where (?:is|was)|define|definition of|meaning of|how many|how much|how do you spell|spell|translate|convert|is it|is a|are)\b/i;
@@ -37,6 +40,7 @@ export function gradeRequest(text: string, opts: { mode?: DesktopMode; hasImage?
   if (opts.hasImage) return HEAVY.some((re) => re.test(t)) ? 'heavy' : 'standard';
   if (!t || CHITCHAT.test(t)) return 'light';
   if (n > 80 || HEAVY.some((re) => re.test(t))) return 'heavy';
+  if (DRAW.test(t)) return 'standard';
   if (opts.mode === 'learn') return 'standard';
   if (ARITHMETIC.test(t)) return 'light';
   if (n <= 14 && LOOKUP.test(t)) return 'light';
@@ -44,10 +48,16 @@ export function gradeRequest(text: string, opts: { mode?: DesktopMode; hasImage?
   return 'standard';
 }
 
-/** The spending limits for a grade. Token caps include Gemini's thinking, so they leave room for it. */
-export function budgetFor(grade: Grade, mode: DesktopMode): Budget {
+/** Is this a request for a picture (a diagram, graph, drawing)? Such a reply needs the drawing rules and room. */
+export const wantsDrawing = (text: string) => DRAW.test(String(text ?? ''));
+
+/** The spending limits for a grade. Token caps include Gemini's thinking, so they leave room for it.
+ *  A standard question in Ask that isn't a drawing thinks at the lowest level: the student is waiting for the first
+ *  words, and an explanation of a concept doesn't get better with a long think first. Drawings keep a short think,
+ *  because a picture's structure (what connects to what) has to be right the first time. */
+export function budgetFor(grade: Grade, mode: DesktopMode, opts: { draw?: boolean } = {}): Budget {
   if (grade === 'light') return { grade, maxTokens: 2048, thinking: 'minimal', effort: 'low', slimPrompt: mode === 'ask' };
-  if (grade === 'standard') return { grade, maxTokens: mode === 'learn' ? 8000 : 4000, thinking: 'low', effort: 'low', slimPrompt: false };
+  if (grade === 'standard') return { grade, maxTokens: mode === 'learn' ? 8000 : 4000, thinking: mode === 'ask' && !opts.draw ? 'minimal' : 'low', effort: 'low', slimPrompt: false };
   return { grade, maxTokens: mode === 'quiz' ? 16_000 : 12_000, thinking: 'high', effort: 'medium', slimPrompt: false };
 }
 

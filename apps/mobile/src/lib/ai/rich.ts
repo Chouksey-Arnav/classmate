@@ -156,6 +156,8 @@ export function visualProblems(raw: unknown): string[] {
 export function brokenVisuals(text: string): { index: number; raw: string; problems: string[] }[] {
   const out: { index: number; raw: string; problems: string[] }[] = [];
   let i = 0;
+  // A <visual> that was never closed: the reply ran out of room halfway through the picture.
+  const cut = unclosedVisual(text);
   for (const m of text.matchAll(BLOCK('visual'))) {
     const parsed = parseLooseJson(m[1]);
     if (parsed === null || parsed === undefined) {
@@ -166,13 +168,31 @@ export function brokenVisuals(text: string): { index: number; raw: string; probl
     }
     i += 1;
   }
+  if (cut !== null && /"type"\s*:\s*"(?:sketch|drawing|diagram|flowchart|plot|graph|geometry|figure)"/.test(cut)) {
+    out.push({ index: i, raw: cut.trim(), problems: ['it was cut off before it finished. Write the whole thing again, shorter (fewer shapes or nodes, shorter labels).'] });
+  }
   return out;
 }
 
-/** The reply with its `index`-th <visual> block's JSON swapped for `json`. */
+/** The JSON of a <visual> that opens but never closes (at the end of a finished reply), or null. */
+export function unclosedVisual(text: string): string | null {
+  const last = text.toLowerCase().lastIndexOf('<visual>');
+  if (last === -1 || text.toLowerCase().indexOf('</visual>', last) !== -1) return null;
+  return text.slice(last + '<visual>'.length);
+}
+
+/** The reply with its `index`-th <visual> block's JSON swapped for `json` (an unclosed last one counts too). */
 export function replaceVisual(text: string, index: number, json: string): string {
   let i = 0;
-  return text.replace(BLOCK('visual'), (whole) => (i++ === index ? `<visual>${json}</visual>` : whole));
+  let hit = false;
+  const out = text.replace(BLOCK('visual'), (whole) => {
+    if (i++ !== index) return whole;
+    hit = true;
+    return `<visual>${json}</visual>`;
+  });
+  if (hit || i !== index || unclosedVisual(out) === null) return out;
+  const at = out.toLowerCase().lastIndexOf('<visual>');
+  return `${out.slice(0, at)}<visual>${json}</visual>`;
 }
 
 // ---- Process narration ("Okay, so the student wants… I'll start by…") ----
@@ -296,7 +316,7 @@ export function dedupeParagraphs(text: string): string {
 /** timerMinutes: the student said they're stepping away ("10 min shower"); the app sets a real timer. */
 export type Rich = { visible: string; memories: string[]; visuals: Visual[]; choices: string[]; timerMinutes: number | null };
 
-export function extractRich(text: string): Rich {
+export function extractRich(text: string, opts: { streaming?: boolean } = {}): Rich {
   const memories: string[] = [];
   const visuals: Visual[] = [];
   let choices: string[] = [];
@@ -326,8 +346,31 @@ export function extractRich(text: string): Rich {
       if (Number.isFinite(n) && n >= 1 && n <= 240) timerMinutes = Math.round(n);
       return '';
     });
-  visible = dedupeParagraphs(stripNarration(visible).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
+  // A picture that ran out of room never shows as raw JSON: everything from its opening tag is dropped (the desktop's
+  // check pass may still bring it back whole).
+  const cut = visible.toLowerCase().lastIndexOf('<visual>');
+  if (cut !== -1) visible = visible.slice(0, cut);
+  visible = dedupeParagraphs(stripNarration(visible, !!opts.streaming).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')).trim();
   return { visible, memories, visuals, choices, timerMinutes };
+}
+
+/** A reply while it's still arriving, shaped like the finished one so the screen never jumps when it ends: text and
+ *  finished pictures in order, and `pending` while a <visual> is still being written (the app holds its place with a
+ *  same-size card instead of popping it in later). A tag cut mid-word at the very end ("<vis") is held back. */
+export function streamingRich(partial: string): Rich & { pending: boolean } {
+  let t = partial;
+  const tail = t.match(/<\/?([a-z]{0,8})$/i);
+  if (tail && TAGS.some((x) => x.startsWith(tail[1].toLowerCase()))) t = t.slice(0, tail.index);
+  let pending = false;
+  for (const tag of TAGS) {
+    const lo = t.toLowerCase();
+    const at = lo.lastIndexOf(`<${tag}>`);
+    if (at !== -1 && lo.indexOf(`</${tag}>`, at) === -1) {
+      if (tag === 'visual') pending = true;
+      t = t.slice(0, at);
+    }
+  }
+  return { ...extractRich(t, { streaming: true }), pending };
 }
 
 /** Text and diagrams in the order the model wrote them. */

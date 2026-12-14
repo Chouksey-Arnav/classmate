@@ -1,4 +1,4 @@
-// Ported verbatim from Chouksey-Arnav/Classmate-Animations@26a3425 src/components/LaunchSequenceOverlay.tsx. Edit there first, then re-copy.
+// Ported verbatim from Chouksey-Arnav/Classmate-Animations@af77c37 src/components/LaunchSequenceOverlay.tsx. Edit there first, then re-copy.
 import React, { useEffect, useRef, useState } from 'react';
 import { SIGNATURE_DURATION_MS } from '../animation/logoGeometry';
 import { soundscape } from '../animation/soundscape';
@@ -77,19 +77,19 @@ export const LaunchSequenceOverlay: React.FC<LaunchSequenceOverlayProps> = ({
   };
 
   const whisperOpacity =
-    timeMs < 180
+    timeMs < 160
       ? 0
-      : timeMs < 500
-      ? (timeMs - 180) / 320
-      : timeMs < 1100
-      ? 1
-      : timeMs < 1450
-      ? 1 - (timeMs - 1100) / 350
+      : timeMs < 460
+      ? (timeMs - 160) / 300
+      : timeMs < 1150
+      ? 0.82
+      : timeMs < 1480
+      ? ((1480 - timeMs) / 330) * 0.82
       : 0;
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#FBFBF9] dark:bg-[#0B0C0F] text-[#1E2226] dark:text-[#F3F4F6] transition-all duration-350 ease-out ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#F9FAFB] dark:bg-[#090B10] text-[#0F172A] dark:text-[#F8FAFC] transition-all duration-350 ease-out ${
         exiting ? 'opacity-0 scale-[1.015] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       role="dialog"
@@ -100,7 +100,7 @@ export const LaunchSequenceOverlay: React.FC<LaunchSequenceOverlayProps> = ({
       <button
         type="button"
         onClick={handleSkip}
-        className="absolute top-5 right-6 px-3 py-2 min-h-[40px] text-xs font-medium text-[#7A8088] dark:text-[#8E95A2] hover:text-[#1E2226] dark:hover:text-white transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C24822]"
+        className="absolute top-5 right-6 px-3 py-2 min-h-[40px] text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white transition-colors rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
       >
         Skip
       </button>
@@ -116,7 +116,7 @@ export const LaunchSequenceOverlay: React.FC<LaunchSequenceOverlayProps> = ({
 
         {/* Whisper micro-cue during wake breath before wordmark arrives */}
         <p
-          className="h-5 -mt-6 text-xs font-medium tracking-tight text-[#7A8088] dark:text-[#8E95A2] select-none transition-opacity duration-150"
+          className="h-5 -mt-6 text-xs font-medium tracking-tight text-[#64748B] dark:text-[#94A3B8] select-none transition-opacity duration-150"
           style={{ opacity: whisperOpacity }}
         >
           Hey, Classmate

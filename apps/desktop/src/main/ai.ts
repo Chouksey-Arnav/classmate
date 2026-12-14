@@ -7,7 +7,7 @@ import { redact } from '../../../mobile/src/lib/guardrails.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { desktopSystemBlocks, desktopSystemPrompt, type DesktopContext, type DesktopMode } from '../shared/prompts.ts';
 import { createLimits, geminiLimitFrom, jobFor, modelChain, parseGeminiCatalog, SWITCH_REASON, usable, type CatalogModel, type GeminiJob } from '../shared/geminiModels.ts';
-import { addUsage, budgetFor, gradeRequest, type Budget } from '../shared/effort.ts';
+import { addUsage, budgetFor, gradeRequest, wantsDrawing, type Budget } from '../shared/effort.ts';
 import { getSecret } from './secrets.ts';
 import { getState, update } from './store.ts';
 
@@ -34,7 +34,7 @@ export async function* streamAnswer(opts: { mode: DesktopMode; history: Turn[]; 
   const s = getState().settings;
   const last = [...history].reverse().find((t) => t.role === 'user');
   // Grade the request once (shared/effort.ts): light ones get the fast model, a slim prompt and no deep thinking.
-  const budget = budgetFor(gradeRequest(last?.text ?? '', { mode: opts.mode, hasImage: history.some((t) => !!t.imageBase64) }), opts.mode);
+  const budget = budgetFor(gradeRequest(last?.text ?? '', { mode: opts.mode, hasImage: history.some((t) => !!t.imageBase64) }), opts.mode, { draw: wantsDrawing(last?.text ?? '') });
   const context = { ...opts.context, slim: budget.slimPrompt };
 
   // A watchdog: no words for too long means the request is stuck (a dropped connection, a model that never answers).
@@ -334,7 +334,11 @@ async function* streamBackend(mode: DesktopMode, history: Turn[], ctx: DesktopCo
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       mode: backendMode,
-      tier: budget.grade === 'heavy' || (mode !== 'ask' && budget.grade !== 'light') ? 'smart' : 'fast',
+      // Only light questions go to the server's fast tier: its 1,024-token cap (thinking included) cuts a picture off
+      // halfway, and a cut-off picture is what showed up as a block of code.
+      tier: budget.grade === 'light' ? 'fast' : 'smart',
+      // The desktop draws on its board (flowcharts, graphs, figures, labelled drawings): the server adds those rules.
+      client: 'desktop',
       name: ctx.name,
       now: ctx.now,
       memories: ctx.memories,

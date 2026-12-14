@@ -4,7 +4,7 @@
 // Never throws to the caller: Calendar being offline must not break checking off a task. A push that fails (offline,
 // Google hiccup) is remembered and retried on every pull until it goes through.
 
-import { eventForTask, mergeRemote, syncable, todaysTasks } from '../shared/taskSync.ts';
+import { adoptable, eventForTask, mergeRemote, syncable, todaysTasks } from '../shared/taskSync.ts';
 import { calendarConnected, deleteTaskEvent, listTaskEvents, putTaskEvent } from './calendar.ts';
 import { reschedule } from './scheduler.ts';
 import { getState, update } from './store.ts';
@@ -76,6 +76,16 @@ export function pullTasks(): Promise<number> {
       let changed = 0;
       for (const e of events) {
         const t = getState().tasks.find((x) => x.id === e.taskId);
+        if (t && adoptable(t, e) && !queues.has(t.id)) {
+          // Already on this calendar (put there from another device): link it and bring it in line with the task,
+          // which is the newer copy, instead of making a second event.
+          update((s) => {
+            const x = s.tasks.find((y) => y.id === t.id);
+            if (x && !x.calendarEventId) (x.calendarEventId = e.id), (x.calendarSynced = Date.parse(e.updated) || 0);
+          });
+          void pushTask(t.id);
+          continue;
+        }
         if (!t || t.calendarEventId !== e.id || queues.has(t.id)) continue; // ours is in flight: it wins this round
         const m = mergeRemote(t, e);
         if (m.kind === 'none') continue;
@@ -124,4 +134,24 @@ export async function pushToday(): Promise<string> {
   const bad = results.filter((ok) => !ok).length;
   if (bad) throw new Error(`${bad === list.length ? 'Couldn’t add them' : `Added ${list.length - bad}, but ${bad} didn’t go through`}: ${lastError}. ${on() ? 'Classmate will keep trying.' : 'Try again in a moment.'}`);
   return `Added ${list.length} task${list.length === 1 ? '' : 's'} to Google Calendar for today.`;
+}
+
+/** Tasks changed or removed on another device (account sync, main/sync.ts): keep this computer's Calendar events in
+ *  step. Changed tasks already on the calendar are pushed; removed ones take their event off; new ones go on after a
+ *  pull, so an event another computer already made is linked rather than duplicated. */
+export function tasksChangedElsewhere(changed: string[], removed: { id: string; eventId?: string }[]) {
+  if (!calendarConnected()) return;
+  for (const r of removed) if (r.eventId) void removeTaskEvent(r.id, r.eventId);
+  // A task removed before this computer linked its event (another computer made it) has no event id here: find its
+  // event by the task id Classmate stamps on every event, so it doesn't stay on the calendar.
+  const unlinked = new Set(removed.filter((r) => !r.eventId).map((r) => r.id));
+  if (unlinked.size)
+    void listTaskEvents()
+      .then((events) => {
+        for (const e of events) if (e.taskId && unlinked.has(e.taskId) && e.status !== 'cancelled') void removeTaskEvent(e.taskId, e.id);
+      })
+      .catch(() => {});
+  if (!on()) return;
+  for (const id of changed) if (getState().tasks.find((t) => t.id === id)?.calendarEventId) void pushTask(id);
+  void pullTasks().then(pushAllPending);
 }

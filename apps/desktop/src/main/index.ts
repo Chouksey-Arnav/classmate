@@ -14,7 +14,7 @@ import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
 import { GeminiAgent } from './geminiAgent.ts';
 import { connectClassroom, startClassroomSync, syncClassroom } from './classroom.ts';
-import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
+import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError, tasksChangedElsewhere } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
 import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, validateAnthropicKey, validateGeminiKey, warmClaude, type Turn } from './ai.ts';
@@ -29,6 +29,7 @@ import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
+import { setRemoteTaskHook } from './sync.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
@@ -39,6 +40,7 @@ import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -863,6 +865,7 @@ function registerIpc() {
   });
   // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
   handle('cvoice:answer', (yes: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
     const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
     update((s) => {
@@ -873,15 +876,18 @@ function registerIpc() {
     return id;
   });
   handle('cvoice:set', (on: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     update((s) => void (s.settings.classmateVoice = on ? 'on' : 'off'));
     if (on) fetchClassmateVoice(getState().settings.classmateVoiceModel);
     sendTo('ears', 'ears:command', { type: 'recheck' });
   });
   handle('cvoice:download', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     fetchClassmateVoice(id, false);
   });
   handle('cvoice:use', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     update((s) => void (s.settings.classmateVoiceModel = id));
     if (!parakeetReady(id)) fetchClassmateVoice(id);
@@ -925,7 +931,7 @@ async function clipboardUrl() {
 /** The Parakeet model Classmate Voice runs on now, or null (off, not downloaded, or no native runtime here). */
 function classmateVoiceModel(): ParakeetId | null {
   const s = getState().settings;
-  if (s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
+  if (CLASSMATE_VOICE_PAUSED || s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
   if (parakeetReady(s.classmateVoiceModel)) return s.classmateVoiceModel;
   const other: ParakeetId = s.classmateVoiceModel === 'parakeet-v2' ? 'parakeet-v3' : 'parakeet-v2';
   return parakeetReady(other) ? other : null; // the other one works while the chosen one downloads
@@ -951,6 +957,7 @@ function fetchClassmateVoice(id: ParakeetId, quiet = true) {
 let dictatingSince = 0;
 /** The Classmate Voice shortcut: start dictating, or stop and type. */
 function dictate(): 'started' | 'stopping' | 'unavailable' {
+  if (CLASSMATE_VOICE_PAUSED) return 'unavailable';
   if (!classmateVoiceModel()) {
     const s = getState().settings;
     summon('shortcut');
@@ -1014,6 +1021,7 @@ function registerShortcuts() {
   if (shortcutsPaused) return; // Settings is recording a new shortcut: the old ones mustn't fire meanwhile
   const s = getState().settings;
   for (const { name } of SHORTCUTS) {
+    if (name === 'voiceShortcut' && CLASSMATE_VOICE_PAUSED) continue; // Classmate Voice is paused (shared/features.ts)
     const accel = validAccelerator(s[name]) ? s[name] : SHORTCUT_DEFAULTS[name];
     try {
       if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[name])) shortcutTaken.add(name);
@@ -1144,7 +1152,7 @@ app.whenReady().then(async () => {
   // pick up the download quietly a little after launch.
   {
     const cv = getState().settings;
-    if (cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+    if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
   }
   // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
   // until every file is here and checked), then tell the ears to switch.
@@ -1175,6 +1183,8 @@ app.whenReady().then(async () => {
   }, 4000);
   // Tasks ⇄ Google Calendar: pull what changed there every 2 minutes, on wake, and when you come back to Classmate.
   const pull = () => void pullTasks();
+  // Tasks edited or deleted on the iPhone or the web move or leave the event on this computer's calendar too.
+  setRemoteTaskHook(tasksChangedElsewhere);
   setTimeout(pull, 8_000);
   setInterval(pull, 120_000);
   powerMonitor.on('resume', pull);
