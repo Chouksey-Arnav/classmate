@@ -50,6 +50,9 @@ export type AgentHooks = {
   remember(fact: string): string;
   /** Save every link in something the student typed (their answer to ask_student). Returns a line for the model. */
   saveLinksFrom(text: string): string;
+  /** If Classmate itself is the front app (the run was started from its window), give the screen back to the app
+   *  underneath. Returns the front app after that. Without it, every action hit "Classmate doesn't touch Classmate". */
+  yieldFocus(front: string | null): Promise<string | null>;
 };
 
 export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
@@ -480,7 +483,7 @@ export class Agent {
       }
     }
 
-    const front = await hands.frontApp().catch(() => null);
+    const front = await this.hooks.yieldFocus(await hands.frontApp().catch(() => null));
     if (this.credentials().length) await unlockVault(); // saved passwords are checked against what's typed
     const typed = name === 'type' || name === 'key' || name === 'hold_key' ? String(input.text ?? '') : undefined;
     const check = checkAction({ kind: name, text: typed, frontApp: front, knownSecrets: allVaultPasswords(this.credentials().map((c) => c.id)) });

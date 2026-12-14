@@ -2,6 +2,7 @@
 // Builds on the phone app's parser (apps/mobile/src/lib/intents.ts) and adds what only a desktop can do.
 // PURE MODULE (unit-tested with node --test).
 
+import { quickChore } from './chores.ts';
 import { normalize, parseIntent as parseMobileIntent } from '../../../mobile/src/lib/intents.ts';
 import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -161,6 +162,10 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   // Short answers to whatever Classmate just asked ("Want me to run this on Auto?").
   if (/^(?:yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|go for it|please do|run it|sounds good)(?: please)?$/.test(lower)) return { kind: 'yes' };
   if (/^(?:no|nope|nah|no thanks|no thank you|not now|don'?t|maybe later)$/.test(lower)) return { kind: 'no' };
+
+  // "open a new tab", "go back", "refresh": one browser shortcut, pressed by the app (shared/chores.ts). Before "open
+  // X", which used to look for an app called "a new tab".
+  if (quickChore(text, 'darwin')) return { kind: 'act', task: text };
 
   // "search up photosynthesis", "google the french revolution", "look up mitosis on youtube"
   const search = lower.match(/^(?:search(?: up| for)?|google|look up|youtube)\s+(.+?)(?:\s+(?:on|in)\s+(google|youtube|the web|the internet))?$/);

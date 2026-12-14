@@ -10,6 +10,8 @@ import { brokenVisuals, toVisual } from '../../../mobile/src/lib/ai/rich.ts';
 import { wantsDrawing } from '../shared/effort.ts';
 import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
+import { isBrowser, isSmallChore, quickChore, type Chore } from '../shared/chores.ts';
+import { checkAction } from '../shared/safety.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
@@ -121,8 +123,95 @@ function requireAccount(what: string) {
   throw new ClassmateError(`${what} needs a free Classmate account. It takes 30 seconds: your email and a code. Notes and Tasks work without one.`);
 }
 
+/** Is this front-app name Classmate itself? (The dev build runs as "Electron".) */
+const ownApp = (name: string | null) => !!name && (name === app.getName() || /^classmate$/i.test(name) || (!app.isPackaged && /^electron$/i.test(name)));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The run was started from Classmate's own window, so Classmate is the front app and the hands-off list refuses every
+ * click and key ("Classmate doesn't touch Classmate itself"). On macOS minimizing our window (handsBusy) does NOT hand
+ * focus to the app underneath; hiding the app does. The pill comes straight back without taking focus.
+ */
+async function handFocusBack(front: string | null): Promise<string | null> {
+  const pill = presence();
+  // The pill is a non-activating panel: typing in it leaves the browser the front app, but the pill keeps the keyboard.
+  // Let go of it, or our own cmd+T lands in the pill instead of the browser.
+  if (pill.isFocused()) {
+    pill.blur();
+    await sleep(60);
+  }
+  if (!ownApp(front)) return front;
+  const pillShown = pill.isVisible();
+  if (process.platform === 'darwin') app.hide();
+  else for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.isFocused()) w.minimize();
+  await sleep(350);
+  if (pillShown && !pill.isDestroyed()) pill.showInactive();
+  return getHands().frontApp().catch(() => null);
+}
+
+/** A browser chore that is one shortcut ("open a new tab"): the app presses the keys. No model, no screenshot. */
+async function runChore(task: string, chore: Chore): Promise<string> {
+  for (const a of agents.values()) a.stop(); // one pair of hands at a time
+  const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => {
+    s.runs.unshift(run);
+    s.runs = s.runs.slice(0, 50);
+  });
+  const hands = getHands();
+  try {
+    let front = await handFocusBack(await hands.frontApp().catch(() => null));
+    if (chore.app && front !== chore.app) {
+      await hands.openApp(chore.app);
+      await sleep(450);
+      front = await hands.frontApp().catch(() => null);
+    }
+    let done = chore.done;
+    if (isBrowser(front)) {
+      const check = checkAction({ kind: 'key', frontApp: front });
+      if (!check.ok) throw new ClassmateError(check.reason);
+      await hands.key(chore.combo);
+    } else if (chore.startsBrowser) {
+      // No browser in front: a new tab or window is the browser opening on a fresh page.
+      await openUrl('https://www.google.com');
+      done = 'Opened your browser on a new page';
+    } else {
+      throw new ClassmateError(`Your browser isn’t in front${front ? ` (${front} is)` : ''}, so there’s no page for that. Click into the browser and ask again.`);
+    }
+    patchRun(run.id, (r) => {
+      r.status = 'done';
+      r.summary = `${done}.`;
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'action', text: done });
+    });
+    cue('answer-handoff');
+    summon('ask', { type: 'done', runId: run.id, text: `${done}.` });
+  } catch (e) {
+    const msg = (e as Error).message;
+    patchRun(run.id, (r) => {
+      r.status = 'error';
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'error', text: msg });
+    });
+    cue('retry');
+    summon('ask', { type: 'error', runId: run.id, text: msg });
+  }
+  return run.id;
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
+  // "Open a new tab" is one shortcut: no model, no screenshot, no key needed (shared/chores.ts).
+  const chore = quickChore(task, process.platform);
+  if (chore) {
+    const missingHands = await handsMissing();
+    if (missingHands) {
+      openAppTab('settings:permissions');
+      throw new ClassmateError(missingHands);
+    }
+    return runChore(task, chore);
+  }
+  // A short single step sent to Auto ("scroll down", "open Spotify") gets the quick "act" policy, not the long-job one.
+  if (mode === 'auto' && isSmallChore(task)) mode = 'act';
   const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini') });
   if (!engine) {
     openAppTab('settings:ai');
@@ -195,12 +284,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
       remember: (fact) => addMemory(fact),
       saveLinksFrom: (text) => saveLinksFrom(text).summary,
+      yieldFocus: handFocusBack,
     },
     () => getState().credentials,
   );
   agents.set(run.id, agent);
   cue('think-start');
   handsBusy(true);
+  // Gemini looks before it acts: hand the screen back first so its first screenshot isn't Classmate's own window.
+  await handFocusBack(await getHands().frontApp().catch(() => null));
   void agent
     .start()
     .then((summary) => {
