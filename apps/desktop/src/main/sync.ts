@@ -11,6 +11,7 @@ import { powerMonitor } from 'electron';
 import { emptyMeta, outgoing, SyncEngine, type Local, type PullResult, type SyncMeta, type WireTask, type WireTimer } from '../../../mobile/src/lib/sync/engine.ts';
 import { listenForChanges, type Pinger, type WSCtor } from '../../../mobile/src/lib/sync/realtime.ts';
 import type { PomodoroState, Task } from '../shared/types.ts';
+import { calendarFieldsChanged } from '../shared/taskSync.ts';
 import { getState, onChange, update } from './store.ts';
 
 type Api = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Record<string, any> }>;
@@ -53,18 +54,33 @@ let checkTimer: NodeJS.Timeout | null = null;
 let failures = 0;
 let retryTimer: NodeJS.Timeout | null = null;
 let onTimerApplied: (() => void) | null = null;
+/** Told which tasks another device changed or removed, after they're applied here (main/index.ts wires it to the
+ *  Google Calendar sync, so an edit on the iPhone moves the event on this computer's calendar too). */
+let onRemoteTasks: ((changed: string[], removed: { id: string; eventId?: string }[]) => void) | null = null;
+export const setRemoteTaskHook = (fn: typeof onRemoteTasks) => void (onRemoteTasks = fn);
 
 const local: Local = {
   tasks: () => getState().tasks.map(taskToWire),
   timer: () => timerToWire(getState().pomodoro),
   meta: () => getState().syncMeta ?? emptyMeta(),
-  apply: (c) =>
+  apply: (c) => {
+    const changed: string[] = [];
+    const removed: { id: string; eventId?: string }[] = [];
     update((s) => {
       const now = Date.now();
       if (c.upsert.length || c.remove.length) {
         const byId = new Map(s.tasks.map((t) => [t.id, t]));
-        for (const w of c.upsert) byId.set(w.id, wireOntoTask(w, byId.get(w.id), now));
-        for (const id of c.remove) byId.delete(id);
+        for (const w of c.upsert) {
+          const before = byId.get(w.id);
+          const next = wireOntoTask(w, before, now);
+          if (calendarFieldsChanged(before, next)) changed.push(w.id);
+          byId.set(w.id, next);
+        }
+        for (const id of c.remove) {
+          const gone = byId.get(id);
+          if (gone) removed.push({ id, eventId: gone.calendarEventId });
+          byId.delete(id);
+        }
         s.tasks = [...byId.values()];
       }
       if (c.timer !== undefined) {
@@ -73,7 +89,9 @@ const local: Local = {
         queueMicrotask(() => onTimerApplied?.());
       }
       s.syncMeta = c.meta;
-    }),
+    });
+    if (changed.length || removed.length) queueMicrotask(() => onRemoteTasks?.(changed, removed));
+  },
 };
 
 function schedule(ms: number) {

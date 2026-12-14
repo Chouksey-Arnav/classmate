@@ -1,4 +1,4 @@
-// Ported verbatim from Chouksey-Arnav/Classmate-Animations@26a3425 src/components/StepSettlementStage.tsx. Edit there first, then re-copy.
+// Ported verbatim from Chouksey-Arnav/Classmate-Animations@af77c37 src/components/StepSettlementStage.tsx. Edit there first, then re-copy.
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
@@ -224,9 +224,9 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
   const sealT = clamp01((t - 920) / 540);
   const archiveT = easeOutExpo((t - 1420) / 480);
 
-  const terracotta = darkMode ? '#E86A42' : '#D85A34';
-  const ink = darkMode ? '#F3F4F6' : '#1E2226';
-  const mutedInk = darkMode ? '#9CA3AF' : '#5B626B';
+  const accent = darkMode ? '#60A5FA' : '#2563EB';
+  const ink = darkMode ? '#F8FAFC' : '#0F172A';
+  const mutedInk = darkMode ? '#94A3B8' : '#475569';
   const emerald = darkMode ? '#34D399' : '#059669';
 
   // Scaffolding softly recedes in Act 4 so the student's finished solution commands focus
@@ -239,18 +239,18 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
       <div className="lg:col-span-7 flex flex-col justify-between gap-3.5">
         {/* Prior Scaffold Context (quietly steps back once settled) */}
         <div
-          className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FBFBF9] dark:bg-[#0D0F14] px-4 py-3 transition-opacity"
+          className="rounded-xl border border-[#E5E7EB] dark:border-white/[0.08] bg-[#F9FAFB] dark:bg-[#0B0E15] px-4 py-3 transition-opacity"
           style={{ opacity: scaffoldOpacity }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono-tabular text-[11px] text-[#7A8088] dark:text-[#8E95A2]">
+            <span className="font-mono-tabular text-[11px] text-[#64748B] dark:text-[#94A3B8]">
               Guided Setup · Steps 01–02
             </span>
-            <span className="font-mono-tabular text-[11px] text-[#7A8088] dark:text-[#8E95A2]">
+            <span className="font-mono-tabular text-[11px] text-[#64748B] dark:text-[#94A3B8]">
               Verified
             </span>
           </div>
-          <p className="mt-1 font-mono-tabular text-xs sm:text-sm text-[#5B626B] dark:text-[#9CA3AF]">
+          <p className="mt-1 font-mono-tabular text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8]">
             {problem.priorStepMath}
           </p>
         </div>
@@ -262,7 +262,7 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
             style={{
               width: `${lerp(100, 0, horizonCollapseT)}%`,
               opacity: 1 - horizonCollapseT * 0.85,
-              background: terracotta,
+              background: accent,
             }}
           />
           {horizonCollapseT > 0.15 && (
@@ -270,7 +270,7 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
               className="absolute font-mono-tabular text-[11px] font-medium"
               style={{
                 opacity: clamp01((horizonCollapseT - 0.35) * 1.6),
-                color: traceT > 0.35 ? emerald : terracotta,
+                color: traceT > 0.35 ? emerald : accent,
               }}
             >
               {traceT > 0.45 ? 'Verified · Step Completed' : 'Locking input…'}
@@ -288,15 +288,15 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
                   ? 'rgba(52, 211, 153, 0.38)'
                   : 'rgba(5, 150, 105, 0.32)'
                 : darkMode
-                ? 'rgba(255, 255, 255, 0.12)'
-                : 'rgba(0, 0, 0, 0.1)',
+                ? 'rgba(255, 255, 255, 0.1)'
+                : '#E5E7EB',
             backgroundColor:
               cardSurfaceMix > 0.3
                 ? darkMode
                   ? 'rgba(16, 32, 26, 0.45)'
                   : 'rgba(5, 150, 105, 0.04)'
                 : darkMode
-                ? '#141822'
+                ? '#11141C'
                 : '#FFFFFF',
             transform: `translateY(${lerp(4, 0, archiveT)}px)`,
           }}
@@ -306,32 +306,32 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
               <div className="flex items-center gap-2 text-[11px] font-mono-tabular">
                 <span
                   className="font-semibold"
-                  style={{ color: traceT > 0.4 ? emerald : terracotta }}
+                  style={{ color: traceT > 0.4 ? emerald : accent }}
                 >
                   {archiveT > 0.2 ? problem.attemptLabel : 'Your Answer'}
                 </span>
-                <span aria-hidden="true" className="text-[#7A8088]">
+                <span aria-hidden="true" className="text-[#64748B]">
                   ·
                 </span>
-                <span className="text-[#7A8088] dark:text-[#8E95A2]">
+                <span className="text-[#64748B] dark:text-[#94A3B8]">
                   Step 03
                 </span>
               </div>
 
               {/* Animated Student Input Seating into Equation + Optical Check Underline */}
               <div className="relative inline-block max-w-full pb-2">
-                <p className="font-mono-tabular text-sm sm:text-base font-semibold text-[#1E2226] dark:text-white leading-snug">
+                <p className="font-mono-tabular text-sm sm:text-base font-semibold text-[#0F172A] dark:text-white leading-snug">
                   {archiveT > 0.35 ? (
                     problem.completedEquation
                   ) : (
                     <>
-                      <span className="text-[#5B626B] dark:text-[#9CA3AF]">
+                      <span className="text-[#475569] dark:text-[#94A3B8]">
                         {problem.equationPrefix}
                       </span>
                       <span
                         className="inline-block"
                         style={{
-                          color: traceT > 0.5 ? emerald : terracotta,
+                          color: traceT > 0.5 ? emerald : accent,
                           opacity: clamp01(inputSnapT * 1.15),
                           transform: `scale(${lerp(0.92, 1, inputSnapT)}) translateY(${lerp(6, 0, inputSnapT)}px)`,
                         }}
@@ -343,12 +343,12 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
                 </p>
 
                 {/* Optical Verification Trace drawing smoothly beneath the equation */}
-                <div className="absolute left-0 right-0 bottom-0 h-[2.5px] rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                <div className="absolute left-0 right-0 bottom-0 h-[2.5px] rounded-full bg-[#E5E7EB] dark:bg-white/[0.08] overflow-hidden">
                   <div
                     className="h-full rounded-full"
                     style={{
                       width: `${traceT * 100}%`,
-                      background: `linear-gradient(90deg, ${terracotta}, ${emerald})`,
+                      background: `linear-gradient(90deg, ${accent}, ${emerald})`,
                     }}
                   />
                 </div>
@@ -367,20 +367,20 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
 
           {/* Phase 4: Calm Retention Takeaway + Clean Next Action */}
           <div
-            className="mt-4 pt-3.5 border-t border-black/[0.07] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3"
+            className="mt-4 pt-3.5 border-t border-[#E5E7EB] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3"
             style={{
               opacity: archiveT,
               transform: `translateY(${(1 - archiveT) * 6}px)`,
             }}
           >
-            <p className="text-xs text-[#5B626B] dark:text-[#9CA3AF] leading-relaxed">
+            <p className="text-xs text-[#475569] dark:text-[#94A3B8] leading-relaxed">
               {problem.retentionNote}
             </p>
             {onNextProblem && (
               <button
                 type="button"
                 onClick={onNextProblem}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C24822] dark:text-[#E86A42] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline whitespace-nowrap"
               >
                 <span>Next problem</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -391,14 +391,14 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
       </div>
 
       {/* Right Column: Geometric Lock Canvas (Visual Proof Settling Home) */}
-      <div className="lg:col-span-5 rounded-xl border border-black/[0.08] dark:border-white/[0.09] bg-[#FBFBF9] dark:bg-[#0B0D12] p-4 flex flex-col justify-between">
+      <div className="lg:col-span-5 rounded-xl border border-[#E5E7EB] dark:border-white/[0.09] bg-[#F9FAFB] dark:bg-[#0B0E15] p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#5B626B] dark:text-[#9CA3AF]">
+          <span className="text-xs font-medium text-[#475569] dark:text-[#94A3B8]">
             Unified Proof
           </span>
           <span
             className="font-mono-tabular text-[11px] font-medium"
-            style={{ color: sealT > 0.25 ? emerald : terracotta }}
+            style={{ color: sealT > 0.25 ? emerald : accent }}
           >
             {sealT > 0.25 ? 'Settled' : 'Verifying'}
           </span>
@@ -417,7 +417,7 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
                 sealT={sealT}
                 ink={ink}
                 mutedInk={mutedInk}
-                terracotta={terracotta}
+                terracotta={accent}
                 emerald={emerald}
               />
             )}
@@ -429,7 +429,7 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
                 sealT={sealT}
                 ink={ink}
                 mutedInk={mutedInk}
-                terracotta={terracotta}
+                terracotta={accent}
                 emerald={emerald}
               />
             )}
@@ -441,14 +441,14 @@ export const StepSettlementStage: React.FC<StepSettlementStageProps> = ({
                 sealT={sealT}
                 ink={ink}
                 mutedInk={mutedInk}
-                terracotta={terracotta}
+                terracotta={accent}
                 emerald={emerald}
               />
             )}
           </svg>
         </div>
 
-        <p className="text-[11px] text-[#7A8088] dark:text-[#8E95A2] text-center">
+        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center">
           {problem.diagramKind === 'chain-rule' &&
             'Peeled inner factor glides home and locks beside the exponential shell.'}
           {problem.diagramKind === 'ramp-force' &&

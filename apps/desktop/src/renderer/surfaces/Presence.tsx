@@ -17,6 +17,7 @@ import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
 import { visionNeed } from '../../shared/vision.ts';
+import { steerKind } from '../../shared/autoEngine.ts';
 import type { Cue, Run, State } from '../../shared/types.ts';
 import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { playCue, stopThinking } from '../lib/sound.ts';
@@ -118,6 +119,8 @@ export function Presence() {
   /** The Auto run the student folded away with X: it keeps working, the pill just stops covering the screen. */
   const [foldedRun, setFoldedRun] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
   /** Classmate just asked "What should I add?": the next thing said or typed is the task. */
@@ -145,6 +148,8 @@ export function Presence() {
     (e) => {
       if (e === 'error') cue('retry');
       if (e === 'done' || e === 'error') stopThinking();
+      // A drawing added after the answer finished: open it, unless they already closed the hub.
+      if (e === 'visual' && openRef.current) setDetail(true);
     },
     (a) => onActionsRef.current(a),
   );
@@ -507,6 +512,19 @@ export function Presence() {
       }
       const intent = parseDesktopIntent(text);
       if ((intent.kind === 'yes' || intent.kind === 'no') && (await answerCard(intent.kind === 'yes'))) return;
+      // Auto asked them something: whatever they say (typed or spoken) is the answer, not a new question for chat.
+      if (card?.type === 'ask' && intent.kind !== 'stop') {
+        await invoke('agent:answer', { runId: card.runId, answer: text });
+        setCard(null);
+        return reply(text, 'Got it. Back to work.');
+      }
+      // Auto is working: talking to Classmate talks to the job. "How's it going?" gets where it's at; anything else
+      // ("use the other tab", "skip number 4") goes to the agent, which reads it before its next step.
+      const working = state?.runs.find((r) => r.status === 'running' || r.status === 'paused');
+      if (working && !['stop', 'timerControl', 'done', 'yes', 'no', 'auto', 'act'].includes(intent.kind)) {
+        if (steerKind(text) === 'status') return reply(text, `${working.status === 'paused' ? 'Paused' : 'Working on it'}: ${lastStep(working)}`);
+        if (await invoke<boolean>('agent:tell', text)) return reply(text, 'Got it. I’ll work that in.');
+      }
       switch (intent.kind) {
         case 'stop':
           chat.cancel();
@@ -858,7 +876,7 @@ export function Presence() {
             exit={{ opacity: 0, y: 6 }}
             transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
             style={{ width: PILL_W }}
-            className="glass overflow-hidden rounded-[18px] text-white"
+            className="hub overflow-hidden rounded-[22px] text-ink"
           >
             {cam && (
               <CameraPanel
@@ -874,8 +892,10 @@ export function Presence() {
             )}
             {card && <CardView card={card} state={state} close={() => setCard(null)} setCard={setCard} reply={reply} ask={ask} runAgent={runAgent} cue={cue} writeNotes={writeNotes} />}
             {detail && lastAnswer && !card && !cam && (
-              <div className="no-drag max-h-[52vh] overflow-y-auto px-4 py-3 text-white/95">
-                <Answer m={lastAnswer} tone="dark" onToast={flash} onChoice={(c) => void handle(c, false)} />
+              // The cap is half the SCREEN, not 52vh: this window is sized to its content, so vh is the window's own
+              // height and the cap shrank with it (a drawing showed as a 150 px sliver you had to scroll inside).
+              <div className="no-drag overflow-y-auto px-4 py-3 text-ink" style={{ maxHeight: Math.round((window.screen.availHeight || 800) * 0.56) }}>
+                <Answer m={lastAnswer} tone="light" onToast={flash} onChoice={(c) => void handle(c, false)} />
               </div>
             )}
           </motion.div>
@@ -889,7 +909,7 @@ export function Presence() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
           style={{ width: PILL_W }}
-          className="glass flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-white"
+          className="hub flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-ink"
         >
           <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={capturing ? 0 : level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
           <div className="min-w-0 flex-1">
@@ -907,7 +927,7 @@ export function Presence() {
               >
                 {pic && (
                   <span className="relative shrink-0">
-                    <img src={pic.url} alt="Your photo" className="h-8 w-8 rounded-md object-cover ring-1 ring-white/20" />
+                    <img src={pic.url} alt="Your photo" className="h-8 w-8 rounded-md object-cover ring-1 ring-ink/15" />
                     <button type="button" aria-label="Remove photo" onClick={() => setPic(null)} className="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-black/80 text-white"><X size={9} /></button>
                   </span>
                 )}
@@ -918,7 +938,7 @@ export function Presence() {
                   onBlur={() => !input && !pic && setTyping(false)}
                   placeholder={pic ? 'What do you want to know? (Enter to send)' : 'Ask Classmate…'}
                   aria-label="Ask Classmate"
-                  className="w-full bg-transparent text-[14px] text-white placeholder:text-white/40 focus:outline-none"
+                  className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-faint focus:outline-none"
                 />
               </form>
             ) : (
@@ -950,7 +970,7 @@ export function Presence() {
         <div className="flex items-center gap-2">
           {pomodoroOn && <PomodoroChip state={state} />}
           {boot !== 'off' ? (
-            <div className="glass grid h-11 place-items-center rounded-full px-3" aria-hidden>
+            <div className="hub grid h-11 place-items-center rounded-full px-3" aria-hidden>
               <WakeLogoRibbon phase={boot === 'open' ? 'listening' : 'dormant'} audioLevel={0.55} surfaceTone="obsidian" className="h-8 w-[84px]" />
             </div>
           ) : <Orb size={44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />}
@@ -958,7 +978,7 @@ export function Presence() {
       )}
 
       {expanded && (pomodoroOn || (activeRun && !hands)) && (
-        <div style={{ width: PILL_W }} className="glass overflow-hidden rounded-[16px] text-white">
+        <div style={{ width: PILL_W }} className="hub overflow-hidden rounded-[16px] text-ink">
           <PomodoroStrip state={state} />
           {activeRun && !hands && <RunStrip run={activeRun} />}
         </div>
@@ -971,7 +991,7 @@ const lastStep = (run: Run) => ([...run.steps].reverse().find((s) => s.kind !== 
 
 /** The Classmate mark in a small dark disc. A thin ring shows state; nothing moves unless you're talking to it. */
 function Orb({ size, state, level, armed, onClick, label, onHover }: { size: number; state: 'idle' | 'listening' | 'thinking' | 'speaking'; level: number; armed: boolean; onClick: () => void; label: string; onHover?: () => void }) {
-  const ring = state === 'listening' ? 'ring-[#E86A42]' : state === 'thinking' ? 'ring-[#E86A42]/50' : state === 'speaking' ? 'ring-white/35' : 'ring-white/10';
+  const ring = state === 'listening' ? 'ring-[#E86A42]' : state === 'thinking' ? 'ring-[#E86A42]/50' : state === 'speaking' ? 'ring-ink/25' : 'ring-ink/10';
   return (
     <button
       onClick={onClick}
@@ -990,7 +1010,7 @@ function Orb({ size, state, level, armed, onClick, label, onHover }: { size: num
 function Caption({ text, tone }: { text: string; tone: 'live' | 'quiet' | 'hint' | 'error' }) {
   // Long answers: show the end of what's being said, the way live captions do.
   const shown = text.length > 140 ? `…${text.slice(-138)}` : text;
-  const color = tone === 'live' ? 'text-white/92' : tone === 'error' ? 'text-[#ffb59e]' : tone === 'hint' ? 'text-white/75' : 'text-white/50';
+  const color = tone === 'live' ? 'text-ink' : tone === 'error' ? 'text-danger' : tone === 'hint' ? 'text-ink-muted' : 'text-ink-faint';
   return <div className={`line-clamp-2 text-[13px] leading-[1.3] ${color}`}>{shown}</div>;
 }
 
@@ -1001,7 +1021,7 @@ function Icon({ children, label, onClick, active, onHover }: { children: React.R
       aria-label={label}
       onClick={onClick}
       onMouseEnter={onHover}
-      className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${active ? 'bg-[#D85934] text-white' : 'text-white/55 hover:bg-white/10 hover:text-white'}`}
+      className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${active ? 'bg-[#D85934] text-white' : 'text-ink-muted hover:bg-ink/[0.06] hover:text-ink'}`}
     >
       {children}
     </button>
@@ -1019,7 +1039,7 @@ function PomodoroChip({ state }: { state: State | null }) {
   const ph = phaseAt(p, now);
   if (ph.phase === 'done') return null;
   return (
-    <div className="glass flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] text-white" title={ph.phase === 'work' ? 'Focus time left' : 'Break time left'}>
+    <div className="hub flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] text-ink" title={ph.phase === 'work' ? 'Focus time left' : 'Break time left'}>
       <Clock3 size={12} className={ph.phase === 'work' ? 'text-[#E86A42]' : 'text-[#7fd1a8]'} />
       <span className="tabular-nums">{mmss(ph.remainingMs)}</span>
     </div>
@@ -1040,27 +1060,27 @@ function PomodoroStrip({ state }: { state: State | null }) {
     <div className="no-drag flex items-center gap-2 px-4 py-2 text-[12.5px]">
       <Clock3 size={14} className={ph.phase === 'work' ? 'text-[#E86A42]' : 'text-[#7fd1a8]'} />
       <span className="font-medium">{ph.phase === 'work' ? (p.label ?? 'Focus') : 'Break'}</span>
-      <span className="tabular-nums text-white/70">{mmss(ph.remainingMs)}</span>
-      {p.rounds > 1 && <span className="text-white/40">round {ph.round} of {p.rounds}</span>}
+      <span className="tabular-nums text-ink-muted">{mmss(ph.remainingMs)}</span>
+      {p.rounds > 1 && <span className="text-ink-faint">round {ph.round} of {p.rounds}</span>}
       <div className="flex-1" />
-      <button title="End the timer" onClick={() => void invoke('pomodoro:stop')} className="rounded-lg px-2 py-0.5 text-white/60 hover:bg-white/10 hover:text-white">End</button>
+      <button title="End the timer" onClick={() => void invoke('pomodoro:stop')} className="rounded-lg px-2 py-0.5 text-ink-muted hover:bg-ink/[0.06] hover:text-ink">End</button>
     </div>
   );
 }
 
 function RunStrip({ run }: { run: Run }) {
   return (
-    <div className="no-drag flex items-center gap-2 border-t border-white/[0.07] px-4 py-2 text-[12.5px] first:border-t-0">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${run.status === 'running' ? 'bg-[#E86A42]' : 'bg-white/40'}`} />
+    <div className="no-drag flex items-center gap-2 border-t border-line px-4 py-2 text-[12.5px] first:border-t-0">
+      <span className={`h-2 w-2 shrink-0 rounded-full ${run.status === 'running' ? 'bg-[#E86A42]' : 'bg-ink-faint'}`} />
       <span className="shrink-0 font-medium">{run.mode === 'auto' ? 'Auto' : 'On screen'}</span>
-      <span className="truncate text-white/60">{lastStep(run)}</span>
+      <span className="truncate text-ink-muted">{lastStep(run)}</span>
       <div className="flex-1" />
       {run.status === 'paused' ? (
-        <button title="Let Classmate carry on" onClick={() => void invoke('agent:resume', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-white/10"><Play size={12} /> Resume</button>
+        <button title="Let Classmate carry on" onClick={() => void invoke('agent:resume', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-ink/[0.06]"><Play size={12} /> Resume</button>
       ) : (
-        <button title="Pause Classmate’s hands" onClick={() => void invoke('agent:pause', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-white/70 hover:bg-white/10"><Pause size={12} /> Pause</button>
+        <button title="Pause Classmate’s hands" onClick={() => void invoke('agent:pause', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-ink-muted hover:bg-ink/[0.06]"><Pause size={12} /> Pause</button>
       )}
-      <button title="Stop this run" onClick={() => void invoke('agent:stop', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[#ffb59e] hover:bg-white/10"><Square size={11} /> Stop</button>
+      <button title="Stop this run" onClick={() => void invoke('agent:stop', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-danger hover:bg-ink/[0.06]"><Square size={11} /> Stop</button>
     </div>
   );
 }
@@ -1171,7 +1191,7 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
   return (
     <div className="no-drag px-3 pb-3 pt-3">
       {err ? (
-        <div className="px-1 text-[13px] text-[#ffb59e]">{err}</div>
+        <div className="px-1 text-[13px] text-danger">{err}</div>
       ) : (
         <div className="relative overflow-hidden rounded-xl bg-black">
           <video ref={video} autoPlay playsInline muted className="block aspect-video w-full object-cover" />
@@ -1185,9 +1205,9 @@ function CameraPanel({ auto, onClose, onSnap }: { auto: boolean; onClose: () => 
         <button title="Take the photo now" onClick={snap} disabled={!!err} className="flex items-center gap-1.5 rounded-full bg-[#D85934] px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40">
           <Camera size={13} /> {waiting ? 'Starting camera…' : 'Snap'}
         </button>
-        <span className="text-[11.5px] text-white/45">{auto ? 'Hold it still, or say “snap”' : 'or say “snap”'}</span>
+        <span className="text-[11.5px] text-ink-faint">{auto ? 'Hold it still, or say “snap”' : 'or say “snap”'}</span>
         <div className="flex-1" />
-        <button title="Close the camera" onClick={onClose} className="rounded-full px-3 py-1.5 text-[12.5px] text-white/60 hover:bg-white/10">Close</button>
+        <button title="Close the camera" onClick={onClose} className="rounded-full px-3 py-1.5 text-[12.5px] text-ink-muted hover:bg-ink/[0.06]">Close</button>
       </div>
     </div>
   );
@@ -1228,18 +1248,18 @@ type CardProps = {
 function CardView(p: CardProps) {
   const { card, close } = p;
   const wrap = (title: string, body: React.ReactNode, accent = false) => (
-    <div className={`no-drag rise border-t border-white/[0.07] px-4 py-3 ${accent ? 'bg-ember/[0.08]' : ''}`}>
+    <div className={`no-drag rise border-t border-line px-4 py-3 ${accent ? 'bg-ember/[0.08]' : ''}`}>
       <div className="mb-1 flex items-center gap-2">
         <div className="text-[13px] font-semibold">{title}</div>
         <div className="flex-1" />
-        <button aria-label="Dismiss" onClick={close} className="text-white/40 hover:text-white"><X size={14} /></button>
+        <button aria-label="Dismiss" onClick={close} className="text-ink-faint hover:text-ink"><X size={14} /></button>
       </div>
       {body}
     </div>
   );
   const row = 'mt-2 flex flex-wrap gap-2';
-  const primary = 'rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium text-white';
-  const ghost = 'rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13px] text-white/85 hover:bg-white/[0.14]';
+  const primary = 'rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper';
+  const ghost = 'rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] text-ink hover:bg-ink/[0.04]';
 
   switch (card.type) {
     case 'reminder':
@@ -1247,7 +1267,7 @@ function CardView(p: CardProps) {
         'Reminder',
         <>
           <div className="chime text-[15px]">{card.title}</div>
-          <div className="text-[12.5px] text-white/55">Do it now, and check it off when you’re done.</div>
+          <div className="text-[12.5px] text-ink-muted">Do it now, and check it off when you’re done.</div>
           <div className={row}>
             <button className={primary} onClick={async () => { await invoke('tasks:toggle', card.taskId); close(); p.reply(null, 'Checked off. Nice work.'); }}>
               <Check size={13} className="mr-1 inline" />Done
@@ -1263,7 +1283,7 @@ function CardView(p: CardProps) {
         'Run this on Auto?',
         <>
           <div className="text-[14px]">{card.task}</div>
-          <div className="mt-1 text-[12.5px] leading-snug text-white/55">I’ll use your screen while you’re away and ping you when it’s done. I stop and ask before anything is submitted, sent, bought or deleted. Moving the mouse pauses me.</div>
+          <div className="mt-1 text-[12.5px] leading-snug text-ink-muted">I’ll use your screen while you’re away and ping you when it’s done. I stop and ask before anything is submitted, sent, bought or deleted. Moving the mouse pauses me.</div>
           <div className={row}>
             <button className={primary} onClick={() => void p.runAgent('auto', card.task)}>Run on Auto</button>
             <button className={ghost} onClick={() => { close(); p.ask(card.task, { mode: 'learn' }); }}>Help me do it instead</button>
@@ -1290,7 +1310,7 @@ function CardView(p: CardProps) {
       return wrap(
         'Auto is paused',
         <>
-          <div className="text-[13px] text-white/70">You moved the mouse, so I stopped touching anything.</div>
+          <div className="text-[13px] text-ink-muted">You moved the mouse, so I stopped touching anything.</div>
           <div className={row}>
             <button className={primary} onClick={() => { void invoke('agent:resume', card.runId); close(); }}>Keep going</button>
             <button className={ghost} onClick={() => { void invoke('agent:stop', card.runId); close(); }}>Stop</button>
@@ -1298,16 +1318,16 @@ function CardView(p: CardProps) {
         </>,
       );
     case 'done':
-      return wrap('Done', <div className="text-[13.5px] text-white/85">{card.text}</div>);
+      return wrap('Done', <div className="text-[13.5px] text-ink">{card.text}</div>);
     case 'error':
-      return wrap('Something went wrong', <div className="text-[13px] text-[#ffb59e]">{card.text}</div>);
+      return wrap('Something went wrong', <div className="text-[13px] text-danger">{card.text}</div>);
     case 'pomodoro':
-      return wrap(card.title, <div className="text-[13px] text-white/70">{card.body}</div>, true);
+      return wrap(card.title, <div className="text-[13px] text-ink-muted">{card.body}</div>, true);
     case 'briefing-offer':
       return wrap(
         'Auto mode finished',
         <>
-          <div className="text-[13.5px] text-white/85">{card.text}</div>
+          <div className="text-[13.5px] text-ink">{card.text}</div>
           <div className="mt-2 text-[13px]">Add the main takeaways to your notes? How long?</div>
           <div className={`${row} flex-wrap`}>
             {NOTE_LENGTHS.map((l, i) => (
@@ -1335,11 +1355,11 @@ function CardView(p: CardProps) {
 function LoginRequest({ card, close, reply }: CardProps & { card: Extract<Card, { type: 'login-request' }> }) {
   const [f, setF] = useState({ label: card.site.replace(/^www\./, '').split('.')[0].replace(/^./, (c) => c.toUpperCase()), username: '', password: '' });
   const [err, setErr] = useState('');
-  const field = 'w-full rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13.5px] focus:outline-none';
+  const field = 'w-full rounded-xl border border-line bg-surface px-3 py-1.5 text-[13.5px] focus:outline-none';
   return (
-    <div className="no-drag rise border-t border-white/[0.07] bg-ember/[0.08] px-4 py-3">
+    <div className="no-drag rise border-t border-line bg-ember/[0.08] px-4 py-3">
       <div className="text-[13px] font-semibold">Sign in to {card.site}</div>
-      <div className="mt-1 text-[12.5px] text-white/70">{card.reason} Only continue if {card.site} is really your school’s sign-in page. Classmate saves this for that site and types it in itself; the AI never sees it.</div>
+      <div className="mt-1 text-[12.5px] text-ink-muted">{card.reason} Only continue if {card.site} is really your school’s sign-in page. Classmate saves this for that site and types it in itself; the AI never sees it.</div>
       <form
         className="mt-2 space-y-1.5"
         onSubmit={async (e) => {
@@ -1357,10 +1377,10 @@ function LoginRequest({ card, close, reply }: CardProps & { card: Extract<Card, 
         <input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="Name it (e.g. School Google)" className={field} aria-label="Name for this login" />
         <input autoFocus value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} placeholder="Username or email" autoComplete="off" className={field} aria-label="Username or email" />
         <input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Password" autoComplete="off" className={field} aria-label="Password" />
-        {err && <div className="text-[12px] text-[#ffb59e]">{err}</div>}
+        {err && <div className="text-[12px] text-danger">{err}</div>}
         <div className="flex gap-2 pt-1">
-          <button disabled={!f.password} className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium disabled:opacity-50">Save and sign in</button>
-          <button type="button" className="rounded-xl px-3 py-1.5 text-[13px] text-white/70 hover:bg-white/10" onClick={() => { void invoke('agent:login', { runId: card.runId, login: null }); close(); }}>I’ll sign in myself</button>
+          <button disabled={!f.password} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper disabled:opacity-50">Save and sign in</button>
+          <button type="button" className="rounded-xl px-3 py-1.5 text-[13px] text-ink-muted hover:bg-ink/[0.06]" onClick={() => { void invoke('agent:login', { runId: card.runId, login: null }); close(); }}>I’ll sign in myself</button>
         </div>
       </form>
     </div>
@@ -1370,7 +1390,7 @@ function LoginRequest({ card, close, reply }: CardProps & { card: Extract<Card, 
 function AskCard({ card, close, reply }: CardProps & { card: Extract<Card, { type: 'ask' }> }) {
   const [a, setA] = useState('');
   return (
-    <div className="no-drag rise border-t border-white/[0.07] bg-ember/[0.08] px-4 py-3">
+    <div className="no-drag rise border-t border-line bg-ember/[0.08] px-4 py-3">
       <div className="text-[13px] font-semibold">Classmate needs you</div>
       <div className="mt-1 text-[14px]">{card.question}</div>
       <form
@@ -1383,8 +1403,8 @@ function AskCard({ card, close, reply }: CardProps & { card: Extract<Card, { typ
           reply(a.trim(), 'Thanks, carrying on.', false);
         }}
       >
-        <input autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder="Your answer…" className="flex-1 rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13.5px] focus:outline-none" />
-        <button className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium">Send</button>
+        <input autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder="Your answer…" className="flex-1 rounded-xl border border-line bg-surface px-3 py-1.5 text-[13.5px] focus:outline-none" />
+        <button className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper">Send</button>
       </form>
     </div>
   );
@@ -1396,19 +1416,19 @@ function BriefingDepth({ card, close, reply }: CardProps & { card: Extract<Card,
   const d = depthFor(imp);
   const desc = d.level === 'receipt' ? 'A quick receipt: what got done, in a few lines.' : d.level === 'key-points' ? `The ${d.learningPoints} key points worth knowing${d.flashcards ? `, plus ${d.flashcards} flashcards` : ''}.` : `A study sheet: ${d.learningPoints} key points, ${d.flashcards} flashcards and ${d.practice} practice questions.`;
   return (
-    <div className="no-drag rise border-t border-white/[0.07] px-4 py-3">
+    <div className="no-drag rise border-t border-line px-4 py-3">
       <div className="text-[13px] font-semibold">How important is this one?</div>
       <div className="mt-2 flex items-center gap-3">
-        <span className="text-[11px] text-white/50">1</span>
+        <span className="text-[11px] text-ink-faint">1</span>
         <input type="range" min={1} max={10} value={imp} onChange={(e) => setImp(Number(e.target.value))} className="flex-1 accent-[#D85934]" aria-label="Importance from 1 to 10" />
-        <span className="text-[11px] text-white/50">10</span>
+        <span className="text-[11px] text-ink-faint">10</span>
         <span className="w-6 text-right text-[15px] font-semibold tabular-nums text-ember">{imp}</span>
       </div>
-      <div className="mt-1 text-[12.5px] text-white/60">{desc}</div>
+      <div className="mt-1 text-[12.5px] text-ink-muted">{desc}</div>
       <div className="mt-2 flex gap-2">
         <button
           disabled={busy}
-          className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium disabled:opacity-50"
+          className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper disabled:opacity-50"
           onClick={async () => {
             setBusy(true);
             try {
@@ -1441,7 +1461,7 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
   const chips = (vals: number[], v: number, set: (n: number) => void, unit: string) => (
     <div className="flex flex-wrap gap-1.5">
       {vals.map((n) => (
-        <button key={n} onClick={() => set(n)} className={`rounded-full px-2.5 py-1 text-[12.5px] ${v === n ? 'bg-ember text-white' : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'}`}>
+        <button key={n} onClick={() => set(n)} className={`rounded-full px-2.5 py-1 text-[12.5px] ${v === n ? 'bg-ink text-paper' : 'bg-ink/[0.05] text-ink-muted hover:bg-ink/[0.09]'}`}>
           {n}{unit}
         </button>
       ))}
@@ -1449,26 +1469,26 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
   );
   const isNormal = work === normal.work && rest === normal.rest && rounds === normal.rounds;
   return (
-    <div className="no-drag rise space-y-2 border-t border-white/[0.07] px-4 py-3">
+    <div className="no-drag rise space-y-2 border-t border-line px-4 py-3">
       <div className="text-[13px] font-semibold">Pomodoro{card.label ? ` · ${card.label}` : ''}</div>
-      <div className="grid grid-cols-[70px_1fr] items-center gap-y-2 text-[12.5px] text-white/60">
+      <div className="grid grid-cols-[70px_1fr] items-center gap-y-2 text-[12.5px] text-ink-muted">
         <span>Focus</span>{chips([15, 25, 30, 45, 50], work, setWork, 'm')}
         <span>Break</span>{chips([5, 10, 15], rest, setRest, 'm')}
         <span>Rounds</span>{chips([1, 2, 3, 4, 6], rounds, setRounds, '')}
         <span>Show</span>
         <div className="flex flex-wrap gap-1.5">
-          <button onClick={() => setFloat(true)} title="A tiny clock in the top-left corner, over every app" className={`rounded-full px-2.5 py-1 text-[12.5px] ${float ? 'bg-ember text-white' : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'}`}>Hover top-left</button>
-          <button onClick={() => setFloat(false)} title="No clock on screen; Classmate chimes and speaks at each switch" className={`rounded-full px-2.5 py-1 text-[12.5px] ${!float ? 'bg-ember text-white' : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'}`}>In the background</button>
+          <button onClick={() => setFloat(true)} title="A tiny clock in the top-left corner, over every app" className={`rounded-full px-2.5 py-1 text-[12.5px] ${float ? 'bg-ink text-paper' : 'bg-ink/[0.05] text-ink-muted hover:bg-ink/[0.09]'}`}>Hover top-left</button>
+          <button onClick={() => setFloat(false)} title="No clock on screen; Classmate chimes and speaks at each switch" className={`rounded-full px-2.5 py-1 text-[12.5px] ${!float ? 'bg-ink text-paper' : 'bg-ink/[0.05] text-ink-muted hover:bg-ink/[0.09]'}`}>In the background</button>
         </div>
       </div>
       {pref === 'ask' && (
-        <label className="flex items-center gap-1.5 text-[12px] text-white/60">
+        <label className="flex items-center gap-1.5 text-[12px] text-ink-muted">
           <input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} className="accent-[#D85934]" /> Always do this, don’t ask again
         </label>
       )}
       <div className="flex items-center gap-3 pt-1">
         <button
-          className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium"
+          className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper"
           onClick={async () => {
             if (always) await invoke('settings:set', { pomodoroFloat: float ? 'float' : 'background' });
             const r = await invoke<string>('pomodoro:start', { work, rest, rounds, label: card.label, save, float });
@@ -1479,11 +1499,11 @@ function PomoSetup({ card, state, close, reply }: CardProps & { card: Extract<Ca
           Start
         </button>
         {!isNormal && (
-          <label className="flex items-center gap-1.5 text-[12.5px] text-white/70">
+          <label className="flex items-center gap-1.5 text-[12.5px] text-ink-muted">
             <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} className="accent-[#D85934]" /> Make this my normal
           </label>
         )}
-        {isNormal && <span className="text-[12px] text-white/45">Your normal</span>}
+        {isNormal && <span className="text-[12px] text-ink-faint">Your normal</span>}
       </div>
     </div>
   );
@@ -1496,16 +1516,16 @@ function PomoFloat({ close }: CardProps) {
     close();
   };
   return (
-    <div className="no-drag rise border-t border-white/[0.07] px-4 py-3">
+    <div className="no-drag rise border-t border-line px-4 py-3">
       <div className="text-[13px] font-semibold">Keep the timer hovering on screen?</div>
-      <div className="mt-0.5 text-[12.5px] text-white/55">A tiny clock in the top-left corner, over every app. Or it runs in the background and I’ll chime at each switch.</div>
+      <div className="mt-0.5 text-[12.5px] text-ink-muted">A tiny clock in the top-left corner, over every app. Or it runs in the background and I’ll chime at each switch.</div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium" onClick={() => void choose(true, false)}>Hover top-left</button>
-        <button className="rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13px] text-white/85 hover:bg-white/[0.14]" onClick={() => void choose(false, false)}>Background</button>
+        <button className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper" onClick={() => void choose(true, false)}>Hover top-left</button>
+        <button className="rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] text-ink hover:bg-ink/[0.04]" onClick={() => void choose(false, false)}>Background</button>
       </div>
-      <div className="mt-2 flex gap-3 text-[11.5px] text-white/45">
-        <button className="hover:text-white" onClick={() => void choose(true, true)}>Always hover</button>
-        <button className="hover:text-white" onClick={() => void choose(false, true)}>Always background</button>
+      <div className="mt-2 flex gap-3 text-[11.5px] text-ink-faint">
+        <button className="hover:text-ink" onClick={() => void choose(true, true)}>Always hover</button>
+        <button className="hover:text-ink" onClick={() => void choose(false, true)}>Always background</button>
       </div>
     </div>
   );
@@ -1521,9 +1541,9 @@ function SaveLink({ card, close, reply }: CardProps & { card: Extract<Card, { ty
     }
   }, [card.url]);
   return (
-    <div className="no-drag rise border-t border-white/[0.07] px-4 py-3">
+    <div className="no-drag rise border-t border-line px-4 py-3">
       <div className="text-[13px] font-semibold">Save this link</div>
-      <div className="truncate text-[12px] text-white/50">{host}</div>
+      <div className="truncate text-[12px] text-ink-faint">{host}</div>
       <form
         className="mt-2 flex gap-2"
         onSubmit={async (e) => {
@@ -1538,8 +1558,8 @@ function SaveLink({ card, close, reply }: CardProps & { card: Extract<Card, { ty
           }
         }}
       >
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Call it… (e.g. TED Talk link)" className="flex-1 rounded-xl bg-white/[0.08] px-3 py-1.5 text-[13.5px] focus:outline-none" />
-        <button className="rounded-xl bg-ember px-3 py-1.5 text-[13px] font-medium">Save</button>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Call it… (e.g. TED Talk link)" className="flex-1 rounded-xl border border-line bg-surface px-3 py-1.5 text-[13.5px] focus:outline-none" />
+        <button className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper">Save</button>
       </form>
     </div>
   );

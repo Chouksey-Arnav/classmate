@@ -1,4 +1,4 @@
-// Ported verbatim from Chouksey-Arnav/Classmate-Animations@26a3425 src/animation/logoGeometry.ts. Edit there first, then re-copy.
+// Ported verbatim from Chouksey-Arnav/Classmate-Animations@af77c37 src/animation/logoGeometry.ts. Edit there first, then re-copy.
 export interface Point {
   x: number;
   y: number;
@@ -45,7 +45,7 @@ export interface ActChapter {
   peakMs: number;
 }
 
-export const SIGNATURE_DURATION_MS = 2400;
+export const SIGNATURE_DURATION_MS = 2800;
 export const STORY_DURATION_MS = 18000;
 export const TOTAL_DURATION_MS = STORY_DURATION_MS;
 
@@ -455,6 +455,42 @@ export function splineToSvgD(s: SplinePath): string {
   );
 }
 
+function trimSpline(s: SplinePath, progress: number): SplinePath {
+  const clamped = clamp01(progress);
+  if (clamped <= 0) {
+    const collapsed = { c1: s.start, c2: s.start, end: s.start };
+    return { start: s.start, segments: [collapsed, collapsed, collapsed] };
+  }
+  if (clamped >= 1) return s;
+
+  const scaled = clamped * 3;
+  const activeIdx = Math.min(2, Math.floor(scaled));
+  const localT = clamp01(scaled - activeIdx);
+  const segStart = activeIdx === 0 ? s.start : s.segments[activeIdx - 1].end;
+  const activeSeg = s.segments[activeIdx];
+  const [, c1, c2, end] = splitCubic(
+    segStart,
+    activeSeg.c1,
+    activeSeg.c2,
+    activeSeg.end,
+    localT
+  );
+  const collapsedAtEnd: CubicSegment = { c1: end, c2: end, end };
+
+  return {
+    start: s.start,
+    segments: [
+      activeIdx === 0 ? { c1, c2, end } : s.segments[0],
+      activeIdx === 0
+        ? collapsedAtEnd
+        : activeIdx === 1
+        ? { c1, c2, end }
+        : s.segments[1],
+      activeIdx < 2 ? collapsedAtEnd : { c1, c2, end },
+    ],
+  };
+}
+
 export interface EvaluatedFrame {
   timeMs: number;
   progress: number;
@@ -468,6 +504,11 @@ export interface EvaluatedFrame {
   strokeWidth: number;
   inkOpacity: number;
   terracottaOpacity: number;
+  wakeArcOpacity: number;
+  leftCradleOpacity: number;
+  centerSweepOpacity: number;
+  rightCornerOpacity: number;
+  dotOpacity: number;
   stageScale: number;
   logoOffsetY: number;
   voiceRippleProgress: number;
@@ -481,133 +522,121 @@ export interface EvaluatedFrame {
 }
 
 /**
- * Granola / Wispr-inspired 2.4s Signature Boot Micro-Animation:
- * Effortless, jewel-like, compact, and emotionally clear:
- * 0ms-420ms: Focus dot breathes in at center & emits a whisper voice ripple
- * 420ms-1180ms: Wake arc unfurls gently as a subtle voice breath while the
- *               three charcoal strokes glide in from an open protective frame
- * 1180ms-1700ms: Exponential magnetic lock into the exact Classmate mark + micro-pulse
- * 1700ms-2400ms: Wordmark whispers in cleanly beneath before seamless entry
+ * 2.8s Sequential Piece-by-Piece Signature Boot Animation:
+ * 1. Orange line (`wakeArc`) fades & sweeps in first (0-560ms)
+ * 2. Bottom black line (`centerSweep`) fades & sweeps in second (380-940ms)
+ * 3. Lower-left black line above bottom (`leftCradle`) enters third (760-1260ms)
+ * 4. Top-right black line (`rightCorner`) enters fourth (1100-1580ms)
+ * 5. Terracotta dot (`focusDot`) lands with full radiating impact that expands out & fades out (1520-2800ms)
  */
 export function evaluateSignatureBoot(timeMs: number): EvaluatedFrame {
   const tMs = Math.max(0, Math.min(SIGNATURE_DURATION_MS, timeMs));
   const progress = tMs / SIGNATURE_DURATION_MS;
 
-  // Compact voice-breath arc pose (subtle, architectural, not wild)
-  const breathArc = subdivideCubicTo3(
-    { x: 146, y: 118 },
-    { x: 175, y: 92 },
-    { x: 215, y: 148 },
-    { x: 244, y: 122 }
+  // 1. Orange wake arc (0ms -> 560ms)
+  const pWake = clamp01(tMs / 560);
+  const dWake = easeOutQuart(pWake);
+  const wakeArcOpacity = tMs <= 0 ? 0 : easeOutQuart(clamp01(pWake / 0.55));
+  const wakeArc = offsetSpline(
+    trimSpline(ASSEMBLED_WAKE_ARC, Math.max(0.01, dWake)),
+    0,
+    lerp(-5, 0, dWake)
   );
-  const openLeft = offsetSpline(ASSEMBLED_LEFT_CRADLE, -18, 8);
-  const openSweep = offsetSpline(ASSEMBLED_CENTER_SWEEP, 0, 14);
-  const openRight = offsetSpline(ASSEMBLED_RIGHT_CORNER, 18, -10);
-  const originDot: Point = { x: 200, y: 130 };
 
-  let wakeArc = ASSEMBLED_WAKE_ARC;
-  let leftCradle = ASSEMBLED_LEFT_CRADLE;
-  let centerSweep = ASSEMBLED_CENTER_SWEEP;
-  let rightCorner = ASSEMBLED_RIGHT_CORNER;
-  let dotPos = originDot;
-  let dotRadius = BASE_DOT_RADIUS;
-  let inkOpacity = 0;
-  let terracottaOpacity = 0;
-  let voiceRippleProgress = 0;
-  let voiceRippleOpacity = 0;
-  let wordmarkOpacity = 0;
-  let finalPulseProgress = 0;
-  let stageScale = 1;
-  let logoOffsetY = 0;
+  // 2. Bottom black sweep (380ms -> 940ms)
+  const pSweep = clamp01((tMs - 380) / 560);
+  const dSweep = easeOutQuart(pSweep);
+  const centerSweepOpacity =
+    tMs <= 380 ? 0 : easeOutQuart(clamp01(pSweep / 0.55));
+  const centerSweep = offsetSpline(
+    trimSpline(ASSEMBLED_CENTER_SWEEP, Math.max(0.01, dSweep)),
+    0,
+    lerp(6, 0, dSweep)
+  );
 
-  if (tMs < 420) {
-    // 1. Quiet breath: Dot appears at center + whisper acoustic ripple
-    const p = clamp01(tMs / 320);
-    const pop = easeOutBackSoft(p);
-    dotPos = originDot;
-    dotRadius = BASE_DOT_RADIUS * 1.15 * pop;
-    terracottaOpacity = easeOutQuart(p);
-    inkOpacity = 0;
-    wakeArc = breathArc;
-    leftCradle = openLeft;
-    centerSweep = openSweep;
-    rightCorner = openRight;
+  // 3. Lower-left cradle above bottom sweep (760ms -> 1260ms)
+  const pLeft = clamp01((tMs - 760) / 500);
+  const dLeft = easeOutQuart(pLeft);
+  const leftCradleOpacity =
+    tMs <= 760 ? 0 : easeOutQuart(clamp01(pLeft / 0.55));
+  const leftCradle = offsetSpline(
+    trimSpline(ASSEMBLED_LEFT_CRADLE, Math.max(0.01, dLeft)),
+    lerp(-5, 0, dLeft),
+    0
+  );
 
-    const rip = clamp01((tMs - 80) / 560);
-    voiceRippleProgress = rip;
-    voiceRippleOpacity = Math.sin(rip * Math.PI) * 0.65;
-  } else if (tMs < 1050) {
-    // 2. Wake & Frame: Arc breathes in, charcoal strokes glide smoothly in
-    const p = clamp01((tMs - 420) / (1050 - 420));
-    const e = easeInOutCubic(p);
+  // 4. Top-right corner line (1100ms -> 1580ms)
+  const pRight = clamp01((tMs - 1100) / 480);
+  const dRight = easeOutQuart(pRight);
+  const rightCornerOpacity =
+    tMs <= 1100 ? 0 : easeOutQuart(clamp01(pRight / 0.55));
+  const rightCorner = offsetSpline(
+    trimSpline(ASSEMBLED_RIGHT_CORNER, Math.max(0.01, dRight)),
+    lerp(5, 0, dRight),
+    lerp(-3, 0, dRight)
+  );
 
-    const rip = clamp01((tMs - 80) / 700);
-    voiceRippleProgress = rip;
-    voiceRippleOpacity = Math.max(0, (1 - rip) * 0.55);
+  // 5. Focus dot lands & radiates full impact wave outward before fading out (1520ms -> 2800ms)
+  const pDot = clamp01((tMs - 1520) / 260);
+  const dotOpacity = tMs <= 1520 ? 0 : easeOutQuart(clamp01(pDot / 0.42));
+  const dotPop = easeOutBackSoft(pDot);
+  const dotImpactPulse =
+    tMs >= 1520 && tMs < 1860
+      ? Math.sin(clamp01((tMs - 1520) / 340) * Math.PI) * 0.22
+      : 0;
+  const dotRadius = BASE_DOT_RADIUS * (dotPop + dotImpactPulse);
 
-    wakeArc = lerpSpline(
-      subdivideCubicTo3(originDot, originDot, originDot, originDot),
-      breathArc,
-      easeOutExpo(clamp01(p * 1.35))
-    );
-    leftCradle = lerpSpline(openLeft, offsetSpline(ASSEMBLED_LEFT_CRADLE, -6, 2), e);
-    centerSweep = lerpSpline(openSweep, offsetSpline(ASSEMBLED_CENTER_SWEEP, 0, 4), e);
-    rightCorner = lerpSpline(openRight, offsetSpline(ASSEMBLED_RIGHT_CORNER, 6, -3), e);
-    dotPos = lerpPoint(originDot, ASSEMBLED_DOT, easeInOutCubic(clamp01((p - 0.15) / 0.85)));
+  // Radiating dot ripple & whole-mark outer halo that expands out and fades out
+  const rip = clamp01((tMs - 1560) / 940);
+  const voiceRippleProgress = easeOutQuart(rip);
+  const voiceRippleOpacity =
+    rip <= 0 || rip >= 1
+      ? 0
+      : Math.min(1, rip / 0.1) * Math.pow(1 - rip, 1.7) * 0.92;
 
-    terracottaOpacity = 1;
-    inkOpacity = easeOutQuart(clamp01((p - 0.12) / 0.65));
-    dotRadius = BASE_DOT_RADIUS * (1.12 - 0.12 * e);
-  } else if (tMs < 1700) {
-    // 3. Magnetic Lock into exact Classmate mark
-    const p = clamp01((tMs - 1050) / (1700 - 1050));
-    const lock = easeOutExpo(p);
+  const haloT = clamp01((tMs - 1580) / 980);
+  const finalPulseProgress =
+    haloT > 0 && haloT < 1 ? easeOutQuart(haloT) : 0;
 
-    wakeArc = lerpSpline(breathArc, ASSEMBLED_WAKE_ARC, lock);
-    leftCradle = lerpSpline(offsetSpline(ASSEMBLED_LEFT_CRADLE, -6, 2), ASSEMBLED_LEFT_CRADLE, lock);
-    centerSweep = lerpSpline(offsetSpline(ASSEMBLED_CENTER_SWEEP, 0, 4), ASSEMBLED_CENTER_SWEEP, lock);
-    rightCorner = lerpSpline(offsetSpline(ASSEMBLED_RIGHT_CORNER, 6, -3), ASSEMBLED_RIGHT_CORNER, lock);
-    dotPos = ASSEMBLED_DOT;
+  // Tactile shockwave recoil on the assembled mark right at dot impact
+  const recoilT = clamp01((tMs - 1560) / 420);
+  const impactScale =
+    tMs >= 1560 && tMs < 1980
+      ? 1 + 0.032 * Math.sin(recoilT * Math.PI) * (1 - recoilT * 0.4)
+      : 1;
 
-    terracottaOpacity = 1;
-    inkOpacity = 1;
+  // Clean wordmark settle beneath once impact blooms
+  const settleT = clamp01((tMs - 1940) / 680);
+  const settle = easeOutQuart(settleT);
+  const logoOffsetY = lerp(0, -10, settle);
+  const wordmarkOpacity = settle;
+  const stageScale = impactScale * lerp(1, 0.98, settle);
 
-    // Micro heartbeat pulse right at lock (~1380ms-1650ms)
-    if (tMs > 1360) {
-      const pulseT = clamp01((tMs - 1360) / 320);
-      dotRadius = BASE_DOT_RADIUS * (1 + 0.18 * Math.sin(pulseT * Math.PI));
-      finalPulseProgress = pulseT;
-    }
-  } else {
-    // 4. Settled Lockup + Subtle Wordmark
-    const p = clamp01((tMs - 1700) / (SIGNATURE_DURATION_MS - 1700));
-    const settle = easeOutQuart(clamp01(p / 0.65));
-
-    wakeArc = ASSEMBLED_WAKE_ARC;
-    leftCradle = ASSEMBLED_LEFT_CRADLE;
-    centerSweep = ASSEMBLED_CENTER_SWEEP;
-    rightCorner = ASSEMBLED_RIGHT_CORNER;
-    dotPos = ASSEMBLED_DOT;
-    terracottaOpacity = 1;
-    inkOpacity = 1;
-    logoOffsetY = lerp(0, -10, settle);
-    wordmarkOpacity = settle;
-    stageScale = lerp(1, 0.98, settle);
-  }
+  const inkOpacity = Math.max(
+    centerSweepOpacity,
+    leftCradleOpacity,
+    rightCornerOpacity
+  );
+  const terracottaOpacity = Math.max(wakeArcOpacity, dotOpacity);
 
   return {
     timeMs: tMs,
     progress,
-    activeChapterIndex: tMs < 1050 ? 0 : 3,
+    activeChapterIndex: tMs < 1520 ? 0 : 3,
     wakeArc,
     leftCradle,
     centerSweep,
     rightCorner,
-    dotPos,
+    dotPos: ASSEMBLED_DOT,
     dotRadius,
     strokeWidth: BASE_STROKE_WIDTH,
     inkOpacity,
     terracottaOpacity,
+    wakeArcOpacity,
+    leftCradleOpacity,
+    centerSweepOpacity,
+    rightCornerOpacity,
+    dotOpacity,
     stageScale,
     logoOffsetY,
     voiceRippleProgress,
@@ -783,6 +812,11 @@ export function evaluateTimeline(timeMs: number): EvaluatedFrame {
     strokeWidth,
     inkOpacity,
     terracottaOpacity,
+    wakeArcOpacity: terracottaOpacity,
+    leftCradleOpacity: inkOpacity,
+    centerSweepOpacity: inkOpacity,
+    rightCornerOpacity: inkOpacity,
+    dotOpacity: terracottaOpacity,
     stageScale,
     logoOffsetY,
     voiceRippleProgress,

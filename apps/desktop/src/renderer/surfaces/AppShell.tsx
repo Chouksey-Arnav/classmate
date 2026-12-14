@@ -29,6 +29,7 @@ import { Visual } from '../components/Visual.tsx';
 import { groupTasks } from './TasksPanel.tsx';
 import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 
 type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
@@ -44,7 +45,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
     items: [
       { id: 'notes', label: 'Notes', icon: <NotebookPen size={15} />, tip: 'Briefings, camera snaps, sketches and saved diagrams' },
       { id: 'tasks', label: 'Tasks', icon: <ListChecks size={15} />, tip: 'Your to-dos. Give one a time and Classmate reminds you' },
-      { id: 'voice', label: 'Classmate Voice', icon: <AudioLines size={15} />, tip: 'Talk instead of type in any app, and copy what you said' },
+      ...(CLASSMATE_VOICE_PAUSED ? [] : [{ id: 'voice' as Tab, label: 'Classmate Voice', icon: <AudioLines size={15} />, tip: 'Talk instead of type in any app, and copy what you said' }]),
     ],
   },
   {
@@ -125,11 +126,11 @@ export function AppShell() {
   const openNote = (id: string) => (setNoteId(id), setTab('notes'));
 
   return (
-    <div className="flex h-full bg-paper text-ink">
-      <nav className={`drag flex w-[224px] shrink-0 flex-col border-r border-line bg-[#F3F2EE] px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
+    <div className="flex h-full bg-page text-ink">
+      <nav className={`drag flex w-[224px] shrink-0 flex-col border-r border-line bg-card/60 px-3 pb-3 ${mac ? 'pt-12' : 'pt-4'}`}>
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <ClassmateMarkSeal progress={1} size={22} />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">Classmate</span>
+          <span className="font-display text-[20px] tracking-[-0.02em]">Classmate</span>
         </div>
         <div className="no-drag space-y-4">
           {pomoLive && (
@@ -523,10 +524,10 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
     <div className="mx-auto max-w-[680px]">
       <div className="text-[12.5px] text-ink-faint">{dateLine}</div>
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
-      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.{s.classmateVoice === 'on' && <> Dictate anywhere: {shortcutHowTo(s.voiceShortcut, mac).replace(/^\w/, (c) => c.toLowerCase())}.</>}</p>
+      <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">{s.wakeWord ? <>Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.</> : <>Press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app. Turn on “Hey Classmate” below to talk to it hands-free.</>}{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere: {shortcutHowTo(s.voiceShortcut, mac).replace(/^\w/, (c) => c.toLowerCase())}.</>}</p>
       <UpdateBanner />
-      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
-      {s.classmateVoice === 'off' && (
+      {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'off' && !CLASSMATE_VOICE_PAUSED && (
         <button onClick={() => go('voice')} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-ember/40">
           <AudioLines size={16} className="shrink-0 text-ember" />
           <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">Typing it all by hand?</b> Classmate Voice types what you say in any app, about 3× faster. Free, and it stays on your computer.</span>
@@ -1176,7 +1177,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
     <>
       <PageHeader title="Settings" />
       <div className="mb-6 flex gap-1 border-b border-line">
-        {SECTIONS.map(([id, label]) => (
+        {SECTIONS.filter(([id]) => !(id === 'cvoice' && CLASSMATE_VOICE_PAUSED)).map(([id, label]) => (
           <button key={id} onClick={() => setSec(id)} className={`-mb-px border-b-2 px-3 pb-2.5 text-[13px] transition ${sec === id ? 'border-ember font-medium text-ink' : 'border-transparent text-ink-muted hover:text-ink'}`}>{label}</button>
         ))}
       </div>
@@ -1228,7 +1229,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
       {sec === 'general' && <UpdatesPanel />}
       {sec === 'account' && <AccountSettings state={state} />}
       {sec === 'voice' && <VoiceSettings state={state} />}
-      {sec === 'cvoice' && <ClassmateVoiceSettings state={state} mac={platform === 'darwin'} />}
+      {sec === 'cvoice' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceSettings state={state} mac={platform === 'darwin'} />}
       {sec === 'shortcuts' && <ShortcutSettings state={state} mac={platform === 'darwin'} />}
       {sec === 'ai' && <AiSettings state={state} />}
       {sec === 'integrations' && <CalendarSettings state={state} />}
@@ -2068,7 +2069,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           {cur === 'ready' && (
             <>
               <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app.</>} />
-              {s.classmateVoice === 'unasked' && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
+              {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
               <Panel>
                 <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
                 <Row title="Always-on icon" desc="The small Classmate icon at the bottom of your screen. Click it any time to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>

@@ -25,6 +25,7 @@ type Content = { role: 'user' | 'model'; parts: Part[] };
 const HOW_TO_SEE = `HOW YOU SEE AND ACT (Gemini): after every turn you get a fresh screenshot of the student's whole screen. Point with x and y on a 0-999 grid over that screenshot (0,0 top-left, 999,999 bottom-right); aim for the middle of what you click. Use the screen tools (click, type_text, press_keys, scroll, drag, wait) and Classmate's tools (fill_login, ask_student, open, search_web, save_note, add_task, finish…). Call several tools in one turn when the order is obvious (click a field, then type). Every screen action has an "intent": name the button or field plainly ("click Turn in", "type answer 3"). Never hide a final step (submit, turn in, send, post, buy, delete, start a quiz) behind a vague intent: the app checks with the student first, and that is how they stay in charge.`;
 
 export class GeminiAgent extends Agent {
+
   private declarations(): FunctionDecl[] {
     const custom = CUSTOM_TOOLS.filter((t): t is Extract<(typeof CUSTOM_TOOLS)[number], { name: string; input_schema: unknown }> => 'name' in t && 'input_schema' in t)
       .filter((t) => t.name !== 'add_calendar_event' || this.hooks.calendarConnected())
@@ -33,8 +34,7 @@ export class GeminiAgent extends Agent {
   }
 
   async start(): Promise<string> {
-    const key = getSecret('gemini');
-    if (!key || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
+    if (!getSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
     const policy = POLICY[this.run.mode];
     const system = `${desktopSystemPrompt(this.run.mode, this.ctx)}\n\n${HOW_TO_SEE}`;
     const keepPhotos = new Set<unknown>();
@@ -73,7 +73,7 @@ export class GeminiAgent extends Agent {
       const cand = json.candidates?.[0];
       if (json.promptFeedback?.blockReason || /SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(cand?.finishReason ?? '')) {
         this.hooks.step({ kind: 'error', text: 'Gemini declined this task.' });
-        return 'Gemini declined this one. Try describing the task differently, or switch Auto mode to Claude in Settings.';
+        return 'Gemini declined this one. Try describing the task differently.';
       }
       const content: Content = { role: 'model', parts: (cand?.content?.parts ?? []) as Part[] };
       if (!content.parts.length) throw new ClassmateError('Gemini sent back nothing. Try again.');
@@ -164,7 +164,8 @@ export class GeminiAgent extends Agent {
       }
       if (this.stopped || finished) break;
       reply.push({ text: 'The screen now:' }, await this.screenshotPart());
-      contents.push({ role: 'user', parts: reply });
+      const said = this.heard();
+      contents.push({ role: 'user', parts: said ? [...reply, { text: said }] : reply });
     }
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }

@@ -21,6 +21,7 @@ async function sync() {
   const [wake, voice] = await Promise.all([cm.invoke<{ ready: boolean }>('wake:status'), cm.invoke<{ ready: boolean; model?: string | null; native?: boolean }>('voice:status')]);
   const wakeOn = settings.wakeWord && wake.ready;
   // Classmate Voice on (Parakeet downloaded) or accurate hearing on (Whisper): main says which model is on disk.
+  // Classmate Voice's model keeps hearing while dictation is paused (main/index.ts classmateVoiceModel).
   const whisper = (settings.accurateVoice || settings.classmateVoice === 'on') && voice.ready;
   // Keywords ("snap" while the camera is open) need the small Vosk model even when "Hey Classmate" is off.
   const key = wakeOn || whisper || wake.ready ? `${wakeOn}:${whisper}:${wake.ready}:${whisper ? voice.model : ''}` : '';

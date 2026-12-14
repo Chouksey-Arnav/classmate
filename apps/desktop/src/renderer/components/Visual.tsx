@@ -1,4 +1,6 @@
-// Diagrams Classmate draws in answers: labelled drawings (Drawing.tsx), flow/cycle, steps, timeline, table, mind map, bars, worked math and quizzes.
+// Diagrams Classmate draws in answers: labelled drawings (Drawing.tsx), flowcharts, plots and geometry figures laid out by
+// the app (Board.tsx + mobile/src/lib/ai/diagram.ts), flow/cycle, steps, timeline, table, mind map, bars, worked math and quizzes.
+// All of them sit on Classmate's light board (warm white paper, sage ink), in the app window and in the dark pill alike.
 // Each one builds itself in piece by piece (so a student can follow the order), can be pinned on top of any app, and
 // saved to Notes. Shapes come from the phone app's validated Visual type (mobile/src/lib/ai/rich.ts).
 import { motion } from 'motion/react';
@@ -9,6 +11,26 @@ import { stepsToBlocks } from '../../../../mobile/src/lib/ai/rich.ts';
 import { invoke } from '../lib/api.ts';
 import { Drawing } from './Drawing.tsx';
 import { sketchLabels, sketchToSvg } from '../../../../mobile/src/lib/ai/sketch.ts';
+import { diagramWords, layoutDiagram, layoutGeometry, layoutPlot } from '../../../../mobile/src/lib/ai/diagram.ts';
+import { sceneToSvg, type Scene } from '../../../../mobile/src/lib/ai/scene.ts';
+import { Board } from './Board.tsx';
+
+/** The laid-out scene for the kinds the app positions itself; null for the others. */
+export function sceneOf(v: V): Scene | null {
+  if (v.type === 'diagram') return layoutDiagram(v);
+  if (v.type === 'plot') return layoutPlot(v);
+  if (v.type === 'geometry') return layoutGeometry(v);
+  return null;
+}
+
+/** A still picture for Notes, for the kinds that are pictures. */
+function imageOf(v: V): string | null {
+  const svg = v.type === 'sketch' ? sketchToSvg(v) : (() => {
+    const s = sceneOf(v);
+    return s ? sceneToSvg(s) : null;
+  })();
+  return svg ? `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}` : null;
+}
 
 const rise = (i: number) => ({ initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.08 + i * 0.11, duration: 0.36, ease: [0.2, 0.8, 0.2, 1] as const } });
 
@@ -23,25 +45,31 @@ export function visualToMarkdown(v: V): string {
     case 'bars': return t + v.bars.map((b) => `- ${b.label}: ${b.value}${v.unit ?? ''}`).join('\n');
     case 'math': return t + v.steps.map((s) => `- \`${s.eq}\`${s.note ? ` (${s.note})` : ''}`).join('\n');
     case 'sketch': return t + `Drawing, labelled:\n${sketchLabels(v).map((l) => `- ${l}`).join('\n')}`;
+    case 'diagram': return t + v.links.map((l) => `- ${v.nodes.find((n) => n.id === l.from)?.text} → ${v.nodes.find((n) => n.id === l.to)?.text}${l.label ? ` (${l.label})` : ''}`).join('\n');
+    case 'plot': return t + diagramWords(v).map((w) => `- ${w}`).join('\n');
+    case 'geometry': return t + diagramWords(v).map((w) => `- ${w}`).join('\n');
     case 'quiz': return t + v.questions.map((q, i) => `${i + 1}. ${q.q}\n${q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}. ${o}`).join('\n')}\n   → ${String.fromCharCode(65 + q.answer)}${q.explain ? `: ${q.explain}` : ''}`).join('\n\n');
   }
 }
 
 export function Visual({ v, tone = 'light', actions = true, onSaved }: { v: V; tone?: 'light' | 'dark'; actions?: boolean; onSaved?: (msg: string) => void }) {
   const [replay, setReplay] = useState(0);
-  const dark = tone === 'dark';
-  const card = dark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-surface border-line text-ink';
+  // Always the light board, even inside the dark pill: diagrams read like a page from a good notebook.
+  void tone;
+  const dark = false;
+  const card = 'bg-board border-sage-soft text-ink shadow-[0_1px_2px_rgba(29,33,37,0.06)]';
   const blocks = v.type === 'steps' ? stepsToBlocks(v, Date.now() + 5 * 60_000) : [];
   return (
     <div className={`rounded-2xl border ${card} p-4 my-2`}>
       <div className="mb-3 flex items-center gap-2">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sage" />
         <div className={`text-[13px] font-semibold tracking-tight ${dark ? 'text-white/90' : 'text-ink'}`}>{v.title ?? label(v)}</div>
         <div className="flex-1" />
         {actions && (
           <div className="flex items-center gap-1 opacity-70 hover:opacity-100">
             <IconBtn title="Replay" dark={dark} onClick={() => setReplay((n) => n + 1)}><RotateCcw size={14} /></IconBtn>
             <IconBtn title="Pin on top of everything" dark={dark} onClick={() => void invoke('window:pin', JSON.stringify(v))}><Pin size={14} /></IconBtn>
-            <IconBtn title="Save to Notes" dark={dark} onClick={() => void invoke('notes:add', { title: v.title ?? label(v), body: visualToMarkdown(v), ...(v.type === 'sketch' ? { image: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(sketchToSvg(v))))}` } : {}) }).then(() => onSaved?.('Saved to Notes.'))}><NotebookPen size={14} /></IconBtn>
+            <IconBtn title="Save to Notes" dark={dark} onClick={() => void invoke('notes:add', { title: v.title ?? label(v), body: visualToMarkdown(v), ...(imageOf(v) ? { image: imageOf(v)! } : {}) }).then(() => onSaved?.('Saved to Notes.'))}><NotebookPen size={14} /></IconBtn>
             {blocks.length > 0 && (
               <IconBtn
                 title="Add as focus blocks to Tasks"
@@ -70,7 +98,7 @@ function IconBtn({ children, title, onClick, dark }: { children: React.ReactNode
   );
 }
 
-const label = (v: V) => ({ flow: v.type === 'flow' && v.cycle ? 'Cycle' : 'Flow', steps: 'Plan', timeline: 'Timeline', table: 'Compare', mindmap: 'Mind map', bars: 'Chart', math: 'Worked steps', quiz: 'Quick check', sketch: 'Drawing' })[v.type];
+const label = (v: V) => ({ flow: v.type === 'flow' && v.cycle ? 'Cycle' : 'Flow', steps: 'Plan', timeline: 'Timeline', table: 'Compare', mindmap: 'Mind map', bars: 'Chart', math: 'Worked steps', quiz: 'Quick check', sketch: 'Drawing', diagram: 'Diagram', plot: 'Graph', geometry: 'Figure' })[v.type];
 
 function Body({ v, dark }: { v: V; dark: boolean }) {
   const muted = dark ? 'text-white/60' : 'text-ink-muted';
@@ -165,7 +193,16 @@ function Body({ v, dark }: { v: V; dark: boolean }) {
       return <Quiz questions={v.questions} dark={dark} />;
     case 'sketch':
       return <Drawing v={v} dark={dark} />;
+    case 'diagram':
+    case 'plot':
+    case 'geometry':
+      return <BoardOf v={v} />;
   }
+}
+
+function BoardOf({ v }: { v: V }) {
+  const scene = useMemo(() => sceneOf(v), [v]);
+  return scene ? <Board scene={scene} label={v.title ?? label(v)} /> : null;
 }
 
 function Arrow({ dark, delay }: { dark: boolean; delay: number }) {

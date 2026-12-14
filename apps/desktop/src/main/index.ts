@@ -6,6 +6,9 @@ import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { sortPastedLinks } from '../shared/pasteLinks.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
+import { brokenVisuals, toVisual } from '../../../mobile/src/lib/ai/rich.ts';
+import { wantsDrawing } from '../shared/effort.ts';
+import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
@@ -14,7 +17,7 @@ import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
 import { GeminiAgent } from './geminiAgent.ts';
 import { connectClassroom, startClassroomSync, syncClassroom } from './classroom.ts';
-import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError } from './taskCalendar.ts';
+import { pullTasks, pushAllPending, pushTask, pushToday, removeTaskEvent, taskSyncError, tasksChangedElsewhere } from './taskCalendar.ts';
 import type { Cue, Run, State, Task } from '../shared/types.ts';
 import { Agent } from './agent.ts';
 import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, validateAnthropicKey, validateGeminiKey, warmClaude, type Turn } from './ai.ts';
@@ -29,6 +32,7 @@ import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp
 import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
+import { setRemoteTaskHook } from './sync.ts';
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
@@ -40,6 +44,8 @@ import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
+import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
+import { autoEngine, NO_AUTO_ENGINE } from '../shared/autoEngine.ts';
 
 registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -104,11 +110,6 @@ function patchRun(runId: string, fn: (r: Run) => void) {
 
 /** Who runs Auto mode. Gemini needs nothing but a Gemini key; Claude runs it only when the student picked Claude AND
  *  saved an Anthropic key. "Claude" picked with no Anthropic key never blocks Auto: it runs on Gemini. */
-function autoOnGemini(): boolean {
-  const s = getState().settings;
-  return !(s.autoProvider === 'claude' && hasSecret('anthropic'));
-}
-
 // ---------- guests ----------
 // Without an account (a guest), Notes and Tasks work and that's it: asking Classmate, Auto mode, quizzes, Classmate
 // Voice, links and logins need a free account. Checked here, in main, so no window can get round it. A build with
@@ -122,10 +123,12 @@ function requireAccount(what: string) {
 
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
-  const onGemini = autoOnGemini();
-  if (onGemini) {
-    if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
+  const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini') });
+  if (!engine) {
+    openAppTab('settings:ai');
+    throw new ClassmateError(NO_AUTO_ENGINE);
   }
+  const onGemini = engine === 'gemini';
   // No Accessibility = macOS drops every click and keystroke without an error. Stop here and say so.
   const missing = await handsMissing();
   if (missing) {
@@ -348,6 +351,59 @@ const patchQuiz = (quizId: string, fn: (q: Quiz) => void) => update((s) => {
 /** Opens the quiz panel straight away (it shows "Building your quiz…"), asks the model, checks every question, and
  *  sets a fair A/B/C/D key in code. If the model says it doesn't know enough, the panel closes and the question goes
  *  back to the student instead (with a study guide in Notes when the model wrote one). */
+/** The check pass for drawn visuals: when a finished reply has a diagram, plot, figure or drawing the app can't draw
+ *  (an arrow to a box that isn't there, a formula with a typo), ask the model once to fix exactly what the checker
+ *  found, and swap the fixed one in (chat:visualFix). The answer itself is already on screen; this only adds the
+ *  picture. One try per block; a fix that still doesn't check out is dropped, as before. */
+async function fixVisuals(chatId: string, reply: string, question: string, sender: Electron.WebContents, signal: AbortSignal) {
+  // They asked for a picture and the answer came back as words only: ask once more for just the picture, and add it
+  // under the answer (chat:visualAdd). A request for a drawing always ends with a drawing when the model can make one.
+  if (wantsDrawing(question) && !/<visual>/i.test(reply) && !signal.aborted) {
+    const ask = [
+      `The student asked: "${question.slice(0, 400)}"`,
+      `Your answer was: "${stripActions(reply).slice(0, 1_500)}"`,
+      'They asked for a picture, but the answer had none. Reply with ONLY one <visual>{…}</visual> on one line that draws it, using the shapes in your instructions (diagram, plot, geometry, sketch, flow, cycle, timeline, table, mindmap, bars, steps or math). Never code, SVG or Mermaid. No other words.',
+    ].join('\n');
+    try {
+      const text = await complete('ask', [{ role: 'user', text: ask }], buildContext({}, question));
+      const json = /<visual>([\s\S]*?)<\/visual>/i.exec(text)?.[1]?.trim() ?? /(\{[\s\S]*\})/.exec(text)?.[1]?.trim();
+      let parsed: unknown = null;
+      try {
+        parsed = json ? JSON.parse(json) : null;
+      } catch {}
+      if (parsed && toVisual(parsed) && !signal.aborted && !sender.isDestroyed()) sender.send('chat:visualAdd', { chatId, json: JSON.stringify(parsed) });
+    } catch {
+      /* the answer stands on its own */
+    }
+    return;
+  }
+  for (const b of brokenVisuals(reply).slice(0, 2)) {
+    if (signal.aborted || sender.isDestroyed()) return;
+    const ask = [
+      `You wrote this <visual> for the question "${question.slice(0, 300)}", but the app can't draw it:`,
+      b.raw.slice(0, 5_000),
+      'What the app found:',
+      ...b.problems.slice(0, 8).map((p) => `- ${p}`),
+      'Reply with ONLY the corrected <visual>{…}</visual> on one line, same type and same content, with those problems fixed. No other words.',
+    ].join('\n');
+    try {
+      const text = await complete('ask', [{ role: 'user', text: ask }], buildContext({}, question));
+      const m = /<visual>([\s\S]*?)<\/visual>/i.exec(text) ?? /(\{[\s\S]*\})/.exec(text);
+      const json = m?.[1]?.trim();
+      if (!json || signal.aborted || sender.isDestroyed()) continue;
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(json);
+      } catch {
+        continue;
+      }
+      if (toVisual(parsed)) sender.send('chat:visualFix', { chatId, index: b.index, json: JSON.stringify(parsed) });
+    } catch {
+      /* the picture just stays out, as it would have without this pass */
+    }
+  }
+}
+
 async function createQuiz(p: QuizDraft & { material?: string }, reuseId?: string): Promise<QuizResult> {
   requireAccount('Quizzes');
   const count = Math.min(20, Math.max(3, Math.round(Number(p.count) || 8)));
@@ -533,8 +589,13 @@ function registerIpc() {
         if (typeof t.imageBase64 !== 'string' || t.imageBase64.length > 14_000_000) throw new ClassmateError('That picture is too big to send. Try a smaller one or a screenshot of the part you need.');
       }
       const question = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
-      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) sender.send('chat:delta', { chatId, text: d });
+      let reply = '';
+      for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) {
+        reply += d;
+        sender.send('chat:delta', { chatId, text: d });
+      }
       sender.send('chat:done', { chatId });
+      await fixVisuals(chatId, reply, question, sender, ac.signal);
     } catch (e) {
       if (!ac.signal.aborted) sender.send('chat:error', { chatId, error: e instanceof ClassmateError ? e.message : 'Something went wrong. Try again.' });
     } finally {
@@ -770,6 +831,12 @@ function registerIpc() {
     }
     cue('dismiss');
   });
+  // The student talks while Auto works: the running agent reads it on its next turn. False if nothing is running.
+  handle('agent:tell', (text: string) => {
+    const running = [...agents.values()].filter((a) => !a.stopped);
+    for (const a of running) a.tell(String(text ?? ''));
+    return running.length > 0;
+  });
   handle('agent:pause', (runId: string) => agents.get(runId)?.pause('Paused. Say “keep going” or press Resume.'));
   handle('agent:resume', (runId?: string) => {
     for (const [rid, a] of agents) if (!runId || rid === runId) a.resume();
@@ -895,6 +962,7 @@ function registerIpc() {
   });
   // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
   handle('cvoice:answer', (yes: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
     const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
     update((s) => {
@@ -905,15 +973,18 @@ function registerIpc() {
     return id;
   });
   handle('cvoice:set', (on: boolean) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     update((s) => void (s.settings.classmateVoice = on ? 'on' : 'off'));
     if (on) fetchClassmateVoice(getState().settings.classmateVoiceModel);
     sendTo('ears', 'ears:command', { type: 'recheck' });
   });
   handle('cvoice:download', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     fetchClassmateVoice(id, false);
   });
   handle('cvoice:use', (id: string) => {
+    if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
     update((s) => void (s.settings.classmateVoiceModel = id));
     if (!parakeetReady(id)) fetchClassmateVoice(id);
@@ -958,6 +1029,8 @@ async function clipboardUrl() {
 /** The Parakeet model Classmate Voice runs on now, or null (off, not downloaded, or no native runtime here). */
 function classmateVoiceModel(): ParakeetId | null {
   const s = getState().settings;
+  // While Classmate Voice is paused, dictation anywhere is off, but a model already on this computer keeps doing the
+  // hearing for "Hey Classmate" and spoken questions: pausing must not leave the ears with nothing accurate to use.
   if (s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
   if (parakeetReady(s.classmateVoiceModel)) return s.classmateVoiceModel;
   const other: ParakeetId = s.classmateVoiceModel === 'parakeet-v2' ? 'parakeet-v3' : 'parakeet-v2';
@@ -984,6 +1057,7 @@ function fetchClassmateVoice(id: ParakeetId, quiet = true) {
 let dictatingSince = 0;
 /** The Classmate Voice shortcut: start dictating, or stop and type. */
 function dictate(): 'started' | 'stopping' | 'unavailable' {
+  if (CLASSMATE_VOICE_PAUSED) return 'unavailable';
   if (isGuest() && !dictatingSince) {
     summon('shortcut');
     sendTo('presence', 'presence:flash', 'Classmate Voice needs a free Classmate account. Make one in the Classmate window.');
@@ -1056,6 +1130,7 @@ function registerShortcuts() {
   const s = getState().settings;
   const taps = new Map<string, () => void>();
   for (const { name } of SHORTCUTS) {
+    if (name === 'voiceShortcut' && CLASSMATE_VOICE_PAUSED) continue; // Classmate Voice is paused (shared/features.ts)
     const accel = validAccelerator(s[name]) ? s[name] : SHORTCUT_DEFAULTS[name];
     const tap = doubleTapMod(accel);
     if (tap) {
@@ -1201,7 +1276,17 @@ app.whenReady().then(async () => {
   // pick up the download quietly a little after launch.
   {
     const cv = getState().settings;
-    if (cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+    if (!CLASSMATE_VOICE_PAUSED && cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+  }
+  // "Hey Classmate" is on (set here, or on another computer through account sync) but its small model isn't on this
+  // computer: nothing would listen and nothing would say why. Fetch it quietly (~40 MB), then tell the ears.
+  if (getState().settings.wakeWord && !modelReady() && !process.env.CLASSMATE_VOICE_SELFTEST) {
+    setTimeout(() => void downloadModel(() => {}).then(() => sendTo('ears', 'ears:command', { type: 'recheck' })).catch(() => {}), 10_000);
+  }
+  // Accurate hearing is on but there's nothing accurate to hear with (Classmate Voice used to do it, and it's paused):
+  // get Whisper, so what they say after "Hey Classmate" is understood instead of guessed by the small model.
+  if (getState().settings.accurateVoice && !whisperReady() && !classmateVoiceModel() && !process.env.CLASSMATE_VOICE_SELFTEST) {
+    setTimeout(() => void downloadWhisper(() => {}).then(() => sendTo('ears', 'ears:command', { type: 'recheck' })).catch(() => {}), 30_000);
   }
   // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
   // until every file is here and checked), then tell the ears to switch.
@@ -1232,6 +1317,8 @@ app.whenReady().then(async () => {
   }, 4000);
   // Tasks ⇄ Google Calendar: pull what changed there every 2 minutes, on wake, and when you come back to Classmate.
   const pull = () => void pullTasks();
+  // Tasks edited or deleted on the iPhone or the web move or leave the event on this computer's calendar too.
+  setRemoteTaskHook(tasksChangedElsewhere);
   setTimeout(pull, 8_000);
   setInterval(pull, 120_000);
   powerMonitor.on('resume', pull);
