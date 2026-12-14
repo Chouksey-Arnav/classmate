@@ -3,7 +3,8 @@
 // writes DATA in a small, validated schema; the app draws it natively. Invalid visuals are dropped silently,
 // so a bad block never breaks the answer. PURE MODULE (unit-tested).
 
-import { toSketch, type Sketch } from './sketch.ts';
+import { sketchProblems, toSketch, type Sketch } from './sketch.ts';
+import { diagramProblems, geometryProblems, plotProblems, toDiagram, toGeometry, toPlot, type Diagram, type Geometry, type Plot } from './diagram.ts';
 
 export type Visual =
   | { type: 'flow'; title?: string; steps: string[]; cycle?: boolean }
@@ -14,7 +15,10 @@ export type Visual =
   | { type: 'bars'; title?: string; unit?: string; bars: { label: string; value: number }[] }
   | { type: 'math'; title?: string; steps: { eq: string; note?: string }[] }
   | { type: 'quiz'; title?: string; questions: { q: string; options: string[]; answer: number; explain?: string }[] }
-  | Sketch;
+  | Sketch
+  | Diagram
+  | Plot
+  | Geometry;
 
 const TAGS = ['remember', 'visual', 'choices', 'timer'] as const;
 /** Invisible marker left in `visible` where a diagram goes; see segments(). */
@@ -116,9 +120,59 @@ export function toVisual(raw: unknown): Visual | null {
     case 'sketch':
     case 'drawing':
       return toSketch({ ...o, title });
+    case 'diagram':
+    case 'flowchart':
+    case 'graph_diagram':
+    case 'concept':
+      return toDiagram(o);
+    case 'plot':
+    case 'graph':
+    case 'chart_fn':
+      return toPlot(o);
+    case 'geometry':
+    case 'figure':
+      return toGeometry(o);
     default:
       return null;
   }
+}
+
+/** Why a visual the model wrote can't be drawn, one line each, for the one repair try (desktop main process).
+ *  Only the drawn kinds are checked this way; [] means drawable or not one of those kinds. */
+export function visualProblems(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object') return ['the visual is not a JSON object.'];
+  const o = raw as Record<string, unknown>;
+  switch (o.type) {
+    case 'sketch': case 'drawing': return sketchProblems(o);
+    case 'diagram': case 'flowchart': case 'graph_diagram': case 'concept': return diagramProblems(o);
+    case 'plot': case 'graph': case 'chart_fn': return plotProblems(o);
+    case 'geometry': case 'figure': return geometryProblems(o);
+    default: return [];
+  }
+}
+
+/** The <visual> blocks in a finished reply that are a drawn kind but can't be drawn, with what's wrong. `index` counts
+ *  every <visual> block in the text (0 = the first), so a fixed one can replace the right block. */
+export function brokenVisuals(text: string): { index: number; raw: string; problems: string[] }[] {
+  const out: { index: number; raw: string; problems: string[] }[] = [];
+  let i = 0;
+  for (const m of text.matchAll(BLOCK('visual'))) {
+    const parsed = parseLooseJson(m[1]);
+    if (parsed === null || parsed === undefined) {
+      if (/"type"\s*:\s*"(?:sketch|drawing|diagram|flowchart|plot|graph|geometry|figure)"/.test(m[1])) out.push({ index: i, raw: m[1].trim(), problems: ['the JSON is broken (check brackets, quotes and commas).'] });
+    } else if (!toVisual(parsed)) {
+      const problems = visualProblems(parsed);
+      if (problems.length) out.push({ index: i, raw: m[1].trim(), problems });
+    }
+    i += 1;
+  }
+  return out;
+}
+
+/** The reply with its `index`-th <visual> block's JSON swapped for `json`. */
+export function replaceVisual(text: string, index: number, json: string): string {
+  let i = 0;
+  return text.replace(BLOCK('visual'), (whole) => (i++ === index ? `<visual>${json}</visual>` : whole));
 }
 
 // ---- Process narration ("Okay, so the student wants… I'll start by…") ----

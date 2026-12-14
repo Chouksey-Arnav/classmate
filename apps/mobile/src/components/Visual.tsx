@@ -8,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Reveal } from './motion';
 import type { Visual as V } from '@/lib/ai/rich';
 import { sketchLabels } from '@/lib/ai/sketch';
+import { diagramWords } from '@/lib/ai/diagram';
 import { colors, fonts, radius, shadow, space } from '@/lib/theme';
 
 const TINTS = ['#FBE9E3', '#E6F0EC', '#E8EEF8', '#F6EFD9', '#EFE8F6', '#E5F2F5'];
@@ -173,6 +174,17 @@ function body(v: V) {
           ))}
         </View>
       );
+    case 'diagram':
+    case 'plot':
+    case 'geometry':
+      // Laid-out diagrams (flowcharts, graphs, figures) are drawn by the Mac/PC app; the phone lists their words.
+      return (
+        <View>
+          {diagramWords(v).map((t, i) => (
+            <Text key={i} style={s.sketchLabel}>• {t}</Text>
+          ))}
+        </View>
+      );
   }
 }
 
@@ -260,6 +272,10 @@ function describe(v: V): string {
       return `${head}Bar chart: ${v.bars.map((b) => `${b.label} ${b.value}${v.unit ? ` ${v.unit}` : ''}`).join(', ')}.`;
     case 'sketch':
       return `${head}Drawing labelled: ${sketchLabels(v).join(', ')}.`;
+    case 'diagram':
+    case 'plot':
+    case 'geometry':
+      return `${head}${v.type === 'plot' ? 'Graph' : v.type === 'geometry' ? 'Figure' : 'Diagram'}: ${diagramWords(v).join(', ')}.`;
   }
 }
 

@@ -14,6 +14,10 @@
   --color-success: #2f7d5b;
   --color-danger: #b3261e;
   --color-obsidian: #111315;
+  /* The light board diagrams sit on (mobile/src/lib/ai/scene.ts BOARD + TONE_COLORS.sage): warm white paper, sage ink. */
+  --color-board: #fbfbf8;
+  --color-sage: #4f7a62;
+  --color-sage-soft: #dfe8e1;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* Page titles: the system serif (New York on macOS), so nothing is downloaded. Body stays Inter. */
   --font-display: ui-serif, 'New York', 'Iowan Old Style', 'Charter', Georgia, serif;
