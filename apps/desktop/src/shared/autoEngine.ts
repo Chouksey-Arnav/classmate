@@ -1,25 +1,19 @@
 // Which model drives Auto mode. PURE MODULE (unit-tested).
-// Every student's own setup decides, never a key built into the app: their own Claude key, their own Gemini key (18+),
-// or, with neither, their Classmate account through the Classmate server (POST /api/agent, the server's key).
-// The pick in Settings wins when its key is there; otherwise Auto uses what they do have, instead of failing on a
-// provider they never set up (the default pick was Gemini, so a student with only a Claude key always got
-// "needs your Gemini key").
+// Auto mode runs on Gemini: the student's own Gemini key (18+), or, with none, their Classmate account through the
+// Classmate server (POST /api/agent, the server's Gemini key). Never a key built into the app. Claude stays only for
+// a student who picked it in Settings and has their own Claude key; nobody is sent to it otherwise.
 
 export type AutoEngine = 'claude' | 'gemini' | 'classmate';
 
 export function autoEngine(s: { autoProvider?: 'claude' | 'gemini'; gemini18?: boolean }, has: { anthropic: boolean; gemini: boolean; server?: boolean }): AutoEngine | null {
-  const claude = has.anthropic;
-  const gemini = has.gemini && !!s.gemini18;
-  if (s.autoProvider === 'claude' && claude) return 'claude';
-  if (s.autoProvider === 'gemini' && gemini) return 'gemini';
-  if (claude) return 'claude';
-  if (gemini) return 'gemini';
+  if (s.autoProvider === 'claude' && has.anthropic) return 'claude';
+  if (has.gemini && s.gemini18) return 'gemini';
   if (has.server) return 'classmate';
   return null;
 }
 
 export const NO_AUTO_ENGINE =
-  'Auto mode needs an AI to drive it. Add your own Claude key (or a Gemini key, 18+) in Settings → AI and Auto mode is ready.';
+  'Auto mode runs on Gemini. Add your Gemini key in Settings → AI (free from Google AI Studio, 18+) and Auto mode is ready.';
 
 /** What the student said while Auto works: a question about progress, or something for the agent to take into account. */
 export function steerKind(text: string): 'status' | 'steer' {
