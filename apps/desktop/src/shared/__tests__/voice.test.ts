@@ -1,7 +1,7 @@
 // Tests for the wake word (two keys), camera keywords and voice task adding.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptWake, commandFromWakeTurn, confirmsWake, isCheckIn, loudEnough, wakeTurnOutcome, type WakeEvidence } from '../wakePhrase.ts';
+import { acceptWake, commandFromWakeTurn, confirmsWake, confirmsWakeEarly, isCheckIn, loudEnough, wakeTurnOutcome, type WakeEvidence } from '../wakePhrase.ts';
 import { isSnapWord, keywordGrammar, matchKeyword, SNAP_WORDS, CLOSE_CAMERA_WORDS } from '../keywords.ts';
 import { parseDesktopIntent as p, taskToAdd } from '../intents.ts';
 
@@ -27,8 +27,8 @@ test('wake: loudness is relative to the room', () => {
 });
 
 test('wake: Whisper must confirm the phrase', () => {
-  for (const t of ['Hey Classmate, what is mitosis?', 'hey class mate', 'Hey, glass made. Explain this.', 'Classmate, help', 'okay classmates']) assert.equal(confirmsWake(t), true, t);
-  for (const t of ['They passed the class', 'my classmate said hi', 'hey there', 'Thank you.', '']) assert.equal(confirmsWake(t), false, t);
+  for (const t of ['Hey Classmate, what is mitosis?', 'hey class mate', 'Hey, glass made. Explain this.', 'Classmate, help', 'okay classmate', 'Hey Classmates, what time is it', 'Classmate.']) assert.equal(confirmsWake(t), true, t);
+  for (const t of ['They passed the class', 'my classmate said hi', 'hey there', 'Thank you.', '', 'I asked a classmate about it', 'okay classmates, open your books', 'Classmates are so annoying', 'Classmate said the test is friday', 'they had a classmate over']) assert.equal(confirmsWake(t), false, t);
   assert.equal(commandFromWakeTurn('Hey Classmate, what is mitosis?'), 'what is mitosis?');
   assert.equal(commandFromWakeTurn('Hey, glass made. Explain this.'), 'Explain this.');
 });
@@ -103,4 +103,9 @@ test('wake: "Hey Classmate" alone, or "are you listening?", keeps listening for 
   assert.deepEqual(wakeTurnOutcome(''), { kind: 'dismiss' });
   assert.equal(isCheckIn(''), true);
   assert.equal(isCheckIn('explain photosynthesis'), false);
+});
+
+test('early wake check: the pill shows nothing until "Hey Classmate" is heard', () => {
+  for (const t of ['Hey Classmate', 'hey, class', 'Hey classmate, what', 'Classmate,']) assert.equal(confirmsWakeEarly(t), true, t);
+  for (const t of ['I asked a classmate', 'hey can I borrow your class notes', 'my classmate', '']) assert.equal(confirmsWakeEarly(t), false, t);
 });

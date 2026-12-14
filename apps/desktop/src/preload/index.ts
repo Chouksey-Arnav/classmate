@@ -14,6 +14,8 @@ const INVOKE = new Set([
   'voice:transcribe', 'presence:escape', 'agents:stopAll',
   'account:configured', 'account:start', 'account:verify', 'account:signup', 'account:signout', 'account:refresh', 'account:profile', 'account:devices', 'account:revoke', 'account:delete', 'account:export',
   'voice:warm',
+  'cvoice:status', 'cvoice:answer', 'cvoice:set', 'cvoice:download', 'cvoice:use', 'cvoice:remove', 'cvoice:dictate',
+  'shortcut:set', 'shortcut:reset', 'shortcuts:pause', 'shortcuts:status',
   'chat:warm', 'tasks:show',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
@@ -21,7 +23,7 @@ const INVOKE = new Set([
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
-  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress',
+  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash',
 ]);
 
 contextBridge.exposeInMainWorld('classmate', {

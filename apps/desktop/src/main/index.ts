@@ -6,7 +6,8 @@ import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { splitTasks } from '../shared/intents.ts';
-import { briefingInstruction, clampImportance } from '../shared/importance.ts';
+import { parseCombo } from '../shared/keys.ts';
+import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
 import { normaliseOrigin } from '../shared/vault.ts';
 import { quizRequest } from '../shared/prompts.ts';
 import { balanceQuiz, parseQuizReply, reviewNote, rng, type Quiz, type QuizDraft } from '../shared/quiz.ts';
@@ -30,7 +31,11 @@ import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } fro
 import { flush, getState, id, loadStore, onChange, update } from './store.ts';
 import { downloadModel, modelReady, registerModelScheme, serveModel } from './wakeModel.ts';
 import { nativeAsrAvailable, stopNative, transcribeNative, warmNative } from './asr/native.ts';
-import { BEST_WHISPER, downloadWhisper, isWhisperId, megabytes, whisperOnDisk, whisperReady, whisperUpgradeAvailable } from './voiceModel.ts';
+import { BEST_WHISPER, downloadParakeet, downloadWhisper, isWhisperId, megabytes, parakeetDir, parakeetProgress, parakeetReady, whisperOnDisk, whisperReady, whisperUpgradeAvailable } from './voiceModel.ts';
+import { isParakeetId, PARAKEET_MODELS, parakeetMegabytes, pickParakeet, type ParakeetId } from '../shared/parakeet.ts';
+import { clashes, SHORTCUTS, validAccelerator, type ShortcutName } from '../shared/accelerator.ts';
+import { cleanDictation } from '../shared/dictation.ts';
+import { rmSync } from 'node:fs';
 import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -95,19 +100,17 @@ function patchRun(runId: string, fn: (r: Run) => void) {
   });
 }
 
-/** Who runs Auto mode: the student's pick, or Gemini when that's the only key they have. */
+/** Who runs Auto mode. Gemini needs nothing but a Gemini key; Claude runs it only when the student picked Claude AND
+ *  saved an Anthropic key. "Claude" picked with no Anthropic key never blocks Auto: it runs on Gemini. */
 function autoOnGemini(): boolean {
   const s = getState().settings;
-  if (s.autoProvider === 'gemini') return true;
-  return s.provider === 'gemini' && !hasSecret('anthropic') && hasSecret('gemini');
+  return !(s.autoProvider === 'claude' && hasSecret('anthropic'));
 }
 
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   const onGemini = autoOnGemini();
   if (onGemini) {
     if (!hasSecret('gemini') || !getState().settings.gemini18) throw new ClassmateError('Auto mode on Gemini needs your Gemini key (18+ only, per Google’s terms). Add it in Settings → AI.');
-  } else if (!hasSecret('anthropic')) {
-    throw new ClassmateError('Auto mode and on-screen help need Claude or Gemini. Add your Anthropic key in Settings → AI, or a Gemini key and pick Gemini for Auto mode.');
   }
   // No Accessibility = macOS drops every click and keystroke without an error. Stop here and say so.
   const missing = await handsMissing();
@@ -186,6 +189,7 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       patchRun(run.id, (r) => {
         r.status = stopped ? 'stopped' : 'done';
         r.summary = summary;
+        if (agent.material.length) r.material = agent.material.slice();
         r.endedAt = Date.now();
         r.question = undefined;
       });
@@ -246,8 +250,10 @@ async function writeBriefing(runId: string, importanceRaw: number): Promise<stri
     .map((s) => `- ${s.kind}: ${s.text}`)
     .slice(-80)
     .join('\n');
-  const body = await complete('briefing', [{ role: 'user', text: `The task was: ${run.task}\n\nWhat happened:\n${log}\n\nResult: ${run.summary ?? ''}\n\n${briefingInstruction(importance, run.task)}` }], buildContext());
-  const noteId = addNote(run.task.replace(/\s+/g, ' ').slice(0, 70), body, 'briefing', importance);
+  const material = briefingMaterial(run.material ?? []);
+  const raw = await complete('briefing', [{ role: 'user', text: `The task was: ${run.task}\n\nWhat happened:\n${log}\n\nResult: ${run.summary ?? ''}${material ? `\n\nWHAT WAS READ AND WRITTEN DURING THE TASK (the source for every learning point):\n${material}` : ''}\n\n${briefingInstruction(importance, run.task, !!material)}` }], buildContext());
+  const { title, body } = splitNoteTitle(raw, run.task);
+  const noteId = addNote(title, body, 'briefing', importance);
   patchRun(runId, (r) => {
     r.importance = importance;
     r.briefingNoteId = noteId;
@@ -383,10 +389,11 @@ function registerIpc() {
       if (!v) throw new Error('Paste a fish.audio voice link or its 32-character ID.');
       p.fishVoice = v;
     }
+    // Shortcuts only change through shortcut:set (checked, and tested against other apps first).
+    for (const k of ['summonShortcut', 'voiceShortcut', 'stopShortcut', 'tasksShortcut'] as const) delete p[k];
     // Model ids go into request URLs: only well-formed ones, merged over what's saved.
     if (p.geminiModels) p.geminiModels = cleanPicks({ ...getState().settings.geminiModels, ...p.geminiModels });
     update((s) => Object.assign(s.settings, p));
-    if (p.summonShortcut) registerShortcuts();
     if (p.orbPlacement) setPlacement(p.orbPlacement);
     if ('openAtLogin' in p || 'onboarded' in p) applyLoginItem();
     if (p.onboarded || p.showOrb) showOrb();
@@ -788,7 +795,13 @@ function registerIpc() {
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
-  handle('voice:status', () => ({ ready: whisperReady(), model: whisperOnDisk(), native: nativeAsrAvailable(), best: BEST_WHISPER, upgrade: whisperUpgradeAvailable(), mb: megabytes(BEST_WHISPER), enabled: getState().settings.accurateVoice }));
+  handle('voice:status', () => {
+    // Classmate Voice on, its model on disk, and the native runtime here: Parakeet hears everything (wake check,
+    // questions, dictation). Otherwise Whisper, as before.
+    const pk = classmateVoiceModel();
+    if (pk) return { ready: true, model: pk, native: true, best: BEST_WHISPER, upgrade: false, mb: megabytes(BEST_WHISPER), enabled: true };
+    return { ready: whisperReady(), model: whisperOnDisk(), native: nativeAsrAvailable(), best: BEST_WHISPER, upgrade: whisperUpgradeAvailable(), mb: megabytes(BEST_WHISPER), enabled: getState().settings.accurateVoice };
+  });
   handle('voice:download', async (_p, sender) => {
     await downloadWhisper((pct) => sender.send('voice:progress', pct));
     sendTo('ears', 'ears:command', { type: 'recheck' });
@@ -796,13 +809,64 @@ function registerIpc() {
   });
   // Native Whisper (main/asr): the ears page sends 16 kHz PCM, gets text back. It falls back to WebAssembly on error.
   handle('voice:transcribe', (p: { pcm: Float32Array; model: string }) => {
-    if (!(p?.pcm instanceof Float32Array) || p.pcm.length > 16000 * 40 || !isWhisperId(String(p.model))) throw new Error('Bad audio.');
+    const pk = isParakeetId(String(p?.model));
+    // Questions are ≤ 30 s; Classmate Voice dictation runs up to 2 minutes (Parakeet takes it in one pass).
+    if (!(p?.pcm instanceof Float32Array) || p.pcm.length > 16000 * (pk ? 125 : 40) || !(pk || isWhisperId(String(p.model)))) throw new Error('Bad audio.');
+    if (pk && !parakeetReady(p.model as ParakeetId)) throw new Error('Classmate Voice isn’t downloaded.');
     return transcribeNative(p.pcm, p.model);
   });
-  handle('voice:warm', (model: string) => (isWhisperId(String(model)) ? warmNative(model) : undefined));
+  handle('voice:warm', (model: string) => (isWhisperId(String(model)) || (isParakeetId(String(model)) && parakeetReady(model as ParakeetId)) ? warmNative(model) : undefined));
+
+  // ----- Classmate Voice (Parakeet on this computer; nothing you say leaves it) -----
+  handle('cvoice:status', () => {
+    const s = getState().settings;
+    const models = (Object.keys(PARAKEET_MODELS) as ParakeetId[]).map((id) => ({ id, name: PARAKEET_MODELS[id].name, languages: PARAKEET_MODELS[id].languages, mb: parakeetMegabytes(id), ready: parakeetReady(id), progress: parakeetProgress(id) }));
+    return { setting: s.classmateVoice, model: s.classmateVoiceModel, models, supported: nativeAsrAvailable(), active: !!classmateVoiceModel(), shortcut: s.voiceShortcut, error: cvoiceError };
+  });
+  // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
+  handle('cvoice:answer', (yes: boolean) => {
+    if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
+    const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
+    update((s) => {
+      s.settings.classmateVoice = 'on';
+      s.settings.classmateVoiceModel = id;
+    });
+    fetchClassmateVoice(id);
+    return id;
+  });
+  handle('cvoice:set', (on: boolean) => {
+    update((s) => void (s.settings.classmateVoice = on ? 'on' : 'off'));
+    if (on) fetchClassmateVoice(getState().settings.classmateVoiceModel);
+    sendTo('ears', 'ears:command', { type: 'recheck' });
+  });
+  handle('cvoice:download', (id: string) => {
+    if (!isParakeetId(id)) throw new Error('Unknown model.');
+    fetchClassmateVoice(id, false);
+  });
+  handle('cvoice:use', (id: string) => {
+    if (!isParakeetId(id)) throw new Error('Unknown model.');
+    update((s) => void (s.settings.classmateVoiceModel = id));
+    if (!parakeetReady(id)) fetchClassmateVoice(id);
+    sendTo('ears', 'ears:command', { type: 'recheck' });
+  });
+  handle('cvoice:remove', (id: string) => {
+    if (!isParakeetId(id)) throw new Error('Unknown model.');
+    rmSync(parakeetDir(id), { recursive: true, force: true });
+    sendTo('ears', 'ears:command', { type: 'recheck' });
+  });
+  handle('cvoice:dictate', () => dictate());
+  handle('shortcut:set', ({ name, accelerator }: { name: ShortcutName; accelerator: string }) => setShortcut(name, accelerator));
+  handle('shortcut:reset', (name: ShortcutName) => setShortcut(name, SHORTCUT_DEFAULTS[name]));
+  handle('shortcuts:pause', (on: boolean) => {
+    shortcutsPaused = !!on;
+    registerShortcuts();
+  });
+  handle('shortcuts:status', () => ({ taken: [...shortcutTaken] }));
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
   handle('ears:event', (p: { type: string; text?: string }) => {
+    if (p.type === 'dictation') void typeDictation(String(p.text ?? ''));
+    if (p.type === 'dictation-unavailable' || p.type === 'dictation-stopping' && !dictatingSince) dictatingSince = 0;
     sendTo('presence', 'ears', p);
     if (process.env.CLASSMATE_VOICE_SELFTEST) {
       // Voice self-test (CI / development only): print what the ears report; quit once a command comes back.
@@ -819,24 +883,131 @@ async function clipboardUrl() {
   return /^https?:\/\/\S+$/i.test(t) ? { url: t, title: '' } : null;
 }
 
-// ---------- shortcuts, tray ----------
-function registerShortcuts() {
-  globalShortcut.unregisterAll();
+// ---------- Classmate Voice ----------
+/** The Parakeet model Classmate Voice runs on now, or null (off, not downloaded, or no native runtime here). */
+function classmateVoiceModel(): ParakeetId | null {
   const s = getState().settings;
-  globalShortcut.register(s.summonShortcut || 'Alt+Shift+Space', () => {
+  if (s.classmateVoice !== 'on' || !nativeAsrAvailable()) return null;
+  if (parakeetReady(s.classmateVoiceModel)) return s.classmateVoiceModel;
+  const other: ParakeetId = s.classmateVoiceModel === 'parakeet-v2' ? 'parakeet-v3' : 'parakeet-v2';
+  return parakeetReady(other) ? other : null; // the other one works while the chosen one downloads
+}
+let cvoiceError: string | null = null;
+/** Download in the background (no prompt, no blocking). Progress goes to the app window; the ears switch over when done. */
+function fetchClassmateVoice(id: ParakeetId, quiet = true) {
+  cvoiceError = null;
+  void downloadParakeet(id, (pct) => broadcast('cvoice:progress', { id, pct }))
+    .then(() => {
+      broadcast('cvoice:progress', { id, pct: 100 });
+      sendTo('ears', 'ears:command', { type: 'recheck' });
+      if (!quiet) return;
+      const s = getState().settings;
+      if (s.classmateVoice === 'on' && s.classmateVoiceModel === id) osNotify('Classmate Voice is ready', `Press ${s.voiceShortcut.replace(/\+/g, ' ')} anywhere, talk, and press it again. Your words are typed for you.`, () => openAppTab('settings:cvoice'));
+    })
+    .catch((e: Error) => {
+      cvoiceError = e.message;
+      broadcast('cvoice:progress', { id, pct: -1, error: e.message });
+    });
+}
+
+let dictatingSince = 0;
+/** The Classmate Voice shortcut: start dictating, or stop and type. */
+function dictate(): 'started' | 'stopping' | 'unavailable' {
+  if (!classmateVoiceModel()) {
+    const s = getState().settings;
+    summon('shortcut');
+    sendTo('presence', 'presence:flash', s.classmateVoice === 'on' && !nativeAsrAvailable() ? 'Classmate Voice needs an Apple Silicon Mac or a Windows PC.' : s.classmateVoice === 'on' ? 'Classmate Voice is still getting ready. It’ll work in a few minutes.' : 'Turn on Classmate Voice in Settings first.');
+    if (s.classmateVoice !== 'on') openAppTab('settings:cvoice');
+    return 'unavailable';
+  }
+  const stopping = dictatingSince > 0;
+  dictatingSince = stopping ? 0 : Date.now();
+  sendTo('ears', 'ears:command', { type: 'dictate' });
+  return stopping ? 'stopping' : 'started';
+}
+
+/** Put dictated words where the student's cursor is: paste (fast, exact), then give their clipboard back. */
+async function typeDictation(text: string) {
+  dictatingSince = 0;
+  const words = cleanDictation(text);
+  if (!words) return;
+  const hands = getHands();
+  const before = await clipboard.readText();
+  await clipboard.writeText(words);
+  try {
+    await hands.key(parseCombo(process.platform === 'darwin' ? 'cmd+v' : 'ctrl+v'));
+  } catch {
+    // No Accessibility permission: the words stay on the clipboard, ready to paste.
+    sendTo('presence', 'presence:flash', 'Copied what you said. Press ⌘V to paste it (Classmate needs Accessibility to type for you).');
+    return;
+  }
+  setTimeout(() => void (async () => (await clipboard.readText()) === words && (await clipboard.writeText(before)))(), 600);
+}
+
+// ---------- shortcuts, tray ----------
+const SHORTCUT_DEFAULTS: Record<ShortcutName, string> = {
+  summonShortcut: 'Alt+Shift+Space',
+  voiceShortcut: 'Alt+Shift+D',
+  stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
+  tasksShortcut: 'Alt+Shift+T',
+};
+const SHORTCUT_ACTIONS: Record<ShortcutName, () => void> = {
+  summonShortcut: () => {
     const w = presence();
     if (w.isVisible() && w.isFocused()) w.webContents.send('presence:toggle');
     else summon('shortcut');
-  });
+  },
+  voiceShortcut: () => void dictate(),
   // The stop key ends any on-screen run instantly, even if Classmate's windows are hidden.
-  globalShortcut.register(process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape', () => {
+  stopShortcut: () => {
     for (const a of agents.values()) a.stop();
     sendTo('presence', 'stop');
     cue('barge-in');
-  });
-  globalShortcut.register('Alt+Shift+T', () => tasksWindow().show());
+  },
+  tasksShortcut: () => tasksWindow().show(),
+};
+/** Shortcuts another app holds right now (register said no), so Settings can say so. */
+const shortcutTaken = new Set<ShortcutName>();
+let shortcutsPaused = false;
+function registerShortcuts() {
+  globalShortcut.unregisterAll();
+  shortcutTaken.clear();
   escHeld = false;
+  if (shortcutsPaused) return; // Settings is recording a new shortcut: the old ones mustn't fire meanwhile
+  const s = getState().settings;
+  for (const { name } of SHORTCUTS) {
+    const accel = validAccelerator(s[name]) ? s[name] : SHORTCUT_DEFAULTS[name];
+    try {
+      if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[name])) shortcutTaken.add(name);
+    } catch {
+      shortcutTaken.add(name);
+    }
+  }
   armEscape(escWanted);
+}
+/** Settings → Shortcuts: save one, only if it's valid, not used by another Classmate action, and free system-wide. */
+function setShortcut(name: ShortcutName, accel: string): { ok: true } | { ok: false; reason: string } {
+  if (!SHORTCUTS.some((x) => x.name === name)) return { ok: false, reason: 'Unknown shortcut.' };
+  if (!validAccelerator(accel)) return { ok: false, reason: 'That isn’t a shortcut Classmate can use.' };
+  const s = getState().settings;
+  const clash = clashes(name, accel, { summonShortcut: s.summonShortcut, voiceShortcut: s.voiceShortcut, stopShortcut: s.stopShortcut, tasksShortcut: s.tasksShortcut });
+  if (clash) return { ok: false, reason: `That’s already “${SHORTCUTS.find((x) => x.name === clash)!.label}”. Pick another, or change that one first.` };
+  globalShortcut.unregisterAll();
+  let free = false;
+  try {
+    free = globalShortcut.register(accel, () => {});
+  } catch {
+    free = false;
+  }
+  globalShortcut.unregisterAll();
+  if (!free) {
+    registerShortcuts();
+    return { ok: false, reason: 'Another app already uses that shortcut. Pick another.' };
+  }
+  update((st) => void (st.settings[name] = accel));
+  shortcutsPaused = false;
+  registerShortcuts();
+  return { ok: true };
 }
 
 // Esc from ANY app, on macOS and Windows. The pill's own keydown only fired while the pill had focus, so pressing
@@ -931,6 +1102,12 @@ app.whenReady().then(async () => {
   const p = presence(); // loads hidden, so it appears instantly when summoned
   p.webContents.once('did-finish-load', showOrb);
   earsWindow(); // the wake-word listener (only listens when "Hey Classmate" is on)
+  // Classmate Voice said yes (here, or on another computer through account sync) but the model isn't here yet:
+  // pick up the download quietly a little after launch.
+  {
+    const cv = getState().settings;
+    if (cv.classmateVoice === 'on' && nativeAsrAvailable() && !parakeetReady(cv.classmateVoiceModel) && !process.env.CLASSMATE_VOICE_SELFTEST) setTimeout(() => fetchClassmateVoice(getState().settings.classmateVoiceModel), 20_000);
+  }
   // Accurate hearing was on with the older, smaller Whisper: fetch the better one quietly (it keeps using the old one
   // until every file is here and checked), then tell the ears to switch.
   if (getState().settings.accurateVoice && whisperUpgradeAvailable() && !process.env.CLASSMATE_VOICE_SELFTEST) {

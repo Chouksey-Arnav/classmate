@@ -15,7 +15,7 @@ const settings = {
   ...personal, provider: 'gemini', model: 'm', quickModel: 'm', fastReplies: true, wakeWord: true, speakReplies: true, sounds: true, soundVolume: 0.6, soundPicks: {},
   pomodoro: { work: 50, rest: 10, rounds: 3 }, briefingDefault: 'ask', onboarded: true, gemini18: true, onboardingStep: 0, introSeen: true, openAtLogin: true,
   showOrb: true, voice: 'system', speechRate: 1, autoLook: true, suggestAuto: true, orbPlacement: 'bottom-right', pomodoroFloat: 'ask', autoNotes: false,
-  autoScope: 'finish', doneDays: 1, accurateVoice: true, launchAnimation: true, calendarTasks: true, classroomSync: true, geminiModels: {}, autoProvider: 'gemini',
+  autoScope: 'finish', doneDays: 1, accurateVoice: true, launchAnimation: true, calendarTasks: true, classroomSync: true, geminiModels: {}, autoProvider: 'gemini', classmateVoice: 'unasked', classmateVoiceModel: 'parakeet-v2', voiceShortcut: 'Alt+Shift+D', stopShortcut: 'Alt+Shift+Escape', tasksShortcut: 'Alt+Shift+T',
   layoutVersion: 4, browsersAsked: true,
 } as unknown as Settings;
 

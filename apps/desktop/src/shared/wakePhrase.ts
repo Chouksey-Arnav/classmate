@@ -77,8 +77,17 @@ export function acceptWake(e: WakeEvidence): boolean {
 /** Loud enough to be someone talking to this computer, not a TV across the room or a fan. */
 export const loudEnough = (peakRms: number, noise: number) => peakRms >= Math.max(0.015, noise * 4);
 
-const CONFIRM = /\b(?:hey|hay|hi|hei|heyy|okay|ok|yo|a)[\s,.!?-]+(?:class|glass|clas)\s?(?:mates?|made|mate's)\b/i;
-const LEADING_NAME = /^[\s,.!?-]*(?:class|glass)\s?(?:mates?|made)\b/i;
+// Only greetings count before the name. "a classmate" / "my classmate" / "the classmates" never do: "I asked a
+// classmate" used to pass key 2. A plural is accepted only straight after "hey" (Whisper sometimes hears "Hey
+// Classmates"); "okay classmates" is a teacher talking to a room.
+const CONFIRM = /(?:^|[^a-z'])(?:(?:hey|hay|hei|heyy)[\s,.!?-]+(?:class|glass|clas)\s?(?:mates?|made)|(?:hi|okay|ok)[\s,.!?-]+(?:class|glass|clas)\s?(?:mate|made))(?![a-z'])/i;
+// The recording can start a beat late and lose the "hey": then it must OPEN with the name, said on its own
+// ("Classmate, what's…" / "Classmate."), never "Classmates are…" or "Classmate said…".
+const LEADING_NAME = /^[\s,.!?-]*(?:class|glass)\s?(?:mate|made)\s*(?:[,.!?]|$)/i;
+
+/** The early check (wake.ts): what's heard in the first ~1.2 s after the wake (with the ~2 s before it) must already
+ *  hold "Hey Classmate" before the pill shows anything. */
+export const confirmsWakeEarly = (text: string) => CONFIRM.test(text) || LEADING_NAME.test(text) || /^[\s,.!?-]*(?:hey|hay|hi)[\s,.!?-]+(?:class|glass)\s*$/i.test(text);
 
 /** Key 2: did Whisper hear "Hey Classmate" in the recording (which starts ~2 s before the wake)? A cut-off "hey"
  *  still counts when the recording starts with the name itself. */

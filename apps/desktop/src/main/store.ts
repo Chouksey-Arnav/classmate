@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
+import { isParakeetId } from '../shared/parakeet.ts';
 import { cleanPicks, GEMINI_DEFAULTS, OLD_DEFAULTS, type GeminiJob } from '../shared/geminiModels.ts';
 
 // The Classmate server (apps/web) for the "Classmate account" option. Set at build time with CLASSMATE_BACKEND_URL
@@ -58,6 +59,11 @@ const DEFAULTS: State = {
     googleScopes: '',
     classroomSync: true,
     autoProvider: 'gemini',
+    classmateVoice: 'unasked',
+    classmateVoiceModel: 'parakeet-v2',
+    voiceShortcut: 'Alt+Shift+D',
+    stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
+    tasksShortcut: 'Alt+Shift+T',
     geminiModels: { ...GEMINI_DEFAULTS },
   },
   notes: [],
@@ -116,6 +122,7 @@ export function loadStore(dir = app.getPath('userData')): State {
         if (!state.settings.onboarded && state.settings.onboardingStep >= 1) state.settings.onboardingStep += 1;
         state.settings.layoutVersion = 5;
       }
+      if (!isParakeetId(state.settings.classmateVoiceModel)) state.settings.classmateVoiceModel = 'parakeet-v2';
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');
     } catch {

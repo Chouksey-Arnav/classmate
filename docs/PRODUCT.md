@@ -354,7 +354,7 @@ classes, teachers and units one question at a time.
 - **Why an account at all:** settings and focus time that follow the student between computers and the web app,
   real per-user identity for the backend (launch blocker #2 can now be closed with per-account quotas), and App Store
   rule 5.1.1(v): an app with accounts must offer deletion in the app, which both apps now do.
-- **Sign-in is a 6-digit code emailed by Brevo.** No passwords to leak or reset. One flow for sign in and sign up:
+- **Sign-in is a 6-digit code emailed over SMTP (Nodemailer; a Gmail mailbox until there's a domain).** No passwords to leak or reset. One flow for sign in and sign up:
   a new email gets a short-lived sign-up ticket after the code, then age range + agree.
 - **"Not any personal data" taken literally:** the server stores an HMAC fingerprint of the email, not the email.
   The cost, accepted on purpose: we can't email students anything (no newsletters, no "your account was deleted"

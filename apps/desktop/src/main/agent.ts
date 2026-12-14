@@ -9,6 +9,8 @@
 //  - if the student touches the mouse, the run pauses; the stop shortcut or saying "stop" ends it at once.
 
 import type Anthropic from '@anthropic-ai/sdk';
+import { net } from 'electron';
+import { readableText, readableUrl } from '../shared/readable.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { desktopSystemPrompt, type DesktopContext } from '../shared/prompts.ts';
@@ -79,6 +81,12 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     input_schema: { type: 'object', properties: { query: { type: 'string' }, site: { type: 'string', enum: ['google', 'youtube'] } }, required: ['query'], additionalProperties: false },
   },
   {
+    name: 'read_page',
+    description:
+      'Read a web page’s text in one step: an article, a reading, a source, instructions. Much faster than scrolling and screenshotting. Give the URL, or leave it out to read the tab open in the browser now. Works for public pages; for pages behind a login (Classroom, Canvas) it may only get the sign-in page, so read those from the screen.',
+    input_schema: { type: 'object', properties: { url: { type: 'string', description: 'Optional. Leave out to read the browser tab that is open now.' } }, required: [], additionalProperties: false },
+  },
+  {
     name: 'take_photo',
     description: 'Look at something on the student’s desk (their paper, notebook, worksheet, handwriting) with the camera. Classmate shows the camera, asks them to hold the page up, and snaps when it is steady. Use only when the task needs what is on paper.',
     input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'One short line shown to the student, e.g. "Hold up your lab sheet so I can copy the data table."' } }, required: ['reason'], additionalProperties: false },
@@ -115,6 +123,25 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
 ];
 
+/** read_page: the URL given, or the browser's open tab, fetched without cookies and turned into plain text. */
+async function readPage(url: string | null): Promise<string> {
+  const target = url ?? (await getHands().browserTab().catch(() => null))?.url ?? '';
+  const u = readableUrl(target);
+  if (!u) return url ? 'Couldn’t read that address: only public http(s) pages. Read it from the screen instead.' : 'Couldn’t tell which page is open. Give read_page the URL, or read it from the screen.';
+  try {
+    const res = await net.fetch(u.toString(), { headers: { accept: 'text/html,application/xhtml+xml,text/plain;q=0.9', 'accept-language': 'en' }, signal: AbortSignal.timeout(12_000), credentials: 'omit' } as RequestInit);
+    if (!res.ok) return `Couldn’t read the page (HTTP ${res.status}). Read it from the screen instead.`;
+    const type = res.headers.get('content-type') ?? '';
+    if (!/text\/html|xhtml|text\/plain/.test(type)) return `Couldn’t read the page: it’s ${type.split(';')[0] || 'not a web page'}. Open it and read it from the screen.`;
+    const raw = (await res.text()).slice(0, 3_000_000);
+    const r = /text\/plain/.test(type) ? { title: '', text: raw.slice(0, 12_000), truncated: raw.length > 12_000 } : readableText(raw);
+    if (r.text.length < 200) return 'Couldn’t read much on that page (it may need a login or build itself with scripts). Read it from the screen instead.';
+    return `Title: ${r.title || u.hostname}\nURL: ${u}\n\n${r.text}${r.truncated ? '\n\n(The page goes on; this is the first part. Scroll on screen or call read_page again later if you need the rest.)' : ''}`;
+  } catch (e) {
+    return `Couldn’t read the page (${(e as Error).name === 'TimeoutError' ? 'it took too long' : 'network error'}). Read it from the screen instead.`;
+  }
+}
+
 const SKIPPED = 'Not executed: an earlier computer action in this turn failed.';
 const text = (t: string): Result['content'] => [{ type: 'text', text: t }];
 export type ToolOutcome = { text: string; isError?: boolean; image?: string; finished?: boolean; summary?: string };
@@ -125,6 +152,13 @@ export class Agent {
   private resumeFn: (() => void) | null = null;
   protected lastPointer: Point | null = null;
   protected shot: Shot | null = null;
+  /** What this run read and wrote down (see Run.material). */
+  readonly material: { title: string; text: string }[] = [];
+  protected keep(title: string, text: string) {
+    if (!text.trim()) return;
+    this.material.push({ title: title.slice(0, 120), text: text.slice(0, 6000) });
+    while (this.material.length > 8) this.material.shift();
+  }
 
   constructor(
     protected run: Run,
@@ -310,6 +344,12 @@ export class Agent {
           this.shot = null;
           break;
         }
+        case 'read_page': {
+          out = await readPage(typeof input.url === 'string' && input.url.trim() ? input.url : null);
+          if (out.startsWith('Title: ')) this.keep(out.split('\n')[0].slice(7), out);
+          this.hooks.step({ kind: 'action', text: out.startsWith('Couldn’t') ? out : `Read ${out.split('\n')[0].replace(/^Title: /, '')}` });
+          break;
+        }
         case 'take_photo': {
           this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
           this.hooks.setStatus('waiting');
@@ -333,6 +373,7 @@ export class Agent {
           break;
         case 'save_note':
           this.hooks.saveNote(String(input.title ?? 'Note'), String(input.body ?? ''));
+          this.keep(`Classmate's own note: ${input.title ?? 'Note'}`, String(input.body ?? ''));
           out = 'Saved to Notes.';
           this.hooks.step({ kind: 'action', text: `Saved a note: ${input.title}` });
           break;

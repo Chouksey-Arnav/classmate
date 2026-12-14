@@ -11,8 +11,8 @@
 // The mic is only open all the time when "Hey Classmate" is on, or while the camera listens for "snap".
 // Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
-import { acceptWake, afterWakeWord, clean, commandAfter, hasWakeWord, wakeTurnOutcome, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
-import { DEFAULT_ENDPOINT, keepSamples, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
+import { acceptWake, afterWakeWord, clean, commandAfter, confirmsWake, confirmsWakeEarly, hasWakeWord, wakeTurnOutcome, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
+import { DEFAULT_ENDPOINT, DICTATION_ENDPOINT, keepSamples, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
 import { keywordGrammar, matchKeyword } from '../../shared/keywords.ts';
 
 /** armed = listening for "Hey Classmate"; ready = push-to-talk only (wake word off). */
@@ -29,6 +29,8 @@ export type WakeHandlers = {
   onLevel: (level: number, bins: number[]) => void;
   /** Speech ended; Whisper is turning it into text. */
   onTranscribing: () => void;
+  /** Classmate Voice dictation ended: the words to type ('' = nothing heard / cancelled). */
+  onDictation?: (text: string) => void;
   /** A listened-for keyword was said ("snap"). */
   onKeyword: (kw: string) => void;
   /** True while Classmate itself is talking, so it can't wake itself up. */
@@ -40,6 +42,8 @@ export type ListenerOptions = { wakeWord: boolean; /** The Vosk model is downloa
 
 const MODEL_URL = 'classmate-model://vosk/model.tar.gz';
 const PREROLL_S = 2.0;
+/** How much of the turn (after the wake) the early check hears before the pill may show. */
+const EARLY_CHECK_MS = 1200;
 const FREE_MEMORY_MS = 2500;
 const LOUD_WINDOW_MS = 1500;
 
@@ -78,11 +82,53 @@ export class WakeListener {
   constructor(private h: WakeHandlers, private opts: ListenerOptions) {}
 
   get current() {
-    return this.state;
+    return this.verifying ? 'armed' : this.state;
   }
   private set(s: WakeState, detail?: string) {
     this.state = s;
+    if (this.verifying && s === 'capturing') return; // nothing on screen until the early check hears the name
     this.h.onState(s, detail);
+  }
+
+  // ----- the early check: "only when I say Hey Classmate" -----
+  // Key 1 (Vosk) is fast but loose. Before, the pill opened and chimed on key 1 and key 2 only ran after you stopped
+  // talking, so a false wake still flashed on screen. Now the turn records quietly while the first ~1.2 s (plus the
+  // ~2 s before the wake) is transcribed; only "Hey Classmate" in that audio shows the pill. Anything else is dropped
+  // without a sound or a pixel. No transcriber (voice model not downloaded) → key 1 alone, as before.
+  private verifying = false;
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private startVerify() {
+    this.verifying = true;
+    if (this.verifyTimer) clearTimeout(this.verifyTimer);
+    this.verifyTimer = setTimeout(() => void this.verify(), EARLY_CHECK_MS);
+  }
+  private async verify() {
+    this.verifyTimer = null;
+    if (!this.verifying || this.state !== 'capturing' || !this.h.transcribe) return;
+    const rate = this.ctx?.sampleRate ?? 16000;
+    let heard = '';
+    let ok = true;
+    try {
+      heard = await this.h.transcribe(to16k(this.chunks.slice(), rate));
+      ok = confirmsWakeEarly(heard) || confirmsWake(heard);
+    } catch {
+      ok = true; // the transcriber broke: don't make the student repeat themselves; key 2 still runs at the end
+    }
+    if (!this.verifying || this.state !== 'capturing') return; // the turn ended or was cancelled meanwhile
+    this.verifying = false;
+    if (ok) {
+      this.h.onWake();
+      this.h.onState('capturing');
+      return;
+    }
+    // Not the wake phrase: forget this turn as if it never started.
+    this.chunks = [];
+    this.ep = null;
+    this.freeHeard = [];
+    this.armWake();
+    this.armFree();
+    this.armKeywords();
+    this.set(this.idle);
   }
   private get idle(): WakeState {
     return this.opts.wakeWord ? 'armed' : 'ready';
@@ -258,7 +304,8 @@ export class WakeListener {
   }
 
   private beginCapture(fromWake: boolean, keepPreroll = false) {
-    if (fromWake) this.h.onWake();
+    if (fromWake && this.h.transcribe) this.startVerify();
+    else if (fromWake) this.h.onWake();
     this.fromWake = fromWake;
     this.wakeAt = Math.max(0, this.freeFed - 0.3);
     this.heardSince = fromWake ? 0 : Date.now();
@@ -274,6 +321,31 @@ export class WakeListener {
     if (fromWake) this.ep.lastSpeechAt = performance.now() + 1500; // ...so give them a beat to start the command
     this.finishing = false;
     this.set('capturing');
+  }
+
+  // ----- Classmate Voice: press the shortcut, talk, press again (or pause 3 s): the words are typed for you -----
+  private dictating = false;
+  /** Start dictation, or end it if it's running. False if there's nothing to transcribe with. */
+  dictate(): 'started' | 'stopping' | false {
+    if (this.state === 'capturing' && this.dictating) {
+      void this.finish('done');
+      return 'stopping';
+    }
+    if (!this.h.transcribe || !this.h.onDictation) return false;
+    if (this.state === 'capturing') return false; // in the middle of a question: let that finish first
+    if (this.state === 'off' || this.state === 'error' || this.state === 'loading') return false;
+    void (async () => {
+      try {
+        await this.openMic();
+        this.dictating = true;
+        this.verifying = false;
+        this.beginCapture(false);
+      } catch (e) {
+        this.dictating = false;
+        this.set('error', micError(e));
+      }
+    })();
+    return 'started';
   }
 
   /** The mic button: listen for one question now. */
@@ -300,6 +372,20 @@ export class WakeListener {
   private async finish(reason: 'done' | 'max' | 'no-speech' | 'cancel') {
     if (this.finishing) return;
     this.finishing = true;
+    if (this.verifyTimer) clearTimeout(this.verifyTimer);
+    this.verifyTimer = null;
+    const unseen = this.verifying; // the pill never showed this turn
+    this.verifying = false;
+    if (unseen && reason !== 'done' && reason !== 'max') {
+      // Ended before the early check: drop it silently (nothing was shown, so there's nothing to dismiss).
+      this.chunks = [];
+      this.ep = null;
+      this.freeHeard = [];
+      if (this.micWanted) (this.armWake(), this.armFree(), this.armKeywords());
+      else this.closeMic();
+      this.finishing = false;
+      return this.set(this.idle);
+    }
     const audio = this.chunks;
     const rate = this.ctx?.sampleRate ?? 16000;
     const fromWake = this.fromWake;
@@ -323,6 +409,16 @@ export class WakeListener {
         } catch {
           whisper = '';
         }
+      }
+      if (this.dictating) {
+        const said = whisper.trim();
+        this.dictating = false;
+        this.freeHeard = [];
+        if (this.micWanted) (this.armWake(), this.armFree(), this.armKeywords());
+        else this.closeMic();
+        this.finishing = false;
+        this.set(this.idle);
+        return this.h.onDictation?.(said);
       }
       if (whisper && fromWake) {
         // Key 2: the recording starts ~2 s before the wake, so a real "Hey Classmate" is in it.
@@ -360,6 +456,10 @@ export class WakeListener {
       return this.beginCapture(false, true);
     }
     this.set(this.idle);
+    if (this.dictating) {
+      this.dictating = false; // cancelled, or nothing was said
+      return this.h.onDictation?.('');
+    }
     if (dismiss) this.h.onDismiss();
     else this.h.onCommand(text, missed);
   }
@@ -378,7 +478,7 @@ export class WakeListener {
     if (!this.h.muted()) this.loud.push({ r, at: now });
     if (this.state === 'capturing' && this.ep && !this.finishing) {
       this.chunks.push(data);
-      const v = stepEndpoint(this.ep, r, buf.duration * 1000, now, DEFAULT_ENDPOINT);
+      const v = stepEndpoint(this.ep, r, buf.duration * 1000, now, this.dictating ? DICTATION_ENDPOINT : DEFAULT_ENDPOINT);
       if (v !== 'listening') void this.finish(v);
     } else {
       // Not in a turn: remember the last ~2 s (pre-roll) and learn how noisy the room is.

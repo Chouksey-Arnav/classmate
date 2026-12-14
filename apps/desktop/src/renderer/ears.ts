@@ -20,7 +20,8 @@ async function sync() {
   if (!settings) return;
   const [wake, voice] = await Promise.all([cm.invoke<{ ready: boolean }>('wake:status'), cm.invoke<{ ready: boolean; model?: string | null; native?: boolean }>('voice:status')]);
   const wakeOn = settings.wakeWord && wake.ready;
-  const whisper = settings.accurateVoice && voice.ready;
+  // Classmate Voice on (Parakeet downloaded) or accurate hearing on (Whisper): main says which model is on disk.
+  const whisper = (settings.accurateVoice || settings.classmateVoice === 'on') && voice.ready;
   // Keywords ("snap" while the camera is open) need the small Vosk model even when "Hey Classmate" is off.
   const key = wakeOn || whisper || wake.ready ? `${wakeOn}:${whisper}:${wake.ready}:${whisper ? voice.model : ''}` : '';
   if (key === listenerKey) return;
@@ -38,6 +39,7 @@ async function sync() {
       onDismiss: () => emit({ type: 'dismiss' }),
       onListening: () => emit({ type: 'listening' }),
       onKeyword: (kw) => emit({ type: 'keyword', kw }),
+      onDictation: (text) => emit({ type: 'dictation', text }),
       onTranscribing: () => emit({ type: 'transcribing' }),
       onLevel: (v, bins) => {
         // Only the hub's ribbon uses this, and only while hearing a command; ~20 updates a second is plenty.
@@ -58,7 +60,7 @@ async function sync() {
 }
 
 cm.on('state', (s: State) => {
-  const changed = !settings || settings.wakeWord !== s.settings.wakeWord || settings.accurateVoice !== s.settings.accurateVoice;
+  const changed = !settings || settings.wakeWord !== s.settings.wakeWord || settings.accurateVoice !== s.settings.accurateVoice || settings.classmateVoice !== s.settings.classmateVoice || settings.classmateVoiceModel !== s.settings.classmateVoiceModel;
   settings = s.settings;
   if (changed) void sync();
 });
@@ -69,7 +71,12 @@ void cm.invoke<State>('state:get').then((s) => {
 // What the hub is waiting to hear without a wake word (e.g. "snap" while the camera is open), or null.
 let keywords: string[] | null = null;
 
-cm.on('ears:command', (c: { type: 'capture' | 'cancel' | 'muted' | 'recheck' | 'keywords'; value?: boolean; words?: string[] | null }) => {
+cm.on('ears:command', (c: { type: 'capture' | 'cancel' | 'muted' | 'recheck' | 'keywords' | 'dictate'; value?: boolean; words?: string[] | null }) => {
+  if (c.type === 'dictate') {
+    const r = listener?.dictate() ?? false;
+    emit({ type: r === 'started' ? 'dictation-start' : r === 'stopping' ? 'dictation-stopping' : 'dictation-unavailable' });
+    return;
+  }
   if (c.type === 'keywords') {
     keywords = c.words?.length ? c.words : null;
     void (listener?.listenFor(keywords) ?? Promise.resolve(false)).then((ok) => keywords && !ok && emit({ type: 'keywords-unavailable' }));
