@@ -36,11 +36,20 @@ What was changed in code, the guideline each fix answers, and what code can't se
 | 2.4.1 / review surface | `supportsTablet: true` means iPad screenshots and an iPad review of a layout designed for iPhone | `supportsTablet: false` (runs in iPhone mode on iPad). |
 | Privacy manifest | Missing required-reason declarations | `ios.privacyManifests` in `app.json`: UserDefaults, file timestamps, boot time, disk space; no tracking; collected data types (user content, photos, name, not linked to identity). |
 
+### Dec 14: iPhone sign-in + sync
+| Guideline | Decision |
+| --- | --- |
+| 5.1.1(v): account sign-in | **Optional on iPhone.** Apple rejects apps that force an account for features that don't need one. On the Mac and the web an account is required for Auto/Home/links (they aren't App Store apps); on the iPhone signing in only adds sync. Don't gate the iPhone's chat or planner behind it. |
+| 5.1.1(v): account deletion | Settings → Account → **Delete my account** (`DELETE /me`), plus sign out, devices and "Download everything my account holds", the controls `/privacy` promises. |
+| 4.8: Sign in with Apple | Not required: the only sign-in is Classmate's own email code (no Google/Facebook login). Adding a third-party login would make it required. |
+| Privacy manifest | Email Address, User ID, User Content now **linked** (synced tasks belong to the account). |
+| Erase everything | Signs the phone out first, so erasing the phone never syncs as "delete all tasks" on the Mac. The daily tidy of finished tasks is local too (`forgetLocally`). |
+
 **Still open, can't be fixed in code (in order):**
 1. **Provider terms (launch blocker #1 below).** Google's Gemini API terms forbid apps "likely to be accessed by individuals under the age of 18", and Google Cloud's generative AI terms reportedly say the same. This isn't an Apple guideline, but Google can shut off the key, which takes the app down with it. Get a written answer, or move to a provider whose terms allow a teen product, before launch.
 2. **Backend auth (blocker #2).** Anyone can spend the model budget. Not a rejection reason, but a cost and abuse risk on day one.
 3. **Legal review** of `/privacy` and `/terms`, a real `SUPPORT_EMAIL`, and an Apple Developer account with a parent or guardian.
-4. **App Store Connect answers:** privacy label = User Content, Photos, Name: collected, used for App Functionality, not linked to you, not used for tracking. Age rating: answer the AI chatbot / user-generated-content questions honestly (expect 13+ or higher). Review notes: "No login. AI answers need the consent on first launch. Camera is used in Learn; reminders use local notifications."
+4. **App Store Connect answers (updated Dec 14, the iPhone now has optional sign-in):** privacy label = Email Address, User ID and User Content (synced tasks): collected, **linked to the user**, App Functionality, not tracking. Photos and Name: collected, not linked. Age rating: answer the AI chatbot / user-generated-content questions honestly (expect 13+ or higher). Review notes: "Sign-in is optional and only syncs tasks and the focus timer with the Mac/web app. Everything else works signed out. Settings → Account → Delete my account deletes it. AI answers need the consent on first launch. Camera is used in Learn; reminders use local notifications." Give the reviewer a demo email inbox they can read the code from, or they can't test sign-in.
 5. **Name:** check that "Classmate" is free in App Store Connect and isn't someone's trademark.
 6. **Default Fish voice:** confirm you have the rights to the voice behind `DEFAULT_FISH_VOICE` (5.2).
 

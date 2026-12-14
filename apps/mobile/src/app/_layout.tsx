@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { IntroVideo } from '@/components/IntroVideo';
+import { resumeAccount } from '@/lib/account';
 import { actions, hydrate, useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 import { loadFishKey } from '@/lib/voice/session';
@@ -30,7 +31,7 @@ export default function RootLayout() {
   const [introDone, setIntroDone] = useState(false);
 
   useEffect(() => {
-    hydrate();
+    hydrate().then(resumeAccount); // signed in → tasks and the timer start syncing with the Mac and the web
     loadFishKey(); // warm the Keychain read so the first spoken reply doesn't wait on it
   }, []);
 
@@ -58,6 +59,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: true, title: 'Settings' }} />
+        <Stack.Screen name="account" options={{ presentation: 'modal', headerShown: true, title: 'Account' }} />
         <Stack.Screen name="key" options={{ presentation: 'modal', headerShown: true, title: 'Your own key' }} />
         <Stack.Screen name="voice" options={{ presentation: 'modal', headerShown: true, title: 'Voice' }} />
         <Stack.Screen name="consent" options={{ presentation: 'modal', headerShown: true, title: 'Your OK' }} />

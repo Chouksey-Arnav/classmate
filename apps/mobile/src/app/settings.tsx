@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { Body, Button, Card, Eyebrow } from '@/components/ui';
+import { signOut } from '@/lib/account';
 import { backendUrl } from '@/lib/ai/client';
 import { requestAiConsent } from '@/lib/consentGate';
 import { open, privacyUrl, supportUrl, termsUrl } from '@/lib/links';
@@ -16,9 +17,16 @@ export default function Settings() {
   const name = useStore((s) => s.name);
   const voice = useStore((s) => s.voice);
   const consented = useStore((s) => s.aiConsent >= AI_CONSENT_VERSION);
+  const account = useStore((s) => s.account);
 
   return (
     <ScrollView contentContainerStyle={styles.wrap}>
+      <Card>
+        <Eyebrow>Classmate account</Eyebrow>
+        <Body style={{ color: colors.ink }}>{account ? `Signed in as ${account.email}. Tasks and timer sync with your Mac and the web.` : 'Not signed in. Sign in to see your Mac’s tasks and timer here.'}</Body>
+        <Button label={account ? 'Account and sync' : 'Sign in or make an account'} variant={account ? 'ghost' : 'primary'} onPress={() => router.push('/account')} />
+      </Card>
+
       <Card>
         <Eyebrow>AI connection</Eyebrow>
         <Body style={{ color: colors.ink }}>{transport === 'direct' ? 'Your own Gemini key (on this phone, straight to Google)' : 'Classmate cloud'}</Body>
@@ -80,18 +88,20 @@ export default function Settings() {
 
       <Card>
         <Eyebrow>Privacy</Eyebrow>
-        <Body>Memory, quick links and your plan are stored only on this phone. Chats aren’t saved: they clear when you close Classmate. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
+        <Body>Memory and quick links are stored only on this phone. Your plan stays on this phone too, unless you sign in: then your tasks and timer sync with your account. Chats aren’t saved: they clear when you close Classmate. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
         <Button
           label="Erase everything"
           variant="ghost"
           onPress={() =>
-            Alert.alert('Erase all memory, links and settings?', 'This can’t be undone.', [
+            Alert.alert('Erase all memory, links and settings?', account ? 'This signs this iPhone out first, so your tasks on your Mac and the web stay. This can’t be undone.' : 'This can’t be undone.', [
               { text: 'Cancel', style: 'cancel' },
               {
                 text: 'Erase',
                 style: 'destructive',
                 onPress: async () => {
                   stopSpeaking();
+                  // Sign out first: otherwise erasing the tasks here would sync as deleting them everywhere.
+                  if (getState().account) await signOut();
                   await Promise.all([secrets.clearGeminiKey(), secrets.clearFishKey()]);
                   setCachedFishKey(null);
                   await Promise.all([stopPomodoro(), stopTimer(), ...getState().tasks.map((t) => removeTask(t))]);
