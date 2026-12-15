@@ -83,10 +83,14 @@ export const loudEnough = (peakRms: number, noise: number) => peakRms >= Math.ma
 // Only greetings count before the name. "a classmate" / "my classmate" / "the classmates" never do: "I asked a
 // classmate" used to pass key 2. A plural is accepted only straight after "hey" (Whisper sometimes hears "Hey
 // Classmates"); "okay classmates" is a teacher talking to a room.
-const CONFIRM = /(?:^|[^a-z'])(?:(?:hey|hay|hei|heyy)[\s,.!?-]+(?:class|glass|clas)\s?(?:mates?|made)|(?:hi|okay|ok)[\s,.!?-]+(?:class|glass|clas)\s?(?:mate|made))(?![a-z'])/i;
-// The recording can start a beat late and lose the "hey": then it must OPEN with the name, said on its own
-// ("Classmate, what's…" / "Classmate."), never "Classmates are…" or "Classmate said…".
-const LEADING_NAME = /^[\s,.!?-]*(?:class|glass)\s?(?:mate|made)\s*(?:[,.!?]|$)/i;
+// Whisper also splits or misspells the name: "Class, mate", "Klassmate", "Clasmate".
+const SPOKEN_NAME = '(?:class|glass|clas|klass)[\\s,.-]{0,2}';
+const CONFIRM = new RegExp(`(?:^|[^a-z'])(?:(?:hey|hay|hei|heyy)[\\s,.!?-]+${SPOKEN_NAME}(?:mates?|made)|(?:hi|okay|ok)[\\s,.!?-]+${SPOKEN_NAME}(?:mate|made))(?![a-z'])`, 'i');
+// The recording can start a beat late and lose the "hey" (or Whisper writes it as "A" / "Eh"): then it must OPEN with
+// the name, said on its own ("Classmate, what's…" / "Classmate."), or straight into a question or a request
+// ("Classmate what is…", Whisper often drops the comma). Never "Classmates are…" or "Classmate said…".
+const ASKS = '(?:what|what\'s|whats|how|why|who|whose|when|where|which|can|could|would|will|should|do you|explain|tell|help|open|show|make|write|give|solve|define|quiz|set|start|search|look|find|translate|summari[sz]e|please|remind|read|check|calculate|compare|describe|add)';
+const LEADING_NAME = new RegExp(`^[\\s,.!?-]*(?:(?:a|ah|ay|eh|hey|hay|hi|okay|ok)[\\s,.!?-]+)?(?:class|glass|klass)[\\s,.-]?(?:mate|made)(?:\\s*[,.!?]+|\\s*$|\\s+(?=${ASKS}\\b))`, 'i');
 
 /** The early check (wake.ts): what's heard in the first ~1.2 s after the wake (with the ~2 s before it) must already
  *  hold "Hey Classmate" before the pill shows anything. */
@@ -106,7 +110,9 @@ export function commandFromWakeTurn(text: string): string {
 
 // "Hey Classmate." (then a pause to think) or "Hey Classmate, are you listening?": a real wake with no question yet.
 // Classmate answers by listening for the question straight away, with no second "Hey Classmate" needed.
-const CHECK_IN = /^(?:(?:are|r) (?:you|u) (?:listening|there|awake|on|ready|working)|(?:is it|is this|it's|its) (?:listening|on|working)|(?:you|u) (?:there|listening|awake|up)|(?:can|do) you hear me|hello|hi|hey|yo|um+|uh+|hmm+|so|okay|ok|yes|yeah|wait|one sec(?:ond)?|listen(?:ing)?)(?: classmate)?$/i;
+// Whisper also invents a few words in the quiet after "Hey Classmate." ("Thank you.", "you", "Bye."): those are a
+// pause to think, not a question. Sent to the AI they came back as "You're welcome!".
+const CHECK_IN = /^(?:(?:are|r) (?:you|u) (?:listening|there|awake|on|ready|working)|thank you|thanks|thanks for watching|thank you for watching|please subscribe|bye|you|(?:is it|is this|it's|its) (?:listening|on|working)|(?:you|u) (?:there|listening|awake|up)|(?:can|do) you hear me|hello|hi|hey|yo|um+|uh+|hmm+|so|okay|ok|yes|yeah|wait|one sec(?:ond)?|listen(?:ing)?)(?: classmate)?$/i;
 /** The words of a wake turn are only a check-in ("are you listening?") or nothing at all. */
 export const isCheckIn = (command: string) => {
   const t = command.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();

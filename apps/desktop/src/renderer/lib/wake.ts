@@ -12,7 +12,7 @@
 // Audio is never recorded to disk or sent anywhere; only the final text goes to the AI.
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { acceptWake, afterWakeWord, clean, commandAfter, confirmsWake, confirmsWakeEarly, hasWakeWord, wakeTurnOutcome, isGrammarWake, loudEnough, WAKE_GRAMMAR } from '../../shared/wakePhrase.ts';
-import { DEFAULT_ENDPOINT, DICTATION_ENDPOINT, keepSamples, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
+import { DEFAULT_ENDPOINT, DICTATION_ENDPOINT, endpointFromHeld, keepSamples, newEndpoint, rms, stepEndpoint, to16k, updateNoise, type EndpointState } from '../../shared/vad.ts';
 import { keywordGrammar, matchKeyword } from '../../shared/keywords.ts';
 
 /** armed = listening for "Hey Classmate"; ready = push-to-talk only (wake word off). */
@@ -78,6 +78,8 @@ export class WakeListener {
   /** Audio of the current turn, and the last ~2 s before it (so "Hey Classmate" itself is in the recording). */
   private chunks: Float32Array[] = [];
   private preroll: Float32Array[] = [];
+  /** Everything heard while the last turn was being transcribed (up to 30 s), for a turn that follows straight on. */
+  private overhang: Float32Array[] = [];
   private ep: EndpointState | null = null;
   private leadS = 0;
   private noise = 0.004;
@@ -232,8 +234,10 @@ export class WakeListener {
       if (!final) this.stable = isGrammarWake(text) ? this.stable + 1 : 0;
       const confs = words.map((w) => w.conf).filter((c): c is number => typeof c === 'number');
       const ok = acceptWake({ grammar: text, final, stable: this.stable, minConf: confs.length ? Math.min(...confs) : null, freeHeard: this.recentFree(), loud: this.recentlyLoud() });
-      // Vosk sure of every word of a final "hey classmate": no need to wait for Whisper before showing the pill.
-      if (ok) this.beginCapture(true, false, final && confs.length > 0 && Math.min(...confs) >= 0.9);
+      // Vosk sure of every word of a final "hey classmate" AND the open recognizer heard the phrase too: no need to
+      // wait for Whisper before showing the pill. The grammar alone isn't enough: it only knows four words, so it is
+      // "sure" of "hey classmate" when someone says "my classmate" (the pill used to flash, then fold away).
+      if (ok) this.beginCapture(true, false, final && confs.length > 0 && Math.min(...confs) >= 0.9 && hasWakeWord(this.recentFree()));
       if (final) this.stable = 0;
     };
     r.on('partialresult', (m: any) => consider(m.result?.partial ?? '', false, []));
@@ -322,11 +326,21 @@ export class WakeListener {
     this.lastPartial = '';
     this.voskFinal = '';
     this.stable = 0;
-    this.chunks = fromWake || keepPreroll ? [...this.preroll] : [];
+    const rate = this.ctx?.sampleRate ?? 16000;
+    // Straight on from "Hey Classmate.": everything said while that turn was checked (not just the last 2 s).
+    const held = keepPreroll && this.overhang.length ? this.overhang : this.preroll;
+    this.chunks = fromWake || keepPreroll ? [...held] : [];
     // Seconds of audio held from before this turn started, so the recording can be cut at the end of real speech.
-    this.leadS = this.chunks.reduce((n, c) => n + c.length, 0) / (this.ctx?.sampleRate ?? 16000);
+    this.leadS = this.chunks.reduce((n, c) => n + c.length, 0) / rate;
     this.preroll = []; // what's held from now on is only what comes after this turn
+    this.overhang = [];
     this.ep = newEndpoint(performance.now(), this.noise);
+    if (keepPreroll && this.chunks.length) {
+      // They may have asked the whole question already: count it, or the turn waits for speech that's over.
+      const r = endpointFromHeld(this.chunks.map((c) => ({ rms: rms(c), ms: (c.length / rate) * 1000 })), performance.now(), this.noise);
+      this.ep = r.ep;
+      this.leadS = r.leadS;
+    }
     if (fromWake) this.ep.heardSpeech = true; // they just said the name: a pause now means "I'm done"... after the command
     if (fromWake) this.ep.lastSpeechAt = performance.now() + 1500; // ...so give them a beat to start the command
     this.finishing = false;
@@ -382,6 +396,7 @@ export class WakeListener {
   private async finish(reason: 'done' | 'max' | 'no-speech' | 'cancel') {
     if (this.finishing) return;
     this.finishing = true;
+    this.overhang = [];
     if (this.verifyTimer) clearTimeout(this.verifyTimer);
     this.verifyTimer = null;
     const unseen = this.verifying; // the pill never showed this turn
@@ -406,6 +421,7 @@ export class WakeListener {
     let missed = false;
     let dismiss = fromWake && reason !== 'done' && reason !== 'max'; // woke, then nobody said anything
     let listenAgain = false;
+    let tail: Float32Array[] = [];
     if (reason === 'done' || reason === 'max') {
       this.h.onTranscribing();
       let whisper = '';
@@ -414,7 +430,11 @@ export class WakeListener {
         try {
           // Only up to the end of real speech (+ a short tail): trailing room noise is where Whisper invents words.
           const pcm = to16k(audio, rate);
-          whisper = await this.h.transcribe(pcm.slice(0, keepSamples(pcm.length, 16000, ep, this.leadS)));
+          const keep = keepSamples(pcm.length, 16000, ep, this.leadS);
+          // What came after the cut (the start of a question said right after "Hey Classmate.") goes first in line
+          // for a turn that follows straight on.
+          if (fromWake && keep < pcm.length) tail = sliceFrom(audio, (keep / 16000) * rate);
+          whisper = await this.h.transcribe(pcm.slice(0, keep));
           whisperRan = true;
         } catch {
           whisper = '';
@@ -463,6 +483,7 @@ export class WakeListener {
       // "Hey Classmate." … and the question is coming. Start the question's turn now, keeping what they've said since
       // the last turn ended (Whisper took a moment), so a first word said quickly isn't lost.
       this.h.onListening();
+      this.overhang = [...tail, ...this.overhang];
       return this.beginCapture(false, true);
     }
     this.set(this.idle);
@@ -491,6 +512,12 @@ export class WakeListener {
       const v = stepEndpoint(this.ep, r, buf.duration * 1000, now, this.dictating ? DICTATION_ENDPOINT : DEFAULT_ENDPOINT);
       if (v !== 'listening') void this.finish(v);
     } else {
+      // A turn is being transcribed: keep all of it, in case it was only "Hey Classmate." and the question is now.
+      if (this.state === 'capturing' && this.finishing && this.fromWake) {
+        this.overhang.push(data);
+        let kept = this.overhang.reduce((n, c) => n + c.length, 0);
+        while (this.overhang.length > 1 && kept - this.overhang[0].length > 30 * buf.sampleRate) kept -= this.overhang.shift()!.length;
+      }
       // Not in a turn: remember the last ~2 s (pre-roll) and learn how noisy the room is.
       this.preroll.push(data);
       let held = this.preroll.reduce((n, c) => n + c.length, 0);
@@ -518,6 +545,18 @@ export class WakeListener {
     this.teardown();
     this.set('off');
   }
+}
+
+/** The audio from sample `from` (at the chunks' own rate) to the end. */
+function sliceFrom(chunks: Float32Array[], from: number): Float32Array[] {
+  const out: Float32Array[] = [];
+  let at = 0;
+  const start = Math.max(0, Math.floor(from));
+  for (const c of chunks) {
+    if (at + c.length > start) out.push(at >= start ? c : c.subarray(start - at));
+    at += c.length;
+  }
+  return out;
 }
 
 function micError(e: unknown) {

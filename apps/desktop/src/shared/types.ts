@@ -33,6 +33,8 @@ export type Settings = {
   onboardingStep: number;
   /** The first-run intro film has played once on this computer. */
   introSeen: boolean;
+  /** The Classmate Voice intro film has played (or been skipped) once: it plays the first time the tab is opened. */
+  voiceIntroSeen: boolean;
   /** Start Classmate (quietly, as the corner icon) when you log in. */
   openAtLogin: boolean;
   /** Keep the small Classmate icon in the bottom-right corner when it isn't talking. */
@@ -174,6 +176,8 @@ export type State = {
   /** Newest first, last 20. */
   quizzes: Quiz[];
   school: School | null;
+  /** Auto mode's one-time setup sheet (shared/autoSetup.ts). On this computer only, never synced. */
+  autoProfile?: import('./autoSetup.ts').AutoProfile | null;
   /** Today's answers and tokens by tier and model (shared/effort.ts), for Settings → AI. */
   usage?: import('./effort.ts').UsageDay | null;
   /** The Classmate account this computer is signed in to (the token is in secrets, not here). */

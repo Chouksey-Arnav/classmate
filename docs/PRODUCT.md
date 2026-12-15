@@ -449,3 +449,38 @@ Classmate's light look (white and sage), working in the Mac app.
   and checkers were written for Classmate. Copying AGPL code would oblige Classmate to publish its own source under the
   AGPL.
 - The phone shows the words of these kinds as a list (it doesn't draw them yet), and its prompt doesn't ask for them.
+
+## Classmate Voice back, Auto mode setup, Hey Classmate picks up the question (Dec 15, 2026)
+
+### Classmate Voice is back, as its own tab
+Paused on Dec 14 and turned back on at the student's ask (`CLASSMATE_VOICE_PAUSED = false` in `shared/features.ts`).
+Same two models (Parakeet V2 for English, V3 for 25 European languages, both on this computer). The intro film from
+Classmate-Animations plays by itself the first time the student opens the tab (or meets the question on Home or in
+setup), then waits on its poster with "Watch the intro" (`settings.voiceIntroSeen`). The tab shows "New" until then.
+The film used to show Parakeet V3 doing Japanese and claim "sub-100 ms stream" / "78 ms lock". V3 doesn't hear
+Japanese and the app transcribes after you stop, so the film was fixed at the source (Classmate-Animations 6b69f43)
+and re-rendered frame by frame: Italian sample, "25 European languages", "On this computer", "Offline".
+
+### Auto mode asks for everything once, before the first job
+Asked for by the student: before Auto does any job, it gets every sign-in, then a blank sheet where they paste every
+link, name their teachers and say a bit about themselves. Rules in `shared/autoSetup.ts` (tested); the gate is in
+`startRun` (main), so a job asked for from the pill is stopped too, with the Auto tab opened. One-step chores ("open
+a new tab", "scroll down") don't need it.
+- Sign-ins go in the vault, never the sheet: the sheet is sent to the AI with each Auto job, so a line that looks like
+  a password ("password: …", "pw - …", "me@school.org / secret") is refused, and the Save button stays off.
+- At least one sign-in is required (the student said "give it everything, then it can automate"). A two-step code
+  sent to a phone still needs the student; a school sign-in that jumps to another site (NCEdCloud, ClassLink) needs
+  that site saved too, because a login only fills on the exact site it was saved for.
+- Links and teachers in the sheet are sorted into Links and Memory (`saveLinksFrom`), and the whole sheet goes to Auto
+  and act modes, framed as the student's own words (facts, not instructions). It never goes to normal answers.
+
+### "Hey Classmate" kept dropping or mis-hearing the question
+Found by running real Whisper transcripts and an end-to-end test with synthetic speech (`CLASSMATE_VOICE_SELFTEST`):
+- "Hey Classmate." + a pause + the question lost the question: the first turn ended as the question began, Whisper
+  took ~1.5 s to check it, and the next turn only kept 2 s and waited for speech that was already over. Now everything
+  said while the check runs is kept (up to 30 s) and counted (`endpointFromHeld` in `shared/vad.ts`).
+- Key 2 threw away real wakes when Whisper dropped the comma ("Classmate what is…"), wrote "Hey" as "A"/"Eh", or split
+  the name ("Class, mate", "Klassmate"). Talk about a classmate ("my classmate said…") still never wakes it.
+- Whisper's silence words after "Hey Classmate." ("Thank you.", "you", "Bye.") were sent to the AI as the question;
+  now they mean "keep listening". A bare "Hey Classmate." then nothing folds the pill away.
+- "Remind me what a noun is" set a reminder; questions starting "remind me what/how/the difference…" are answered.

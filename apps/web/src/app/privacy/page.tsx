@@ -63,8 +63,8 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Sent, only when you ask or while Auto mode runs:</strong> your message and recent chat, a screenshot of your screen or a camera photo if you
-          asked Classmate to look, your first name, memory, up to 8 upcoming tasks, the names of your saved links and logins (never a password), and your local
-          time.
+          asked Classmate to look, your first name, memory, up to 8 upcoming tasks, the names of your saved links and logins (never a password), your local
+          time, and while Auto mode runs, the setup sheet you wrote for it (your links, teachers and what you said about yourself).
         </li>
         <li>
           <strong>To:</strong> Anthropic (Claude) or Google (Gemini), whichever key you add, under your own agreement with them. Both require key holders to be
