@@ -5,7 +5,7 @@ const INVOKE = new Set([
   'state:get', 'settings:set', 'secret:has', 'secret:set', 'secret:storage', 'gemini:models',
   'chat:start', 'chat:cancel', 'screen:capture', 'browser:tab', 'open:target', 'open:url', 'open:external',
   'notes:add', 'notes:update', 'notes:remove', 'tasks:add', 'tasks:toggle', 'tasks:snooze', 'tasks:remove',
-  'links:add', 'links:paste', 'school:save', 'links:remove', 'memory:add', 'memory:remove',
+  'links:add', 'links:paste', 'school:save', 'auto:setup', 'links:remove', 'memory:add', 'memory:remove',
   'vault:add', 'vault:update', 'vault:remove', 'vault:copyUsername',
   'agent:start', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:tell', 'agent:confirm', 'agent:login', 'briefing:write',
   'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear', 'inbox:answer',

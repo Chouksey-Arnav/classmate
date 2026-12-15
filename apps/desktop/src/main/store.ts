@@ -36,6 +36,7 @@ const DEFAULTS: State = {
     summonShortcut: 'Alt+Shift+Space',
     onboardingStep: 0,
     introSeen: false,
+    voiceIntroSeen: false,
     openAtLogin: true,
     showOrb: true,
     voice: 'system',
@@ -77,6 +78,7 @@ const DEFAULTS: State = {
   pomodoro: null,
   quizzes: [],
   school: null,
+  autoProfile: null,
 };
 
 let state: State = structuredClone(DEFAULTS);
