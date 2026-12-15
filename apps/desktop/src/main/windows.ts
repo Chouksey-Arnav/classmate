@@ -1,5 +1,5 @@
 // Classmate's windows. One renderer bundle; the hash picks the surface.
-//  presence: the "Hey Classmate" hub. A small icon, bottom-middle above the Dock (or bottom-right; Settings), that
+//  presence: the "Hey Classmate" hub. A small icon in the menu bar at the top middle (or bottom-middle / bottom-right; Settings), that
 //            grows into a one-line pill while it listens, thinks and talks, then folds back. The window is always
 //            exactly the size of what it shows, anchored there, so it never blocks clicks on anything around it.
 //  app:      the home base: notes, tasks, links, logins, Auto runs, inbox, settings.
@@ -55,6 +55,8 @@ export function presence(): BrowserWindow {
     hasShadow: false,
     focusable: true,
     fullscreenable: false,
+    // macOS keeps ordinary windows out of the menu bar; the resting hub (top-center) lives in it.
+    enableLargerThanScreen: true,
   });
   float(win, 'screen-saver');
   win.setContentProtection(true); // never in screenshots Classmate (or anyone) takes
@@ -77,8 +79,8 @@ const MARGIN = 10;
 const CORNER = 6;
 /** Which screen the hub lives on: the one you're working on when it's summoned. */
 let presenceDisplay: Electron.Display | null = null;
-export type Placement = 'bottom-center' | 'bottom-right';
-let placement: Placement = 'bottom-right';
+export type Placement = 'top-center' | 'bottom-center' | 'bottom-right';
+let placement: Placement = 'top-center';
 export const setPlacement = (p: Placement) => {
   placement = p;
   const win = wins.get('presence');
@@ -91,8 +93,24 @@ export const setPlacement = (p: Placement) => {
 /** Where a w×h hub sits: centred just above the Dock / taskbar (like Wispr Flow), or tucked into the bottom-right
  *  corner. On a Mac the Dock is centred, so the corner beside it is free: bottom-right drops into the Dock's strip
  *  instead of floating above it (students said it "hovered"). Not on Windows/Linux, whose taskbars span the width. */
+/** A Mac screen with a camera notch: its menu bar is ~37 pt tall (24 pt without one). Built-in screens only. */
+const hasNotch = (d: Electron.Display) => process.platform === 'darwin' && d.internal === true && d.workArea.y - d.bounds.y >= 32;
+/** Half the notch's width plus a gap, so the resting icon sits just right of the camera housing, not behind it. */
+const NOTCH_HALF = 118;
+
 function anchor(d: Electron.Display, w: number, h: number) {
   const a = d.workArea;
+  if (placement === 'top-center') {
+    // At rest the hub is small enough to sit in the menu bar strip, centred (beside the notch when there is one): it
+    // never covers a browser's tabs. Awake it drops just below the menu bar and grows downward.
+    const menu = a.y - d.bounds.y;
+    const mid = a.x + a.width / 2;
+    if (process.platform === 'darwin' && menu > 0 && h <= menu + 2) {
+      const x = hasNotch(d) ? mid + NOTCH_HALF : mid - w / 2;
+      return { x: Math.round(x), y: Math.round(d.bounds.y + Math.max(0, (menu - h) / 2)) };
+    }
+    return { x: Math.round(mid - w / 2), y: Math.round(a.y + 6) };
+  }
   if (placement === 'bottom-center') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + a.height - h - MARGIN) };
   const x = a.x + a.width - w - CORNER;
   const dockStrip = d.bounds.y + d.bounds.height - (a.y + a.height); // 0 when the Dock is hidden or on a side

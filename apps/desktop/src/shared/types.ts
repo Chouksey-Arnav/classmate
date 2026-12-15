@@ -58,7 +58,8 @@ export type Settings = {
   /** The Google account Calendar is connected to, for display. Tokens are in secrets. */
   calendarAccount: string;
   /** Where the always-there Classmate pill sits. Bottom-center (just above the Dock, like Wispr Flow) by default. */
-  orbPlacement: 'bottom-center' | 'bottom-right';
+  /** Where the hub sits. top-center (default): in the menu bar at rest, dropping below the notch when it wakes. */
+  orbPlacement: 'top-center' | 'bottom-center' | 'bottom-right';
   /** Pomodoro: a tiny clock hovering top-left, just notifications in the background, or ask each time. */
   pomodoroFloat: 'ask' | 'float' | 'background';
   /** After Auto mode finishes, write the notes on what it did by itself (no question first). */

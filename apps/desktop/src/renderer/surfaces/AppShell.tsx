@@ -1339,6 +1339,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
           <Row title="Always-on icon" desc="The small Classmate icon stays on screen over every app, even full-screen ones. Click it to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>
           <Row title="Where it sits">
             <select className={`${input} w-56`} value={s.orbPlacement} onChange={(e) => void setSettings({ orbPlacement: e.target.value as State['settings']['orbPlacement'] })}>
+              <option value="top-center">Top middle, under the notch or menu bar</option>
               <option value="bottom-center">Bottom middle, above the Dock</option>
               <option value="bottom-right">Bottom-right corner</option>
             </select>

@@ -1568,7 +1568,7 @@ app.whenReady().then(async () => {
   if (!(openedAtLogin() && getState().settings.onboarded)) appWindow();
   registerShortcuts();
   createTray();
-  setPlacement(getState().settings.orbPlacement ?? 'bottom-center');
+  setPlacement(getState().settings.orbPlacement ?? 'top-center');
   if (process.platform === 'darwin') {
     // A real app: a Dock icon at the bottom as well as the menu-bar icon at the top. Clicking it opens Classmate.
     void app.dock?.show();

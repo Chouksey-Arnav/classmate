@@ -50,7 +50,7 @@ export const SYNCED_SETTINGS: Record<string, Check> = {
   speechRate: num(0.8, 1.3),
   autoLook: bool,
   suggestAuto: bool,
-  orbPlacement: oneOf('bottom-center', 'bottom-right'),
+  orbPlacement: oneOf('top-center', 'bottom-center', 'bottom-right'),
   pomodoroFloat: oneOf('ask', 'float', 'background'),
   autoNotes: bool,
   autoScope: oneOf('finish', 'prep'),
