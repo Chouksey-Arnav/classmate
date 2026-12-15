@@ -23,6 +23,7 @@ import { errorText, invoke, on, useAppState } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
 import { IntroFilm } from '../components/IntroFilm.tsx';
+import { FeatureFilm } from '../components/FeatureFilm.tsx';
 import { GEMINI_DEFAULTS, GEMINI_JOBS } from '../../shared/geminiModels.ts';
 import { Markdown } from '../components/Markdown.tsx';
 import { Visual } from '../components/Visual.tsx';
@@ -155,6 +156,7 @@ export function AppShell() {
                       {guest && LOCKED.includes(t.id) && <Lock size={11} className="text-ink-faint" />}
                       {!guest && t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
                       {t.id === 'auto' && running && <span className="h-1.5 w-1.5 rounded-full bg-ember" />}
+                      {t.id === 'auto' && !guest && !running && !s.autoIntroSeen && tab !== 'auto' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
                       {t.id === 'voice' && !guest && !s.voiceIntroSeen && tab !== 'voice' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
                     </button>
                   </Tip>
@@ -806,12 +808,16 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(state.runs[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
+  const [replay, setReplay] = useState(false);
   const gaps = autoSetupMissing(state.autoProfile, state.credentials.length);
+  // The first visit to this tab (setup or not) plays the intro film once; after that it's one click away.
+  const film = !state.settings.autoIntroSeen || replay ? <AutoIntroFilm firstTime={!state.settings.autoIntroSeen} onClose={() => setReplay(false)} /> : null;
   // Nothing runs until Auto has your sign-ins and your sheet (main checks this too, for jobs started from the pill).
-  if (gaps.length || editing) return <AutoSetup state={state} again={!gaps.length} onDone={() => setEditing(false)} />;
+  if (gaps.length || editing) return <>{film}<AutoSetup state={state} again={!gaps.length} onDone={() => setEditing(false)} /></>;
   return (
     <>
-      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." actions={<button className={ghost} onClick={() => setEditing(true)}><NotebookPen size={13} />Your sheet and sign-ins</button>} />
+      {film}
+      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." actions={<>{!film && <button className={ghost} onClick={() => setReplay(true)}><Play size={13} />Watch the intro</button>}<button className={ghost} onClick={() => setEditing(true)}><NotebookPen size={13} />Your sheet and sign-ins</button></>} />
       <div className="mb-5 grid grid-cols-4 gap-2 text-[12px] text-ink-muted">
         {[
           [<MousePointer2 key="m" size={14} />, 'Moves your cursor', 'Clicks, scrolls and drags on your screen. Needs Accessibility permission on a Mac.'],
@@ -847,6 +853,18 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
         ))}
       </div>
     </>
+  );
+}
+
+/** Auto mode's intro film (public/auto-mode-intro.webm, 39 s; rendered frame by frame from Classmate-Animations autoModeVideo.ts @ 8697e7f). Plays by
+ * itself the first time the tab opens; closing it or watching to the end marks it seen. */
+function AutoIntroFilm({ firstTime, onClose }: { firstTime: boolean; onClose: () => void }) {
+  const seen = () => void setSettings({ autoIntroSeen: true });
+  return (
+    <div className="relative mb-6 overflow-hidden rounded-2xl border border-line shadow-[0_18px_40px_-28px_rgba(16,18,20,0.45)]">
+      <FeatureFilm name="auto-mode-intro" alt="Auto mode: tell it your tone once, it reads the assignment, drafts every answer in your voice, saves the takeaways to Notes, and hands it back for you to turn in." seconds={39} onEnded={firstTime ? seen : undefined} />
+      <button aria-label="Close the intro" onClick={() => (firstTime && seen(), onClose())} className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-ink-muted shadow-sm hover:text-ink"><X size={14} /></button>
+    </div>
   );
 }
 

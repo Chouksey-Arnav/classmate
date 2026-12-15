@@ -37,6 +37,7 @@ const DEFAULTS: State = {
     onboardingStep: 0,
     introSeen: false,
     voiceIntroSeen: false,
+    autoIntroSeen: false,
     openAtLogin: true,
     showOrb: true,
     voice: 'system',

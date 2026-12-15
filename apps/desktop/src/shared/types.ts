@@ -35,6 +35,8 @@ export type Settings = {
   introSeen: boolean;
   /** The Classmate Voice intro film has played (or been skipped) once: it plays the first time the tab is opened. */
   voiceIntroSeen: boolean;
+  /** The Auto mode intro film has played (or been closed) once: it plays by itself the first time the Auto tab opens. */
+  autoIntroSeen: boolean;
   /** Start Classmate (quietly, as the corner icon) when you log in. */
   openAtLogin: boolean;
   /** Keep the small Classmate icon in the bottom-right corner when it isn't talking. */
