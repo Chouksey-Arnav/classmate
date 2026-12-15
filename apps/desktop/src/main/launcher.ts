@@ -50,6 +50,18 @@ export async function openTarget(target: string): Promise<string> {
     }
   }
   if (plan.how === 'web') {
+    // A known app the disk scan missed (installed somewhere odd): macOS finds it by its real name before we fall back
+    // to the website. Only apps with a desktop version (`mac`), never a bare web address.
+    if (process.platform === 'darwin' && app?.mac?.length) {
+      for (const n of app.mac) {
+        try {
+          await hands.openApp(n);
+          return `Opening ${app.name}.`;
+        } catch {
+          /* not under this name: try the next, then the website */
+        }
+      }
+    }
     await shell.openExternal(plan.url);
     return plan.say;
   }
