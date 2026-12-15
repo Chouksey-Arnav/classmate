@@ -23,6 +23,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}, query = ''): D
       .slice(0, 8)
       .map((t) => (t.at ? `${formatWhen(t.at, now)} · ${t.title}` : t.title)),
     links: s.links.map((l) => l.name),
+    linkUrls: s.links.map((l) => `${l.name} — ${l.url}`),
     schoolLinks: [...s.links.filter((l) => l.school).map((l) => `${l.name} — ${l.url}`), ...school.links],
     classes: school.lines.length ? school.lines : undefined,
     logins: describeForModel(s.credentials),

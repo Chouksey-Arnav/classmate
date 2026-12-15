@@ -12,6 +12,7 @@ import { wantsDrawing } from '../shared/effort.ts';
 import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { isBrowser, isSmallChore, quickChore, type Chore } from '../shared/chores.ts';
+import { openedLine, openLane, type OpenLane, type OpenStep } from '../shared/openLane.ts';
 import { checkKeys, typedText } from '../shared/quickHands.ts';
 import { checkAction } from '../shared/safety.ts';
 import { parseCombo } from '../shared/keys.ts';
@@ -30,6 +31,8 @@ import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands, pressedByClassmate } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
+import { installedApps } from './installedApps.ts';
+import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
 import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
@@ -247,10 +250,60 @@ async function quickHands({ keys = [], text = null }: { keys?: string[]; text?: 
   return front ?? '';
 }
 
+/** Open each target the way "open X" always has (launcher.ts: saved link, installed app, else the website). */
+async function openAll(opens: OpenStep[]): Promise<string[]> {
+  const done: string[] = [];
+  for (const o of opens) {
+    if (o.kind === 'url' || o.kind === 'link') await openUrl(o.target);
+    else await openTarget(o.target);
+    done.push(o.label);
+  }
+  return done;
+}
+
+/** "Open Classroom and Quizlet" with nothing else to do: no model, no screenshot, no key, no account. */
+async function runOpens(task: string, lane: OpenLane): Promise<string> {
+  const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => {
+    s.runs.unshift(run);
+    s.runs = s.runs.slice(0, 50);
+  });
+  try {
+    await openAll(lane.opens);
+    const done = openedLine(lane.opens);
+    patchRun(run.id, (r) => {
+      r.status = 'done';
+      r.summary = `${done}.`;
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'action', text: done });
+    });
+    cue('answer-handoff');
+    summon('ask', { type: 'done', runId: run.id, text: `${done}.` });
+  } catch (e) {
+    const msg = (e as Error).message;
+    patchRun(run.id, (r) => {
+      r.status = 'error';
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'error', text: msg });
+    });
+    cue('retry');
+    summon('ask', { type: 'error', runId: run.id, text: msg });
+  }
+  return run.id;
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
   // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
   const chore = quickChore(task, process.platform);
+  // "Open Classroom and Quizlet, then …": the opens need no model (shared/openLane.ts). With nothing after them it's
+  // done here, like a chore; otherwise the rest goes to the model once the gates below pass, on the page it needs.
+  const lane = chore ? null : openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()));
+  if (lane && !lane.rest) return runOpens(task, lane);
+  if (lane) {
+    task = `${openedLine(lane.opens)} for the student already (it's on screen now; don't open it again). ${lane.rest}`;
+    if (mode === 'auto' && isSmallChore(lane.rest)) mode = 'act';
+  }
   if (!chore) requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
   if (chore) {
     const missingHands = await handsMissing();
@@ -359,6 +412,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   handsBusy(true);
   // Gemini looks before it acts: hand the screen back first so its first screenshot isn't Classmate's own window.
   await handFocusBack(await getHands().frontApp().catch(() => null));
+  if (lane) {
+    try {
+      await openAll(lane.opens);
+      step({ kind: 'action', text: openedLine(lane.opens) });
+      await sleep(1200); // let the page draw before the model's first look
+    } catch (e) {
+      step({ kind: 'blocked', text: (e as Error).message });
+    }
+  }
   void agent
     .start()
     .then((summary) => {
