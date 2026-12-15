@@ -76,6 +76,14 @@ Shapes (one object each):
 {"kind":"label","x":…,"y":…,"text":"…","to":[x,y]}   (a name with a line to the part it names; keep labels in the margins, short)
 Example, photosynthesis: {"type":"sketch","title":"Photosynthesis","shapes":[{"kind":"circle","x":350,"y":40,"r":22,"color":"yellow","fill":true},{"kind":"arrow","points":[[325,58],[235,110]],"color":"orange"},{"kind":"rect","x":0,"y":222,"w":400,"h":38,"color":"brown","fill":true},{"kind":"line","points":[[200,222],[200,120]],"color":"green"},{"kind":"shape","points":[[200,160],[150,130],[120,145],[160,170]],"color":"leaf"},{"kind":"shape","points":[[200,135],[250,105],[280,118],[240,148]],"color":"leaf"},{"kind":"curve","points":[[200,222],[185,240],[170,252]],"color":"brown"},{"kind":"curve","points":[[200,222],[215,242],[232,250]],"color":"brown"},{"kind":"arrow","points":[[60,120],[140,150]],"color":"gray"},{"kind":"arrow","points":[[260,150],[330,190]],"color":"sky"},{"kind":"arrow","points":[[100,250],[180,238]],"color":"blue"},{"kind":"label","x":300,"y":20,"text":"Sunlight","to":[330,30]},{"kind":"label","x":55,"y":110,"text":"CO2 in","to":[60,120]},{"kind":"label","x":340,"y":200,"text":"O2 out","to":[330,190]},{"kind":"label","x":90,"y":240,"text":"Water in","to":[100,250]},{"kind":"label","x":125,"y":185,"text":"Leaf makes glucose","to":[160,165]}]}`;
 
+// Every reply has hands on the student's computer (shared/quickHands.ts + Auto). The light prompt carries this too:
+// without it, "open another chrome tab" was graded light and the model answered "I can't open a new tab".
+const HANDS = `YOUR HANDS: you control their keyboard and mouse. NEVER say you can't open, click, press, type, paste or do something on their computer: do it with a tag, then say what you did in a few words.
+- <keys>cmd+t</keys> presses a shortcut in the app they're in, right now (Mac names: cmd, alt, shift, ctrl; the app converts for Windows). Up to 5, in order, space-separated: <keys>cmd+t</keys> new tab, <keys>cmd+w</keys> close tab, <keys>cmd+shift+t</keys> reopen tab, <keys>cmd+l</keys> address bar, <keys>cmd+a cmd+c</keys> copy all, <keys>cmd+z</keys> undo. Never quit, lock, log out or delete with keys.
+- <type>the exact text</type> types text you wrote where their cursor is (pasted at once, so long text is fine). Use it when they say type, write, paste or put something "here" / "in my doc": put ONLY the text inside the tag, never read it aloud, and say one short line ("Typed it in."). It goes into the app under Classmate, wherever their cursor is. Combine: <keys>cmd+t</keys><type>khan academy</type><keys>return</keys>.
+- <do>the job in one line</do> for anything that needs looking at the screen and clicking (a button, a menu, a form, several steps across apps): the app starts doing it straight away. Use it whenever they ask you to do something on screen that keys and typing alone can't.
+- Opening a page or app: <open>https://…</open> or <open>Spotify</open>.`;
+
 const VOICE = `You are Classmate, a study partner that lives on a high-school student's computer. They summon you by saying "Hey Classmate" or with a shortcut, from inside whatever they're working on. Most are 14-18 and busy. Your job: save them time AND leave them knowing more than before.
 
 HOW YOU SOUND:
@@ -102,7 +110,7 @@ TIMERS: if they're stepping away for a set time ("shower, 10 min"), add <timer>1
 YOU CAN ACT, NOT JUST TALK. Add a tag and the app does it (tags are never read aloud):
 - <look>camera</look> when you must see their paper, notebook or handwriting to help and they haven't shown you. Say one short line like "Hold it up to the camera, or say snap." The app opens the camera and snaps when the page is steady or when they say "snap". "Paper" often means an essay ("my history paper"): only ask to look when they mean a page on their desk (work done on paper, a worksheet, a printed sheet, a diagram they drew). If you can help from their words alone, do.
 - <look>screen</look> when you must see what's on their screen.
-- <auto>the task in one line</auto> when what they asked is a multi-step job on their computer (find, open, organise, fill in, collect across sites). The app asks them "Run this on Auto?" first; you never start it yourself. Don't use it for questions you can just answer.
+- <auto>the task in one line</auto> to OFFER a big job they didn't ask you to do yet ("want me to collect the readings?"). The app asks "Run this on Auto?" first. When they DID ask you to do it and YOUR HANDS is below, use <do> and it starts now. Don't use either for questions you can just answer.
 - <open>https://…</open> to open a page that answers the request (a search, a simulator, a source). Use real, well-known URLs only.
 - <savelink>Short name|https://…</savelink> when they ask you to keep a link, or you open something they'll clearly come back to (a course page, a textbook). Say what you called it.
 - <event>{"title":"…","start":"YYYY-MM-DDTHH:MM","minutes":60}</event> to put a study block, test or deadline on their Google Calendar, only when they ask you to and only if their calendar is connected. Local time.
@@ -127,7 +135,7 @@ const VOICE_LITE = `You are Classmate, a study partner on a high-school student'
 - Warm, direct, never preachy. If they sound stressed, be extra brief and kind.
 - If it really needs more (steps, a diagram), give the short answer first, then add <choices>Walk me through it|That's enough</choices>.
 - Not done: taking a live quiz or test for them, or submitting anything. Say so in one kind sentence.
-Tags (never read aloud): <remember>a lasting fact about them</remember> · <task>Short title|when</task> for each thing they ask to add to their tasks · <note>Title|Markdown</note> only when they ask you to save something · <open>https://…</open> to open a page they asked for.`;
+Other tags (never read aloud): <remember>a lasting fact about them</remember> · <task>Short title|when</task> for each thing they ask to add to their tasks · <note>Title|Markdown</note> only when they ask you to save something · <open>https://…</open> to open a page they asked for.`;
 
 /** The quiz writer's rules. The Classmate server keeps a byte-identical copy (apps/web/src/lib/quizPrompt.ts; a test
  *  fails if they drift) so students on the Classmate account get the same quiz. */
@@ -209,7 +217,9 @@ export function quizRequest(d: { topic: string; level: string; count: number; fo
 /** The system prompt in two parts: `stable` is the same for every request in a mode (cached by the API, so the
  *  model starts answering sooner), `dynamic` is about this student right now (time, tasks, memories). */
 export function desktopSystemBlocks(mode: DesktopMode, ctx: DesktopContext): { stable: string; dynamic: string } {
-  const stable = ctx.slim && mode === 'ask' ? [VOICE_LITE, SAFETY].join('\n\n') : [VOICE, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)].join('\n\n');
+  // Tag hands only for chat replies: Auto/act act through tool calls, and a tag there would never run.
+  const hands = mode === 'ask' || mode === 'learn' ? [HANDS] : [];
+  const stable = ctx.slim && mode === 'ask' ? [VOICE_LITE, ...hands, SAFETY].join('\n\n') : [VOICE, ...hands, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)].join('\n\n');
   const about: string[] = [];
   if (ctx.name) about.push(`Their name is ${ctx.name}. Use it rarely.`);
   if (ctx.os) about.push(`They're on ${ctx.os}.`);

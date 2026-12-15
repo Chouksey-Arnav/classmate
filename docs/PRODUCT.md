@@ -449,3 +449,11 @@ Classmate's light look (white and sage), working in the Mac app.
   and checkers were written for Classmate. Copying AGPL code would oblige Classmate to publish its own source under the
   AGPL.
 - The phone shows the words of these kinds as a list (it doesn't draw them yet), and its prompt doesn't ask for them.
+
+## Every reply has hands (Dec 15)
+Asked to "open a new tab" in words the regexes missed, Classmate answered "I can't open a new tab": the chat model had no
+way to act, and the light prompt didn't even mention Auto. Now every chat reply can press a shortcut (`<keys>`), type
+text it wrote where the cursor is (`<type>`, pasted at once), or start an on-screen job the student asked for (`<do>`,
+no "Run this on Auto?" card: they already asked). `<auto>` stays for *offering* a job they didn't ask for. Same gates
+as Auto: Accessibility, the hands-off apps, never typing a saved password, and no quit/lock/log-out/delete shortcuts
+(`shared/quickHands.ts`). The never-submit/send/buy/delete rule for Auto runs is unchanged.

@@ -9,20 +9,30 @@
 //   <event>{"title":"…","start":"2026-12-14T16:00","minutes":60}</event>   put something on their Google Calendar
 //   <quiz>{"topic":"…","level":"…","count":8,"focus":"…"}</quiz>   build a real quiz (opens top-left; shared/quiz.ts)
 //   <task>Write bio lab conclusion|mon</task>        add a task (one tag each; "when" in plain words, parsed by when.ts)
+//   <keys>cmd+t</keys>                            press a shortcut in the app they're in, now (shared/quickHands.ts)
+//   <type>text</type>                             type text the model wrote where their cursor is (pasted, all at once)
+//   <do>task</do>                                 an on-screen job they asked for: the hands start on it straight away
 // PURE MODULE (unit-tested).
 
 import { parseQuizDraft, type QuizDraft } from './quiz.ts';
+import { splitKeys, typedText } from './quickHands.ts';
 
 export type Look = 'camera' | 'screen';
 export type CalendarDraft = { title: string; start: string; minutes: number };
 export type TaskDraft = { title: string; when: string };
-export type Actions = { look: Look | null; auto: string | null; links: { name: string; url: string }[]; open: string[]; events: CalendarDraft[]; notes: { title: string; body: string }[]; quiz: QuizDraft | null; tasks: TaskDraft[] };
+export type Actions = { look: Look | null; auto: string | null; links: { name: string; url: string }[]; open: string[]; events: CalendarDraft[]; notes: { title: string; body: string }[]; quiz: QuizDraft | null; tasks: TaskDraft[]; keys: string[]; type: string | null; do: string | null };
 
-const TAGS = ['look', 'auto', 'savelink', 'open', 'event', 'note', 'quiz', 'task'] as const;
+const TAGS = ['look', 'auto', 'savelink', 'open', 'event', 'note', 'quiz', 'task', 'keys', 'type', 'do'] as const;
 const block = (t: string) => new RegExp(`<${t}>([\\s\\S]*?)</${t}>`, 'gi');
 
 export function actionsOf(text: string): Actions {
-  const a: Actions = { look: null, auto: null, links: [], open: [], events: [], notes: [], quiz: null, tasks: [] };
+  const a: Actions = { look: null, auto: null, links: [], open: [], events: [], notes: [], quiz: null, tasks: [], keys: [], type: null, do: null };
+  a.keys = splitKeys([...text.matchAll(block('keys'))].map((m) => m[1]));
+  for (const m of text.matchAll(block('type'))) a.type ??= typedText(m[1]);
+  for (const m of text.matchAll(block('do'))) {
+    const v = m[1].replace(/\s+/g, ' ').trim();
+    if (v) a.do ??= v.slice(0, 400);
+  }
   for (const m of text.matchAll(block('task'))) {
     const [rawTitle, ...rest] = m[1].split('|');
     const title = rawTitle.replace(/^[\s\-*•\d.)]+/, '').replace(/\s+/g, ' ').trim().slice(0, 120);
