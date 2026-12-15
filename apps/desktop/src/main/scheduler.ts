@@ -13,6 +13,8 @@ type Emit = {
   /** A work block ran to its end (not stopped early): its minutes count as focus time. */
   focusDone?(minutes: number, startedAt: number, endAt: number): void;
   notify(title: string, body: string, onClick: () => void): void;
+  /** A repeating reminder just rang: queue its next time, so it comes back even if it's never checked off. */
+  repeatFired?(task: Task): void;
 };
 
 let timer: NodeJS.Timeout | null = null;
@@ -47,6 +49,7 @@ function tick() {
         st.inbox.unshift({ id: id(), kind: 'reminder', title: t.title, body: 'Do it now, then check it off.', at: now, read: false, ref: t.id });
       });
       emit.reminder(t);
+      if (t.repeat) emit.repeatFired?.(t);
       emit.notify('Classmate reminder', `${t.title}. Do it now, then tell me when it’s checked off.`, () => emit.reminder(t));
     }
   }

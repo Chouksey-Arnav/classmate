@@ -773,7 +773,7 @@ function Tasks({ state }: { state: State }) {
                 <Tip label="Check it off"><button aria-label={`Check off ${t.title}`} onClick={() => void invoke('tasks:toggle', t.id)} className="h-[18px] w-[18px] rounded-full border-[1.5px] border-ink-faint/70 transition hover:border-ember hover:bg-ember-soft" /></Tip>
                 <div className="flex-1">
                   <div className="text-[14px]">{t.title}</div>
-                  {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
+                  {t.at && <div className={`flex items-center gap-1 text-[12px] ${overdue(t) ? 'text-ember' : 'text-ink-faint'}`}><Bell size={11} />{dueLabel(t, now)}{t.dayOnly && <span className="text-ink-faint"> · reminder at 8 AM</span>}{t.repeat && <span className="text-ink-faint"> · {t.repeat === 'daily' ? 'every day' : t.repeat === 'weekdays' ? 'school days' : 'every week'}</span>}{t.calendarEventId && <span className="ml-1 inline-flex items-center gap-0.5 text-[#4C8DF6]" title="On your Google Calendar. Check it off in either place."><CalendarDays size={11} />Calendar</span>}</div>}
                 </div>
                 {t.classroomLink ? (
                   <Tip label="Open it on Google Classroom"><button onClick={() => void invoke('open:external', t.classroomLink)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-[#1E8E3E] hover:bg-[#1E8E3E]/10"><GraduationCap size={12} />Classroom</button></Tip>
@@ -1010,6 +1010,51 @@ function SchoolInfo({ state }: { state: State }) {
   );
 }
 
+// ---------- Routines: one phrase → opens + a focus block, replayed by Classmate with no AI (shared/assist.ts) ----------
+function Routines({ state }: { state: State }) {
+  const [name, setName] = useState('');
+  const [steps, setSteps] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const list = state.routines ?? [];
+  return (
+    <Section title="Routines" className="mb-6">
+      <div className="mb-2 mt-2 text-[12.5px] text-ink-muted">Say a routine’s name and Classmate opens everything at once, with no AI and no waiting. Auto mode can save them for you too.</div>
+      {list.map((r) => (
+        <div key={r.id} className="group flex items-center gap-2 border-b border-line/60 py-2 text-[13.5px]">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{r.name}</div>
+            <div className="truncate text-[12px] text-ink-muted">{r.steps.map((x) => ('open' in x ? `Open ${x.open}` : `Focus ${x.focus} min`)).join(' · ')}</div>
+          </div>
+          <button className={`${ghost} !px-2.5 !py-1.5 text-[12px]`} onClick={() => void invoke('routines:run', r.id).catch((x) => setErr(errorText(x)))}><Play size={12} />Run</button>
+          <Tip label="Delete"><button aria-label="Delete routine" onClick={() => void invoke('routines:remove', r.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100 focus:opacity-100`}><Trash2 size={13} /></button></Tip>
+        </div>
+      ))}
+      <form
+        className="mt-3 grid grid-cols-[1fr_2fr_auto] items-start gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr('');
+          setMsg('');
+          try {
+            setMsg(await invoke<string>('routines:save', { name, steps: steps.split(/\n|;/).map((x) => x.trim()).filter(Boolean) }));
+            setName('');
+            setSteps('');
+          } catch (x) {
+            setErr(errorText(x));
+          }
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. homework time" className={input} />
+        <textarea value={steps} onChange={(e) => setSteps(e.target.value)} rows={3} placeholder={'One step per line:\nopen Canvas\nopen Google Docs\nfocus 25'} className={`${input} resize-none`} />
+        <button className={primary} disabled={!name.trim() || !steps.trim()}>Save</button>
+      </form>
+      {err && <div className="mt-2 text-[12.5px] text-danger">{err}</div>}
+      {msg && <div className="mt-2 text-[12.5px] text-ink-muted">{msg}</div>}
+    </Section>
+  );
+}
+
 function Links({ state }: { state: State }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -1020,6 +1065,7 @@ function Links({ state }: { state: State }) {
       <PageHeader title="Links" sub="Paste your school links once and Auto mode goes straight to them. Say “open <name>” any time to jump back." />
       <PasteLinks />
       <SchoolInfo state={state} />
+      <Routines state={state} />
       <Label>Add one link</Label>
       <form
         className="mb-5 grid grid-cols-[1fr_2fr_auto_auto] gap-2"

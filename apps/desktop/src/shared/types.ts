@@ -118,6 +118,8 @@ export type Task = {
   classroomKey?: string;
   /** The Gmail message this task came from (main/gmail.ts), so a re-read never adds it twice. */
   gmailId?: string;
+  /** Comes back after it's done (shared/assist.ts nextRepeat). On this computer only: not synced. */
+  repeat?: import('./assist.ts').Repeat;
   classroomLink?: string;
   classroomState?: string;
   /** What Classroom last said, so a teacher's change is followed but the student's own edit isn't undone. */
@@ -199,6 +201,8 @@ export type State = {
   /** Tasks + timer sync with the account (main/sync.ts): the server's cursor and what was last agreed. */
   syncMeta?: import('../../../mobile/src/lib/sync/engine.ts').SyncMeta;
   /** Gmail reading: message ids already read (last 500), last sync, tasks added. Never the mail itself. */
+  /** Saved routines: a phrase → opens + a focus block, replayed with no model (shared/assist.ts). */
+  routines?: import('./assist.ts').Routine[];
   gmail?: { seen: string[]; syncedAt: number; added: number; error?: string };
 };
 

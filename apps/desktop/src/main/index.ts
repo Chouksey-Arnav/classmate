@@ -2,6 +2,7 @@
 import { addMemory } from './memory.ts';
 import { connectGmail, startGmailSync, stopGmail, syncGmail } from './gmail.ts';
 import { factsFrom } from '../shared/learn.ts';
+import { cleanRoutine, findMemory, findTask, firstWeekday, focusPlan, nextRepeat, repeatFrom, routineFor, routineLine, splitRepeat, taskLines, type Repeat, type Routine } from '../shared/assist.ts';
 import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
@@ -298,10 +299,113 @@ async function runOpens(task: string, lane: OpenLane): Promise<string> {
   return run.id;
 }
 
+// ---------- helper tools (Auto mode's list_tasks, complete_task, remind_me, snooze_reminder, forget, start_focus,
+// save_routine). Rules in shared/assist.ts; these do the saving. Each returns one line for the model. ----------
+function completeTask(taskId: string): Task | undefined {
+  let done: Task | undefined;
+  update((s) => {
+    const t = s.tasks.find((x) => x.id === taskId);
+    if (t && !t.done) ((t.done = true), (t.doneAt = Date.now()), (done = t));
+  });
+  if (done) queueNextRepeat(done);
+  reschedule();
+  if (done) void pushTask(done.id);
+  return done;
+}
+
+/** A repeating reminder's next time, as a new task (sync-safe: the old one stays as it is everywhere). Once only:
+ *  ringing and then being checked off doesn't queue two. */
+function queueNextRepeat(t: Task) {
+  if (!t.repeat || !t.at) return;
+  const already = getState().tasks.some((x) => x.id !== t.id && !x.done && x.repeat === t.repeat && x.title === t.title && (x.at ?? 0) > t.at!);
+  if (already) return;
+  const next: Task = { id: id(), title: t.title, at: nextRepeat(t.at, t.repeat, Date.now()), dayOnly: t.dayOnly, done: false, createdAt: Date.now(), source: t.source, repeat: t.repeat };
+  update((s) => s.tasks.unshift(next));
+  reschedule();
+  void pushTask(next.id);
+}
+
+const helperHooks = {
+  listTasks: () => taskLines(getState().tasks, (at) => formatWhen(at, new Date())),
+  completeTask: (asked: string) => {
+    const t = findTask(getState().tasks, asked);
+    if (!t) return `No single open task matches “${asked}”. Call list_tasks and use the exact title.`;
+    completeTask(t.id);
+    cue('seal');
+    return `Checked off “${t.title}”.`;
+  },
+  remindMe: (what: string, when: string, repeat?: string) => {
+    const { task, say } = addTask(`${what} ${when}`.trim(), 'auto', repeatFrom(repeat));
+    return task.at ? say : `${say} It had no time I could read, so there's no reminder. Give a time like "8pm" or "fri 7am".`;
+  },
+  snooze: (asked: string, minutes: number) => {
+    const t = findTask(getState().tasks, asked);
+    if (!t) return `No single open task matches “${asked}”. Call list_tasks and use the exact title.`;
+    const m = Math.min(24 * 60, Math.max(1, Math.round(Number(minutes) || 10)));
+    update((s) => void s.tasks.forEach((x) => x.id === t.id && ((x.at = Date.now() + m * 60_000), (x.dayOnly = undefined), (x.remindedAt = undefined))));
+    reschedule();
+    void pushTask(t.id);
+    return `Snoozed “${t.title}” for ${m} minutes.`;
+  },
+  forget: (asked: string) => {
+    const m = findMemory(getState().memories, asked);
+    if (!m) return `Nothing in Memory matches “${asked}” on its own. The student can remove it in the Memory tab.`;
+    update((s) => void (s.memories = s.memories.filter((x) => x.id !== m.id)));
+    return `Forgot “${m.text}”.`;
+  },
+  startFocus: (minutes: number, rounds: number, label?: string) => {
+    const p = focusPlan(minutes, rounds);
+    startPomodoro(p.work, p.rest, p.rounds, label?.slice(0, 40) || undefined, false, getState().settings.pomodoroFloat === 'float');
+    syncTimer();
+    return p.rounds > 1 ? `Started ${p.rounds} rounds of ${p.work} minutes focus, 5-minute breaks between.` : `Started a ${p.work}-minute focus timer.`;
+  },
+  saveRoutine: (name: string, steps: string[]) => saveRoutine(name, steps),
+};
+
+function saveRoutine(name: string, steps: string[]): string {
+  const r = cleanRoutine(name, steps);
+  if ('error' in r) return r.error;
+  update((s) => {
+    const rest = (s.routines ?? []).filter((x) => x.name.toLowerCase() !== r.name.toLowerCase());
+    s.routines = [{ id: id(), name: r.name, steps: r.steps, createdAt: Date.now() }, ...rest].slice(0, 20);
+  });
+  return `Saved “${r.name}”: ${routineLine(r)}. Say “${r.name}” any time and it runs at once.`;
+}
+
+/** A saved routine, replayed by Classmate itself: no model, no credits, a second or two. */
+async function runRoutine(task: string, r: Routine): Promise<string> {
+  const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => void ((s.runs = [run, ...s.runs].slice(0, 50))));
+  const log = (text: string, kind: 'action' | 'error' = 'action') => patchRun(run.id, (x) => x.steps.push({ at: Date.now(), kind, text }));
+  const failed: string[] = [];
+  for (const st of r.steps) {
+    if ('open' in st) {
+      try {
+        log(await openTarget(st.open));
+        await new Promise((res) => setTimeout(res, 350)); // let each app/tab come up before the next
+      } catch (e) {
+        failed.push(st.open);
+        log((e as Error).message, 'error');
+      }
+    } else {
+      log(helperHooks.startFocus(st.focus, 1, r.name));
+      openAppTab('pomodoro');
+    }
+  }
+  const summary = failed.length ? `Ran “${r.name}”, but couldn’t open ${failed.join(', ')}.` : `Ran “${r.name}”: ${routineLine(r)}.`;
+  patchRun(run.id, (x) => ((x.status = failed.length === r.steps.length ? 'error' : 'done'), (x.summary = summary), (x.endedAt = Date.now())));
+  cue('answer-handoff');
+  summon('ask', { type: 'done', runId: run.id, text: summary });
+  return run.id;
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
   // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
   const chore = quickChore(task, process.platform);
+  // A saved routine ("homework time") replays its steps with no model at all.
+  const routine = chore ? null : routineFor(task, getState().routines ?? []);
+  if (routine) return runRoutine(task, routine);
   // "Open Classroom and Quizlet, then …": the opens need no model (shared/openLane.ts). With nothing after them it's
   // done here, like a chore; otherwise the rest goes to the model once the gates below pass, on the page it needs.
   const lane = chore ? null : openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()));
@@ -410,6 +514,7 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       remember: (fact) => addMemory(fact, 'auto'),
       saveLinksFrom: (text) => saveLinksFrom(text).summary,
       yieldFocus: handFocusBack,
+      ...helperHooks,
     },
     () => getState().credentials,
   );
@@ -543,13 +648,19 @@ function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sket
   return nid;
 }
 
-function addTask(text: string, source: Task['source'] = 'you'): { task: Task; say: string } {
+function addTask(raw: string, source: Task['source'] = 'you', forceRepeat: Repeat | null = null): { task: Task; say: string } {
+  // "study every day at 8pm": the repeat comes out first, so the title is "study" and the time is still read.
+  const split = splitRepeat(raw);
+  const text = split.text;
   const parsed = parseWhen(text, new Date());
-  const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source };
+  const repeat = (parsed.at ? forceRepeat ?? split.repeat : null) ?? undefined;
+  const at = parsed.at && repeat === 'weekdays' ? firstWeekday(parsed.at) : parsed.at;
+  const task: Task = { id: id(), title: parsed.title || text, at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source, repeat };
   update((s) => s.tasks.unshift(task));
   reschedule();
   void pushTask(task.id); // on Google Calendar too, when it has a day or time and Calendar is connected
   if (!task.at) return { task, say: `Added “${task.title}” to your tasks.` };
+  if (repeat) return { task, say: `Got it. I’ll remind you ${repeat === 'daily' ? 'every day' : repeat === 'weekdays' ? 'every school day' : 'every week'}, starting ${formatWhen(task.at, new Date())}: ${task.title}.` };
   const day = formatWhen(task.at, new Date()).split(' ')[0];
   return { task, say: task.dayOnly ? `Added “${task.title}”, due ${day}. I’ll remind you that morning.` : `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` };
 }
@@ -781,6 +892,17 @@ function registerIpc() {
     update((s) => void s.memories.forEach((m) => m.id === memoryId && (m.text = t)));
     return true;
   });
+  handle('routines:save', ({ name, steps }: { name: string; steps: string[] }) => {
+    const said = saveRoutine(name, steps);
+    if (!said.startsWith('Saved')) throw new ClassmateError(said);
+    return said;
+  });
+  handle('routines:remove', (routineId: string) => update((s) => void (s.routines = (s.routines ?? []).filter((r) => r.id !== routineId))) && true);
+  handle('routines:run', (routineId: string) => {
+    const r = (getState().routines ?? []).find((x) => x.id === routineId);
+    if (!r) throw new ClassmateError('That routine is gone.');
+    return runRoutine(r.name, r);
+  });
   handle('memory:forgetAll', () => update((s) => void (s.memories = [])) && true);
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
@@ -881,6 +1003,12 @@ function registerIpc() {
   });
   handle('tasks:show', () => void tasksWindow({ focus: false }));
   handle('tasks:toggle', (taskId: string) => {
+    const t0 = getState().tasks.find((x) => x.id === taskId);
+    if (t0 && !t0.done && t0.repeat) {
+      completeTask(taskId); // brings the next one back (shared/assist.ts nextRepeat)
+      cue('seal');
+      return true;
+    }
     let nowDone = false;
     update((s) => {
       const t = s.tasks.find((x) => x.id === taskId);
@@ -1643,6 +1771,7 @@ app.whenReady().then(async () => {
   app.on('browser-window-focus', nudgeUpdater);
   void upcomingEvents();
   startScheduler({
+    repeatFired: (t) => queueNextRepeat(t),
     reminder: (t) => {
       cue('wake');
       summon('reminder', { type: 'reminder', taskId: t.id, title: t.title });

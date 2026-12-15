@@ -15,6 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { routineFor } from '../../shared/assist.ts';
 import { isSmallChore } from '../../shared/chores.ts';
 import { wantsLinks } from '../../shared/linksNote.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
@@ -533,6 +534,8 @@ export function Presence() {
         setCard(null);
         return reply(text, 'Got it. Back to work.');
       }
+      // A saved routine ("homework time"): Classmate replays it itself, no model (main/index.ts runRoutine).
+      if (routineFor(text, state?.routines ?? [])) return runAgent('act', text);
       // Auto is working: talking to Classmate talks to the job. "How's it going?" gets where it's at; anything else
       // ("use the other tab", "skip number 4") goes to the agent, which reads it before its next step.
       const working = state?.runs.find((r) => r.status === 'running' || r.status === 'paused');

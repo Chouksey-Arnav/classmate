@@ -53,6 +53,14 @@ export type AgentHooks = {
   /** If Classmate itself is the front app (the run was started from its window), give the screen back to the app
    *  underneath. Returns the front app after that. Without it, every action hit "Classmate doesn't touch Classmate". */
   yieldFocus(front: string | null): Promise<string | null>;
+  /** Helper tools (shared/assist.ts). Each returns one line for the model. */
+  listTasks(): string;
+  completeTask(task: string): string;
+  remindMe(what: string, when: string, repeat?: string): string;
+  snooze(task: string, minutes: number): string;
+  forget(fact: string): string;
+  startFocus(minutes: number, rounds: number, label?: string): string;
+  saveRoutine(name: string, steps: string[]): string;
 };
 
 export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
@@ -129,6 +137,44 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       'Keep one lasting fact about the student for next time: their school, grade, a class and its teacher ("AP Bio teacher: Ms. Rao"), the unit a class is on, a test date. One short line. Never a password, code or anything secret.',
     input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'], additionalProperties: false },
     strict: true,
+  },
+  {
+    name: 'list_tasks',
+    description: 'Read the student’s open tasks and when each is due. Text, no screenshot needed.',
+    input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    name: 'complete_task',
+    description: 'Check off one of the student’s Classmate tasks, by its title. Only when the student asked, or the job you just did was that task. This never turns anything in anywhere.',
+    input_schema: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'remind_me',
+    description: 'Set a reminder at a time in plain words ("8pm", "fri 7am"), optionally repeating ("every day", "weekdays", "every Monday").',
+    input_schema: { type: 'object', properties: { what: { type: 'string' }, when: { type: 'string' }, repeat: { type: 'string' } }, required: ['what', 'when'], additionalProperties: false },
+  },
+  {
+    name: 'snooze_reminder',
+    description: 'Push one of the student’s reminders later by some minutes, by its title.',
+    input_schema: { type: 'object', properties: { task: { type: 'string' }, minutes: { type: 'integer' } }, required: ['task', 'minutes'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'forget',
+    description: 'Remove a fact from what Classmate remembers about the student, when they say it’s wrong or old ("forget my bio teacher").',
+    input_schema: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'start_focus',
+    description: 'Start a focus timer (Pomodoro) for the student: minutes of work, and rounds with 5-minute breaks between.',
+    input_schema: { type: 'object', properties: { minutes: { type: 'integer' }, rounds: { type: 'integer' }, label: { type: 'string' } }, required: ['minutes'], additionalProperties: false },
+  },
+  {
+    name: 'save_routine',
+    description: 'Save a routine the student can start by saying its name, replayed instantly with no AI: steps are "open <saved link, site or app>" or "focus <minutes>". E.g. name "homework time", steps ["open Canvas", "open Google Docs", "focus 25"].',
+    input_schema: { type: 'object', properties: { name: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } } }, required: ['name', 'steps'], additionalProperties: false },
   },
   {
     name: 'finish',
@@ -440,6 +486,33 @@ export class Agent {
           break;
         case 'add_task':
           out = this.hooks.addTask(String(input.title ?? ''), input.when);
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'list_tasks':
+          out = this.hooks.listTasks();
+          break;
+        case 'complete_task':
+          out = this.hooks.completeTask(String(input.task ?? ''));
+          if (out.startsWith('Checked off')) this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'remind_me':
+          out = this.hooks.remindMe(String(input.what ?? ''), String(input.when ?? ''), input.repeat);
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'snooze_reminder':
+          out = this.hooks.snooze(String(input.task ?? ''), Number(raw.minutes ?? 10));
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'forget':
+          out = this.hooks.forget(String(input.fact ?? ''));
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'start_focus':
+          out = this.hooks.startFocus(Number(raw.minutes ?? 25), Number(raw.rounds ?? 1), typeof input.label === 'string' ? input.label : undefined);
+          this.hooks.step({ kind: 'action', text: out });
+          break;
+        case 'save_routine':
+          out = this.hooks.saveRoutine(String(input.name ?? ''), Array.isArray(raw.steps) ? (raw.steps as unknown[]).map(String) : []);
           this.hooks.step({ kind: 'action', text: out });
           break;
         case 'finish':
