@@ -80,7 +80,8 @@ function run(argv) {
 
 // The focused control's accessibility role, read only (Classmate Voice: does the student have a text field focused?).
 // Errors that mean "nothing is focused" → role null; anything else → null (can't tell).
-const FOCUS = `
+/** Exported for scripts/hands-smoke.mts, which runs it on a real Mac. */
+export const FOCUS = `
 ObjC.import('ApplicationServices');
 function run() {
   var sys = $.AXUIElementCreateSystemWide();
