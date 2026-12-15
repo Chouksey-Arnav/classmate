@@ -56,6 +56,14 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Shared UI controls (`Section` = quiet list section, `Panel` = settings box) | `src/renderer/components/ui.tsx` |
 | Look and feel | Granola/Wispr Flow-style: one calm column, rows split by hairlines, no card grids, `font-display` (system serif) for page titles only, sentence-case labels (never ALL CAPS), ember only for brand and attention. Tokens in `src/renderer/index.css` |
 | Brand animations + sounds (verbatim from classmate-animations) | `src/renderer/brand/` — don't edit here |
+| Memory tab (facts about the student: grouped, source, add/edit/forget) | page `MemoryPage` in AppShell; one save path `src/main/memory.ts` (`addMemory(text, source)`, same subject replaces); facts kept from the student's own words with no model `src/shared/learn.ts` (`factsFrom`, `memoryGroup`, tested; setting `learnFromChats`) |
+| Gmail, read-only (school mail → tasks + teachers, on this computer, no AI) | rules `src/shared/gmail.ts` (pure, tested); network + 30-min sync `src/main/gmail.ts`; scope `GMAIL_SCOPES` in `calendar.ts`; UI `GmailPanel` (Settings → Integrations). `gmail.readonly` is a Google *restricted* scope: production needs verification + a yearly CASA assessment |
+| Auto's helper tools (list_tasks, complete_task, remind_me, snooze_reminder, forget, start_focus, save_routine), repeating reminders, routines | rules `src/shared/assist.ts` (pure, tested: one match or none, `splitRepeat`, `nextRepeat`); tools `CUSTOM_TOOLS` in `agent.ts`; hooks `helperHooks` + `queueNextRepeat` + `runRoutine` (no model) in `index.ts`; routines UI `Routines` on the Links page |
+| Saying links/apps to Auto opens them with no model ("open Canvas and Quizlet, then…") | `src/shared/openLane.ts` (pure, tested); `runOpens` in `index.ts` |
+| Auto intro film (first visit to the Auto tab) | `public/auto-mode-intro.webm` (from Classmate-Animations `autoModeVideo.ts`), player `src/renderer/components/FeatureFilm.tsx`, setting `autoIntroSeen` |
+| Copy chip after dictation when nothing's focused to type into | focus probe `src/shared/typingFocus.ts` + `focusProbe()` in `hands/mac.ts`; window `copyChipWindow` in `windows.ts`; `src/renderer/surfaces/CopyChip.tsx` |
+| Wake timing (which step of "Hey Classmate" is slow) | `mark()`/`report()` in `src/renderer/lib/wake.ts` → `[wake-timing]` log + `WakeTimingLine` in Settings → Voice |
+| Pill at the top middle (under the notch / menu bar, the default) | placement `top-center` in `windows.ts` (`hasNotch`), layout in `Presence.tsx` (`atTop`) |
 | Natural-language dates ("essay MON") | `../mobile/src/lib/plan/when.ts` (shared, pure) |
 
 ## Voice pipeline (how hearing works)

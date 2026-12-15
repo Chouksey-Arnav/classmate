@@ -1921,7 +1921,7 @@ function MemoryPage({ state, go }: { state: State; go: Go }) {
           const rows = shown.filter((m) => memoryGroup(m.text) === g);
           if (!rows.length) return null;
           return (
-            <Section key={g} title={label}>
+            <Section key={g} title={label} className="mt-6">
               {rows.map((m) => <MemoryRow key={m.id} m={m} />)}
             </Section>
           );
