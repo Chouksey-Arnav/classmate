@@ -59,6 +59,8 @@ registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
 
 // ---------- helpers ----------
+type WakeTiming = { key1: number; shown: number | null; speechEnd: number | null; transcribed: number | null; outcome: string };
+let lastWakeTiming: (WakeTiming & { at: number }) | null = null;
 const cue = (c: Cue) => sendTo('presence', 'cue', c);
 const say = (text: string) => sendTo('presence', 'speak', text);
 function summon(reason: 'shortcut' | 'reminder' | 'auto' | 'ask' | 'pomodoro' = 'shortcut', card?: unknown) {
@@ -1166,6 +1168,7 @@ function registerIpc() {
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
+  handle('voice:timing', () => lastWakeTiming);
   handle('voice:status', () => {
     // Classmate Voice on, its model on disk, and the native runtime here: Parakeet hears everything (wake check,
     // questions, dictation). Otherwise Whisper, as before.
@@ -1245,6 +1248,12 @@ function registerIpc() {
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
   handle('ears:event', (p: { type: string; text?: string }) => {
+    if (p.type === 'timing') {
+      // How long each stage of the last "Hey Classmate" took (Settings → Voice). Never leaves this computer.
+      lastWakeTiming = { ...(p as unknown as WakeTiming), at: Date.now() };
+      console.log(`[wake-timing] ${JSON.stringify(lastWakeTiming)}`);
+      return;
+    }
     if (p.type === 'dictation') void typeDictation(String(p.text ?? ''));
     if (p.type === 'dictation-unavailable' || p.type === 'dictation-stopping' && !dictatingSince) dictatingSince = 0;
     sendTo('presence', 'ears', p);

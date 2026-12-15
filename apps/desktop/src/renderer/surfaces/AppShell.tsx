@@ -856,6 +856,25 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
   );
 }
 
+type WakeTiming = { key1: number; shown: number | null; speechEnd: number | null; transcribed: number | null; outcome: string; at: number };
+const secs = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} s`);
+/** The last "Hey Classmate", stage by stage, so a slow wake can be pinned on the step that was slow. */
+function WakeTimingLine() {
+  const [t, setT] = useState<WakeTiming | null>(null);
+  useEffect(() => {
+    const read = () => void invoke<WakeTiming | null>('voice:timing').then(setT).catch(() => {});
+    read();
+    const i = window.setInterval(read, 3000);
+    return () => window.clearInterval(i);
+  }, []);
+  if (!t) return <div className="mb-2 text-[12px] text-ink-faint">Say “Hey Classmate” once and how long each step took shows here.</div>;
+  return (
+    <div className="mb-2 text-[12px] tabular-nums text-ink-faint">
+      Last “Hey Classmate” ({ago(t.at)}): heard it {secs(t.key1)} · on screen {secs(t.shown)} · you stopped talking {secs(t.speechEnd)} · understood {secs(t.transcribed)} · {t.outcome}
+    </div>
+  );
+}
+
 /** Auto mode's intro film (public/auto-mode-intro.webm, 39 s; rendered frame by frame from Classmate-Animations autoModeVideo.ts @ 8697e7f). Plays by
  * itself the first time the tab opens; closing it or watching to the end marks it seen. */
 function AutoIntroFilm({ firstTime, onClose }: { firstTime: boolean; onClose: () => void }) {
@@ -1607,6 +1626,7 @@ function VoiceSettings({ state }: { state: State }) {
           <Toggle on={s.wakeWord && !!ready} set={(v) => void enableWake(v)} label="Hey Classmate" />
         </Row>
         {pct !== null && !ready && <div className="mb-2 h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ember transition-all" style={{ width: `${pct}%` }} /></div>}
+        {s.wakeWord && ready && <WakeTimingLine />}
         {err && <div className="mb-2 text-[12.5px] text-danger">{err}</div>}
         <Row title={<span className="flex items-center gap-2">Accurate hearing <Badge tone="ember">Recommended</Badge></span>} desc="Understands full questions, names and science words much better, waits while you pause to think, and works in noisy rooms. Runs on this computer (one-time ~{asrInfo.mb} MB download); your voice never leaves it.">
           <Toggle on={s.accurateVoice && !!asr} set={(v) => void enableAsr(v)} label="Accurate hearing" />

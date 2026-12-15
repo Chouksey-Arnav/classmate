@@ -19,7 +19,7 @@ const INVOKE = new Set([
   'chat:warm', 'tasks:show',
   'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
-  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
+  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:timing', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:visualFix', 'chat:visualAdd', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
