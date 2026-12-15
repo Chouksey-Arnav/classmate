@@ -12,6 +12,7 @@ import { wantsDrawing } from '../shared/effort.ts';
 import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { isBrowser, isSmallChore, quickChore, type Chore } from '../shared/chores.ts';
+import { checkKeys, typedText } from '../shared/quickHands.ts';
 import { checkAction } from '../shared/safety.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { briefingInstruction, briefingMaterial, clampImportance, splitNoteTitle } from '../shared/importance.ts';
@@ -33,7 +34,7 @@ import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../sha
 import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
-import { encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
+import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { setRemoteTaskHook } from './sync.ts';
@@ -198,6 +199,52 @@ async function runChore(task: string, chore: Chore): Promise<string> {
     summon('ask', { type: 'error', runId: run.id, text: msg });
   }
   return run.id;
+}
+
+/**
+ * The chat reply's own hands (<keys>, <type>; shared/quickHands.ts): press a shortcut or paste text the model wrote
+ * into the app under Classmate. No model call, no screenshot. Same gates as Auto: Accessibility, the hands-off apps,
+ * and never typing a saved password or key.
+ */
+async function quickHands({ keys = [], text = null }: { keys?: string[]; text?: string | null }): Promise<string> {
+  const combos = [];
+  for (const k of keys.slice(0, 5)) {
+    const c = checkKeys(String(k), process.platform);
+    if (!c.ok) throw new ClassmateError(c.reason);
+    combos.push(c.combo);
+  }
+  const words = typedText(text);
+  if (!combos.length && !words) return '';
+  const missing = await handsMissing();
+  if (missing) {
+    // Without Accessibility macOS drops every key silently. Leave the text on the clipboard so it isn't lost.
+    if (words) await clipboard.writeText(words);
+    openAppTab('settings:permissions');
+    throw new ClassmateError(words ? `${missing} I copied the text, so ⌘V pastes it.` : missing);
+  }
+  for (const a of agents.values()) a.stop(); // one pair of hands at a time
+  const hands = getHands();
+  let front = await handFocusBack(await hands.frontApp().catch(() => null));
+  if (words && getState().credentials.length) await unlockVault().catch(() => {});
+  const known = getState().credentials.length ? allVaultPasswords(getState().credentials.map((c) => c.id)) : [];
+  for (const combo of combos) {
+    const check = checkAction({ kind: 'key', frontApp: front, text: [...combo.mods, combo.key].join('+'), knownSecrets: known });
+    if (!check.ok) throw new ClassmateError(check.reason);
+    await hands.key(combo);
+    await sleep(140); // let a new tab or window open before the next key or the paste lands
+    front = await hands.frontApp().catch(() => front);
+  }
+  if (words) {
+    const check = checkAction({ kind: 'type', frontApp: front, text: words, knownSecrets: known });
+    if (!check.ok) throw new ClassmateError(check.reason);
+    // Paste: a whole essay lands at once and exactly (typing it key by key takes minutes and drops characters in
+    // web editors). The student's clipboard comes back afterwards.
+    const before = await clipboard.readText();
+    await clipboard.writeText(words);
+    await hands.key(parseCombo(process.platform === 'darwin' ? 'cmd+v' : 'ctrl+v'));
+    setTimeout(() => void (async () => (await clipboard.readText()) === words && (await clipboard.writeText(before)))(), 800);
+  }
+  return front ?? '';
 }
 
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
@@ -943,6 +990,7 @@ function registerIpc() {
   });
 
   handle('agent:start', ({ mode, task }: { mode: 'auto' | 'act'; task: string }) => startRun(mode, task));
+  handle('hands:quick', (p: { keys?: string[]; text?: string | null }) => quickHands({ keys: Array.isArray(p?.keys) ? p.keys.map(String) : [], text: typeof p?.text === 'string' ? p.text : null }));
   handle('agent:stop', (runId?: string) => {
     for (const [rid, a] of agents) {
       if (runId && rid !== runId) continue;

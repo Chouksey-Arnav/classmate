@@ -484,3 +484,11 @@ Found by running real Whisper transcripts and an end-to-end test with synthetic 
 - Whisper's silence words after "Hey Classmate." ("Thank you.", "you", "Bye.") were sent to the AI as the question;
   now they mean "keep listening". A bare "Hey Classmate." then nothing folds the pill away.
 - "Remind me what a noun is" set a reminder; questions starting "remind me what/how/the difference…" are answered.
+
+## Every reply has hands (Dec 15)
+Asked to "open a new tab" in words the regexes missed, Classmate answered "I can't open a new tab": the chat model had no
+way to act, and the light prompt didn't even mention Auto. Now every chat reply can press a shortcut (`<keys>`), type
+text it wrote where the cursor is (`<type>`, pasted at once), or start an on-screen job the student asked for (`<do>`,
+no "Run this on Auto?" card: they already asked). `<auto>` stays for *offering* a job they didn't ask for. Same gates
+as Auto: Accessibility, the hands-off apps, never typing a saved password, and no quit/lock/log-out/delete shortcuts
+(`shared/quickHands.ts`). The never-submit/send/buy/delete rule for Auto runs is unchanged.

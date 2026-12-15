@@ -15,6 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { isSmallChore } from '../../shared/chores.ts';
 import { wantsLinks } from '../../shared/linksNote.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
 import { visionNeed } from '../../shared/vision.ts';
@@ -391,7 +392,10 @@ export function Presence() {
         })
         .catch((e) => flash(errorText(e)));
     }
-    if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
+    // Its own hands: a shortcut, text it wrote typed where their cursor is, or an on-screen job it starts right away.
+    if (a.keys.length || a.type) void invoke<string>('hands:quick', { keys: a.keys, text: a.type }).catch((e) => { flash(errorText(e)); cue('retry'); });
+    if (a.do) void runAgent(isSmallChore(a.do) ? 'act' : 'auto', a.do);
+    else if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
     if (last && extractRich(last.text).visuals.length) setDetail(true);
   };
 

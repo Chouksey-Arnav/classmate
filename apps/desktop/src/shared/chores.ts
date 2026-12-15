@@ -70,6 +70,13 @@ export function quickChore(text: string, platform: string): Chore | null {
   if (named) {
     app = PROPER[named[1]];
     t = t.slice(0, named.index).trim();
+  } else {
+    // "open a new chrome tab", "new safari window": the browser named inside the phrase.
+    const inner = t.match(new RegExp(` (${BROWSER_NAMES}) ((?:browser )?(?:tab|window))$`));
+    if (inner) {
+      app = PROPER[inner[1]];
+      t = `${t.slice(0, inner.index)} ${inner[2]}`.trim();
+    }
   }
   for (const r of RULES) {
     if (!r.re.test(t)) continue;

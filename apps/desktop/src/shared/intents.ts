@@ -59,9 +59,11 @@ const ADD_THAT = /^(.{3,}?)[,.;]?\s+(?:add|save|put)\s+(?:that|it|this)(?:\s+(?:
 // "...while I shower", "I'll be back in 20, handle X", "take care of my bio assignment"
 const AUTO_HINT =
   /\b(while i(?:'m| am)?\s+(?:in the\s+)?(?:shower|bath|away|gone|out|at practice|eating|asleep)|when i(?:'m| am)? (?:back|out of the shower)|i(?:'ll| will) be back|take care of|handle (?:my|the|this)|get (?:my|the|this) .+ done|work on (?:my|the|this) .+ for me)\b/i;
-// Short on-screen actions Classmate can do right now ("normal mode").
+// Short on-screen actions that need the screen ("normal mode"). "Type …" and "press …" are NOT here: the chat model
+// does those itself in one reply (<type>, <keys>; shared/quickHands.ts), with the text from its own head, instead of
+// a screenshot loop that types key by key.
 const ACT =
-  /^(?:click|double[- ]click|right[- ]click|scroll|type|press|hit|move (?:my |the )?(?:cursor|mouse)|fill (?:in|out)|close (?:this|the) (?:tab|window)|switch to|go back|refresh|find .+ on (?:this|the) page|search (?:for )?.+ on)\b/i;
+  /^(?:click|double[- ]click|right[- ]click|scroll|move (?:my |the )?(?:cursor|mouse)|fill (?:in|out)|close (?:this|the) (?:tab|window)|switch to|go back|refresh|find .+ on (?:this|the) page|search (?:for )?.+ on)\b/i;
 const SCREEN =
   /\b(?:look at|see|check|read|what(?:'s| is) on|help (?:me )?with) (?:my|this|the) (?:screen|page|tab|window|question|problem|worksheet on screen)\b|\bon my screen\b/i;
 

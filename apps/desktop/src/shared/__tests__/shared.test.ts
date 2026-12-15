@@ -241,7 +241,7 @@ test('actions: tags become app actions and are never shown or spoken', () => {
   assert.deepEqual(a.open, ['https://desmos.com']);
   assert.equal(stripActions(r).trim(), 'Hold your paper up.');
   // Bad input is dropped, not guessed.
-  assert.deepEqual(actionsOf('<savelink>x|javascript:alert(1)</savelink><event>{"title":"x","start":"soon"}</event><look>mic</look>'), { look: null, auto: null, links: [], open: [], events: [], notes: [], quiz: null, tasks: [] });
+  assert.deepEqual(actionsOf('<savelink>x|javascript:alert(1)</savelink><event>{"title":"x","start":"soon"}</event><look>mic</look>'), { look: null, auto: null, links: [], open: [], events: [], notes: [], quiz: null, tasks: [], keys: [], type: null, do: null });
   // Streaming: a half-written tag never reaches the voice.
   assert.equal(stripActions('Sure. <look>cam', true), 'Sure. ');
   assert.equal(stripActions('Sure. <sav', true), 'Sure. ');
