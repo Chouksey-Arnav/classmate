@@ -160,6 +160,7 @@ export function winHands(): Hands {
     openApp: async (pathOrName) => {
       spawn('cmd.exe', ['/c', 'start', '""', pathOrName], { windowsHide: true, detached: true }).unref();
     },
+    focusProbe: async () => null, // not read here yet: the Copy chip shows after every dictation
     dispose: () => ps?.kill(),
   };
 }

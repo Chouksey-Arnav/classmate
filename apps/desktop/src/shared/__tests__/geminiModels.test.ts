@@ -1,7 +1,7 @@
 // Gemini models per job, and moving to the next model when one is at its limit (shared/geminiModels.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanPicks, createLimits, GEMINI_DEFAULTS, geminiLimitFrom, isModelId, jobFor, modelChain, parseGeminiCatalog, retryDelayMs, usable } from '../geminiModels.ts';
+import { backoffMs, cleanPicks, createLimits, extraFallbacks, GEMINI_DEFAULTS, geminiLimitFrom, isDailyQuota, isModelId, jobFor, modelChain, parseGeminiCatalog, retryDelayMs, usable, waitLine } from '../geminiModels.ts';
 
 test('gemini models: each kind of request is its own job', () => {
   assert.equal(jobFor('ask'), 'quick');
@@ -85,4 +85,30 @@ test('gemini models: reads the wait Google asks for', () => {
   assert.equal(retryDelayMs('Please retry in 37.5s.'), 37_500);
   assert.equal(retryDelayMs('retry in 2m'), 120_000);
   assert.equal(retryDelayMs('no idea'), null);
+});
+
+test('a per-day quota is told apart from a per-minute one', () => {
+  assert.equal(isDailyQuota('{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}'), true);
+  assert.equal(isDailyQuota('{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}}'), false);
+  assert.equal(isDailyQuota('The model is overloaded'), false);
+});
+
+test('backoff doubles from 2 s, caps at 30 s, and follows what Google asked for', () => {
+  const none = () => 0;
+  assert.equal(backoffMs(0, null, none), 2000);
+  assert.equal(backoffMs(1, null, none), 4000);
+  assert.equal(backoffMs(10, null, none), 30_000);
+  assert.equal(backoffMs(0, 37_000, none), 37_000);
+  assert.equal(backoffMs(0, 10 * 60_000, none), 60_000); // never a ten-minute nap
+  assert.equal(backoffMs(0, null, () => 1), 2500); // jitter adds up to a quarter
+});
+
+test('extra fallbacks are other Flash models the key has, never Pro or speech', () => {
+  const known = ['gemini-3.8-pro', 'gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-tts'];
+  assert.deepEqual(extraFallbacks(['gemini-3.8-flash', 'gemini-3.5-flash-lite'], known), ['gemini-3.8-flash-lite', 'gemini-3.5-flash']);
+  assert.deepEqual(extraFallbacks(['x'], null), []);
+});
+
+test('the wait line is in whole seconds', () => {
+  assert.equal(waitLine(7600), 'Google is busy right now. Trying again in 8 s.');
 });

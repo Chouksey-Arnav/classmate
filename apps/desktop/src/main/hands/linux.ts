@@ -62,6 +62,7 @@ export function linuxHands(): Hands {
     browserTab: async () => null, // No reliable way on X11; vault fills ask the student instead.
     installed: async () => null,
     openApp: async (name) => void (await run('xdg-open', [name]).catch(() => undefined)),
+    focusProbe: async () => null, // not read here yet: the Copy chip shows after every dictation
     dispose: () => {},
   };
 }

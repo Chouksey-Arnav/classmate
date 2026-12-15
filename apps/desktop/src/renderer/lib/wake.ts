@@ -37,17 +37,21 @@ export type WakeHandlers = {
   muted: () => boolean;
   /** Whisper, when it's downloaded and turned on. Null = use Vosk's text. */
   transcribe: ((pcm16k: Float32Array) => Promise<string>) | null;
+  /** How long each stage of a "Hey Classmate" turn took, in ms from when the phrase was first heard. */
+  onTiming?: (t: WakeTiming) => void;
 };
+/** One woken turn, stage by stage (ms after the grammar recognizer first heard "hey"). Shown in Settings → Voice. */
+export type WakeTiming = { key1: number; shown: number | null; speechEnd: number | null; transcribed: number | null; outcome: string };
 export type ListenerOptions = { wakeWord: boolean; /** The Vosk model is downloaded (needed for keywords). */ vosk: boolean };
 
 const MODEL_URL = 'classmate-model://vosk/model.tar.gz';
 const PREROLL_S = 2.0;
 /** How much of the turn (after the wake) the early check hears before the pill may show. The phrase itself is already
  *  in the ~2 s held from before the wake, so this only needs a beat (it was 1.2 s: the pill felt asleep). */
-const EARLY_CHECK_MS = 350;
+const EARLY_CHECK_MS = 200;
 /** The early check never holds the pill back longer than this. Slow Whisper (Intel Macs run it in WebAssembly) used
  *  to mean seconds of nothing after "Hey Classmate". Past this, the pill shows and key 2 still guards the command. */
-const EARLY_CHECK_MAX_MS = 700;
+const EARLY_CHECK_MAX_MS = 550;
 const FREE_MEMORY_MS = 2500;
 const LOUD_WINDOW_MS = 1500;
 
@@ -84,6 +88,19 @@ export class WakeListener {
   private leadS = 0;
   private noise = 0.004;
   private finishing = false;
+  /** Stage times of the current woken turn (performance.now()). */
+  private heyAt = 0;
+  private tm: { key1: number; shown: number | null; speechEnd: number | null; transcribed: number | null } | null = null;
+  private mark(k: 'shown' | 'speechEnd' | 'transcribed') {
+    if (this.tm && this.tm[k] === null) this.tm[k] = performance.now();
+  }
+  private report(outcome: string) {
+    const t = this.tm;
+    this.tm = null;
+    if (!t || !this.h.onTiming) return;
+    const rel = (v: number | null) => (v === null ? null : Math.round(v - this.heyAt));
+    this.h.onTiming({ key1: Math.round(t.key1 - this.heyAt), shown: rel(t.shown), speechEnd: rel(t.speechEnd), transcribed: rel(t.transcribed), outcome });
+  }
 
   constructor(private h: WakeHandlers, private opts: ListenerOptions) {}
 
@@ -127,11 +144,13 @@ export class WakeListener {
     if (!this.verifying || this.state !== 'capturing') return; // the turn ended or was cancelled meanwhile
     this.verifying = false;
     if (ok) {
+      this.mark('shown');
       this.h.onWake();
       this.h.onState('capturing');
       return;
     }
     // Not the wake phrase: forget this turn as if it never started.
+    this.report('not the wake phrase (early check)');
     this.chunks = [];
     this.ep = null;
     this.freeHeard = [];
@@ -232,6 +251,9 @@ export class WakeListener {
     const consider = (text: string, final: boolean, words: { conf?: number }[]) => {
       if (this.state !== 'armed' || this.h.muted()) return;
       if (!final) this.stable = isGrammarWake(text) ? this.stable + 1 : 0;
+      if (/\bhey\b/.test(text)) {
+        if (!this.heyAt || performance.now() - this.heyAt > 3000) this.heyAt = performance.now();
+      } else if (!final) this.heyAt = 0;
       const confs = words.map((w) => w.conf).filter((c): c is number => typeof c === 'number');
       const ok = acceptWake({ grammar: text, final, stable: this.stable, minConf: confs.length ? Math.min(...confs) : null, freeHeard: this.recentFree(), loud: this.recentlyLoud() });
       // Vosk sure of every word of a final "hey classmate" AND the open recognizer heard the phrase too: no need to
@@ -318,8 +340,10 @@ export class WakeListener {
 
   /** sure: two recognizers already agree on the phrase, so the pill shows at once (key 2 still runs at the end). */
   private beginCapture(fromWake: boolean, keepPreroll = false, sure = false) {
+    if (fromWake) this.tm = { key1: performance.now(), shown: null, speechEnd: null, transcribed: null };
+    if (fromWake && !this.heyAt) this.heyAt = performance.now();
     if (fromWake && this.h.transcribe && !sure) this.startVerify();
-    else if (fromWake) this.h.onWake();
+    else if (fromWake) (this.mark('shown'), this.h.onWake());
     this.fromWake = fromWake;
     this.wakeAt = Math.max(0, this.freeFed - 0.3);
     this.heardSince = fromWake ? 0 : Date.now();
@@ -423,6 +447,7 @@ export class WakeListener {
     let listenAgain = false;
     let tail: Float32Array[] = [];
     if (reason === 'done' || reason === 'max') {
+      this.mark('speechEnd');
       this.h.onTranscribing();
       let whisper = '';
       let whisperRan = false;
@@ -436,6 +461,7 @@ export class WakeListener {
           if (fromWake && keep < pcm.length) tail = sliceFrom(audio, (keep / 16000) * rate);
           whisper = await this.h.transcribe(pcm.slice(0, keep));
           whisperRan = true;
+          this.mark('transcribed');
         } catch {
           whisper = '';
         }
@@ -482,6 +508,7 @@ export class WakeListener {
     if (listenAgain) {
       // "Hey Classmate." … and the question is coming. Start the question's turn now, keeping what they've said since
       // the last turn ended (Whisper took a moment), so a first word said quickly isn't lost.
+      this.report('listening for the question');
       this.h.onListening();
       this.overhang = [...tail, ...this.overhang];
       return this.beginCapture(false, true);
@@ -491,6 +518,7 @@ export class WakeListener {
       this.dictating = false; // cancelled, or nothing was said
       return this.h.onDictation?.('');
     }
+    this.report(dismiss ? 'dismissed' : missed ? 'missed' : text ? 'question' : 'nothing said');
     if (dismiss) this.h.onDismiss();
     else this.h.onCommand(text, missed);
   }

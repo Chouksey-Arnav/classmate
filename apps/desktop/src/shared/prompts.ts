@@ -13,6 +13,8 @@ export type DesktopContext = {
   links?: string[];
   /** Their school sites with full addresses ("Canvas — https://…"), so Auto goes straight there. */
   schoolLinks?: string[];
+  /** Every saved link as "name — url" (Auto and on-screen jobs get the addresses, not just the names). */
+  linkUrls?: string[];
   /** Vault labels only (vault.ts describeForModel). Never usernames or passwords. */
   logins?: string;
   /** How the student wants writing to sound, in their own words. */
@@ -232,8 +234,14 @@ export function desktopSystemBlocks(mode: DesktopMode, ctx: DesktopContext): { s
   else about.push(`Their Google Calendar isn't connected; if they ask about it, tell them to connect it in Classmate → Settings → Integrations.`);
   if (ctx.classes?.length) about.push(`Their classes this semester, from Google Classroom (use this: who teaches what, the unit each class is on, what's due; open the class link to go to that teacher's Classroom):\n- ${ctx.classes.slice(0, 12).join('\n- ')}`);
   if (ctx.notes?.length && mode !== 'auto' && mode !== 'act') about.push(`Their Classmate notes (use when they help):\n${ctx.notes.join('\n\n').slice(0, 6000)}`);
-  if (ctx.links?.length) about.push(`Saved quick links (open by name): ${ctx.links.slice(0, 30).join(', ')}`);
-  if (ctx.schoolLinks?.length && (mode === 'auto' || mode === 'act')) about.push(`Their school sites (go straight to these addresses instead of searching):\n- ${ctx.schoolLinks.slice(0, 15).join('\n- ')}`);
+  const onScreen = mode === 'auto' || mode === 'act';
+  if (ctx.links?.length && !onScreen) about.push(`Saved quick links (open by name): ${ctx.links.slice(0, 30).join(', ')}`);
+  if (onScreen) {
+    // Every address up front: opening one is a single free `open` call, while searching or clicking through menus for
+    // it costs a screenshot and a model turn per step.
+    const all = [...new Set([...(ctx.schoolLinks ?? []), ...(ctx.linkUrls ?? [])])].slice(0, 40);
+    if (all.length) about.push(`Their saved sites. To get to any of these, call open with the address straight away: never search for it, type it into the address bar or click through menus to find it:\n- ${all.join('\n- ')}`);
+  }
   if (ctx.logins && (mode === 'auto' || mode === 'act')) about.push(`Saved logins you can ask the app to fill:\n${ctx.logins}`);
   if (ctx.autoSheet && (mode === 'auto' || mode === 'act')) about.push(ctx.autoSheet);
   if (ctx.writingStyle) about.push(`How they like help with their writing to sound: ${ctx.writingStyle.slice(0, 300)}`);

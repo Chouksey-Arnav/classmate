@@ -37,6 +37,7 @@ const DEFAULTS: State = {
     onboardingStep: 0,
     introSeen: false,
     voiceIntroSeen: false,
+    autoIntroSeen: false,
     openAtLogin: true,
     showOrb: true,
     voice: 'system',
@@ -47,7 +48,7 @@ const DEFAULTS: State = {
     suggestAuto: true,
     googleClientId: __GOOGLE_CLIENT_ID__,
     calendarAccount: '',
-    orbPlacement: 'bottom-right',
+    orbPlacement: 'top-center',
     pomodoroFloat: 'ask',
     autoNotes: false,
     autoScope: 'finish',
@@ -55,10 +56,12 @@ const DEFAULTS: State = {
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 6,
+    layoutVersion: 7,
     browsersAsked: false,
     googleScopes: '',
     classroomSync: true,
+    gmailSync: false,
+    learnFromChats: true,
     autoProvider: 'gemini',
     classmateVoice: 'unasked',
     classmateVoiceModel: 'parakeet-v2',
@@ -129,6 +132,12 @@ export function loadStore(dir = app.getPath('userData')): State {
       if ((state.settings.layoutVersion ?? 5) < 6) {
         if (state.settings.voiceShortcut === 'Alt+Shift+D') state.settings.voiceShortcut = DEFAULTS.settings.voiceShortcut;
         state.settings.layoutVersion = 6;
+      }
+      // v7: the hub lives at the top of the screen by default (in the menu bar at rest, under the notch when it wakes),
+      // asked for by the student. Moves it once; a later choice in Settings → General sticks.
+      if ((state.settings.layoutVersion ?? 6) < 7) {
+        state.settings.orbPlacement = 'top-center';
+        state.settings.layoutVersion = 7;
       }
       if (!isParakeetId(state.settings.classmateVoiceModel)) state.settings.classmateVoiceModel = 'parakeet-v2';
       // A quiz still "generating" when the app quit will never finish.

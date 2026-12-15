@@ -35,6 +35,8 @@ export type Settings = {
   introSeen: boolean;
   /** The Classmate Voice intro film has played (or been skipped) once: it plays the first time the tab is opened. */
   voiceIntroSeen: boolean;
+  /** The Auto mode intro film has played (or been closed) once: it plays by itself the first time the Auto tab opens. */
+  autoIntroSeen: boolean;
   /** Start Classmate (quietly, as the corner icon) when you log in. */
   openAtLogin: boolean;
   /** Keep the small Classmate icon in the bottom-right corner when it isn't talking. */
@@ -56,7 +58,8 @@ export type Settings = {
   /** The Google account Calendar is connected to, for display. Tokens are in secrets. */
   calendarAccount: string;
   /** Where the always-there Classmate pill sits. Bottom-center (just above the Dock, like Wispr Flow) by default. */
-  orbPlacement: 'bottom-center' | 'bottom-right';
+  /** Where the hub sits. top-center (default): in the menu bar at rest, dropping below the notch when it wakes. */
+  orbPlacement: 'top-center' | 'bottom-center' | 'bottom-right';
   /** Pomodoro: a tiny clock hovering top-left, just notifications in the background, or ask each time. */
   pomodoroFloat: 'ask' | 'float' | 'background';
   /** After Auto mode finishes, write the notes on what it did by itself (no question first). */
@@ -75,6 +78,10 @@ export type Settings = {
   googleScopes: string;
   /** Pull classes, teachers, units and assignments from Google Classroom. */
   classroomSync: boolean;
+  /** Read school email (read-only, on this computer) for assignments and teachers. main/gmail.ts. */
+  gmailSync: boolean;
+  /** Keep plain facts the student says about themselves in chat (shared/learn.ts). No model call. */
+  learnFromChats: boolean;
   /** Gemini: which model does which job (one key covers every model). See shared/geminiModels.ts. */
   geminiModels: Record<import('./geminiModels.ts').GeminiJob, string>;
   /** Which AI runs Auto mode: Claude (computer use) or Gemini (the student's own key, 18+). */
@@ -109,6 +116,10 @@ export type Task = {
   source: 'you' | 'classmate' | 'auto' | 'classroom';
   /** Google Classroom assignment this task mirrors: `${courseId}/${courseWorkId}` (shared/classroom.ts). */
   classroomKey?: string;
+  /** The Gmail message this task came from (main/gmail.ts), so a re-read never adds it twice. */
+  gmailId?: string;
+  /** Comes back after it's done (shared/assist.ts nextRepeat). On this computer only: not synced. */
+  repeat?: import('./assist.ts').Repeat;
   classroomLink?: string;
   classroomState?: string;
   /** What Classroom last said, so a teacher's change is followed but the student's own edit isn't undone. */
@@ -123,7 +134,8 @@ export type Task = {
 };
 /** `school`: one of the student's school sites (Canvas, Classroom, the textbook). Auto mode gets these full links. */
 export type QuickLink = { id: string; name: string; url: string; createdAt: number; school?: boolean };
-export type Memory = { id: string; text: string; createdAt: number };
+/** One fact about the student. `source` = where it came from, shown in the Memory tab (older ones have none). */
+export type Memory = { id: string; text: string; createdAt: number; source?: 'you' | 'chat' | 'auto' | 'gmail' | 'classroom' | 'school' };
 export type InboxItem = {
   id: string;
   kind: 'reminder' | 'auto-done' | 'briefing' | 'pomodoro' | 'info' | 'needs-you';
@@ -188,6 +200,10 @@ export type State = {
   dictations?: { id: string; text: string; at: number }[];
   /** Tasks + timer sync with the account (main/sync.ts): the server's cursor and what was last agreed. */
   syncMeta?: import('../../../mobile/src/lib/sync/engine.ts').SyncMeta;
+  /** Gmail reading: message ids already read (last 500), last sync, tasks added. Never the mail itself. */
+  /** Saved routines: a phrase → opens + a focus block, replayed with no model (shared/assist.ts). */
+  routines?: import('./assist.ts').Routine[];
+  gmail?: { seen: string[]; syncedAt: number; added: number; error?: string };
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

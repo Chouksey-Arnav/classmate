@@ -15,6 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { routineFor } from '../../shared/assist.ts';
 import { isSmallChore } from '../../shared/chores.ts';
 import { wantsLinks } from '../../shared/linksNote.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
@@ -533,6 +534,8 @@ export function Presence() {
         setCard(null);
         return reply(text, 'Got it. Back to work.');
       }
+      // A saved routine ("homework time"): Classmate replays it itself, no model (main/index.ts runRoutine).
+      if (routineFor(text, state?.routines ?? [])) return runAgent('act', text);
       // Auto is working: talking to Classmate talks to the job. "How's it going?" gets where it's at; anything else
       // ("use the other tab", "skip number 4") goes to the agent, which reads it before its next step.
       const working = state?.runs.find((r) => r.status === 'running' || r.status === 'paused');
@@ -878,20 +881,22 @@ export function Presence() {
   if (!settings) return null;
   const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || runShown;
   const shortcut = mac ? '⌥⇧Space' : 'Alt+Shift+Space';
+  // Top of the screen (the default): a tiny icon in the menu bar at rest; awake, the pill comes first and answers open below it.
+  const atTop = settings.orbPlacement === 'top-center';
   const tip = (t: string | null) => () => setHint(t);
 
   return (
-    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} gap-2 p-1.5`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} ${atTop && !expanded ? 'p-0.5' : 'gap-2 p-1.5'}`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <AnimatePresence initial={false}>
         {expanded && (cam || card || (detail && lastAnswer)) && (
           <motion.div
             key="stack"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: atTop ? -8 : 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
+            exit={{ opacity: 0, y: atTop ? -6 : 6 }}
             transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
             style={{ width: PILL_W }}
-            className="hub overflow-hidden rounded-[22px] text-ink"
+            className={`hub overflow-hidden rounded-[22px] text-ink ${atTop ? 'order-3' : ''}`}
           >
             {cam && (
               <CameraPanel
@@ -924,7 +929,7 @@ export function Presence() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
           style={{ width: PILL_W }}
-          className="hub flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-ink"
+          className={`hub flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-ink ${atTop ? 'order-1' : ''}`}
         >
           <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={capturing ? 0 : level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
           <div className="min-w-0 flex-1">
@@ -983,17 +988,17 @@ export function Presence() {
         </motion.div>
       ) : (
         <div className="flex items-center gap-2">
-          {pomodoroOn && <PomodoroChip state={state} />}
+          {pomodoroOn && !atTop && <PomodoroChip state={state} />}
           {boot !== 'off' ? (
-            <div className="hub grid h-11 place-items-center rounded-full px-3" aria-hidden>
-              <WakeLogoRibbon phase={boot === 'open' ? 'listening' : 'dormant'} audioLevel={0.55} surfaceTone="obsidian" className="h-8 w-[84px]" />
+            <div className={`hub grid place-items-center rounded-full ${atTop ? 'h-5 px-1.5' : 'h-11 px-3'}`} aria-hidden>
+              <WakeLogoRibbon phase={boot === 'open' ? 'listening' : 'dormant'} audioLevel={0.55} surfaceTone="obsidian" className={atTop ? 'h-4 w-[44px]' : 'h-8 w-[84px]'} />
             </div>
-          ) : <Orb size={44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />}
+          ) : <Orb size={atTop ? 20 : 44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />}
         </div>
       )}
 
       {expanded && (pomodoroOn || (activeRun && !hands)) && (
-        <div style={{ width: PILL_W }} className="hub overflow-hidden rounded-[16px] text-ink">
+        <div style={{ width: PILL_W }} className={`hub overflow-hidden rounded-[16px] text-ink ${atTop ? 'order-2' : ''}`}>
           <PomodoroStrip state={state} />
           {activeRun && !hands && <RunStrip run={activeRun} />}
         </div>

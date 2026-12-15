@@ -1,6 +1,7 @@
 // Runs Classmate's real macOS hands (src/main/hands/mac.ts) outside Electron and checks the pointer actually moves.
 // Used by .github/workflows/desktop-hands.yml on a macOS runner. Exit 1 on any failure, with the script's own error.
-import { macHands } from '../src/main/hands/mac.ts';
+import { execFile } from 'node:child_process';
+import { FOCUS, macHands } from '../src/main/hands/mac.ts';
 
 const h = macHands();
 const fail = (m: string) => { console.error(`FAIL ${m}`); process.exitCode = 1; };
@@ -20,4 +21,14 @@ await step('drag', () => h.drag({ x: 300, y: 300 }, { x: 360, y: 320 }));
 await step('front app', () => h.frontApp());
 await step('key', () => h.key({ mods: [], key: 'escape' } as never));
 await step('type', () => h.type('hi'));
+// The Copy chip's focus check (shared/typingFocus.ts). focusProbe() hides errors (null = "don't know"), so run the
+// script itself too: a compile error must fail here. Without Accessibility (CI) macOS refuses at run time, which is fine.
+await step('focus probe', () => h.focusProbe());
+await step('focus script compiles', () => new Promise<string>((resolve, reject) => {
+  execFile('osascript', ['-l', 'JavaScript', '-e', FOCUS], { timeout: 5000 }, (err, out, errOut) => {
+    const said = `${errOut}`;
+    if (/syntax error|-2741|-2740|SyntaxError|ReferenceError|TypeError/i.test(said)) reject(new Error(said.trim()));
+    else resolve(err ? `refused at run time (expected without Accessibility): ${said.trim().slice(0, 80)}` : out.trim().slice(0, 80));
+  });
+}));
 console.log(process.exitCode ? 'hands smoke: FAILED' : 'hands smoke: all ok');

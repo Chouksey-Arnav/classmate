@@ -90,7 +90,8 @@ export function modelChain(job: GeminiJob, picks: Partial<Record<GeminiJob, stri
 // ---------- limits ----------
 export type LimitKind = 'limit' | 'busy' | 'missing';
 const MIN = 60_000;
-const COOLDOWN: Record<LimitKind, number> = { limit: 5 * MIN, busy: 1 * MIN, missing: 60 * MIN };
+// busy is short on purpose: an overload usually clears in seconds, and a resting model is skipped by the next request.
+const COOLDOWN: Record<LimitKind, number> = { limit: 5 * MIN, busy: 20_000, missing: 60 * MIN };
 
 /** How long Google said to wait: RetryInfo's "retryDelay": "37s", or "Please retry in 37.5s". Null if it didn't say. */
 export function retryDelayMs(body: string): number | null {
@@ -138,3 +139,27 @@ export const usable = (chain: string[], limits: Limits): string[] => {
 
 /** For the student: "Gemini 3.8 Flash hit its limit, so this used gemini-3.5-flash-lite." */
 export const SWITCH_REASON: Record<LimitKind, string> = { limit: 'reached its usage limit', busy: 'is overloaded', missing: 'isn’t available on your key' };
+
+// ---------- riding out a busy Google ----------
+// A 503 ("overloaded") or a per-minute 429 passes in seconds. Auto mode used to try each model once and fail the whole
+// job; now a long job waits it out (backoff below) and only a daily quota, which no wait fixes today, ends it.
+
+/** A quota that resets tomorrow, not in a minute: Google names the per-day limit in the error. */
+export const isDailyQuota = (body: string) => /PerDay|per[ _-]?day|daily/i.test(body) && /quota|RESOURCE_EXHAUSTED/i.test(body);
+
+/** How long to wait before trying the chain again: what Google asked for, else 2 s doubling to 30 s, plus jitter so a
+ *  crowd of clients doesn't come back in the same second. `rand` is injectable for tests. */
+export function backoffMs(attempt: number, hint: number | null, rand: () => number = Math.random): number {
+  const base = hint ?? Math.min(30_000, 2000 * 2 ** Math.max(0, attempt));
+  return Math.round(Math.min(60_000, base) * (1 + 0.25 * rand()));
+}
+
+/** More models to fall back to when the usual ones are all resting: other Flash and Flash-Lite models this key has,
+ *  newest first (Pro's free allowance is tiny, so it isn't a fallback). `known` is the live list, newest first. */
+export function extraFallbacks(chain: string[], known: string[] | null, max = 3): string[] {
+  if (!known) return [];
+  return known.filter((m) => /flash/i.test(m) && !/(?:tts|image|live|audio|thinking-exp)/i.test(m) && !chain.includes(m)).slice(0, max);
+}
+
+/** The student-facing wait line: "Google is busy. Trying again in 8 s." */
+export const waitLine = (ms: number) => `Google is busy right now. Trying again in ${Math.max(1, Math.round(ms / 1000))} s.`;

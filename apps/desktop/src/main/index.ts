@@ -1,4 +1,8 @@
 // Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
+import { addMemory } from './memory.ts';
+import { connectGmail, startGmailSync, stopGmail, syncGmail } from './gmail.ts';
+import { factsFrom } from '../shared/learn.ts';
+import { cleanRoutine, findMemory, findTask, firstWeekday, focusPlan, nextRepeat, repeatFrom, routineFor, routineLine, splitRepeat, taskLines, type Repeat, type Routine } from '../shared/assist.ts';
 import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
@@ -12,6 +16,7 @@ import { wantsDrawing } from '../shared/effort.ts';
 import { stripActions } from '../shared/actions.ts';
 import { splitTasks } from '../shared/intents.ts';
 import { isBrowser, isSmallChore, quickChore, type Chore } from '../shared/chores.ts';
+import { openedLine, openLane, type OpenLane, type OpenStep } from '../shared/openLane.ts';
 import { checkKeys, typedText } from '../shared/quickHands.ts';
 import { checkAction } from '../shared/safety.ts';
 import { parseCombo } from '../shared/keys.ts';
@@ -30,6 +35,8 @@ import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands, pressedByClassmate } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
+import { installedApps } from './installedApps.ts';
+import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
 import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
@@ -47,7 +54,8 @@ import { clashes, doubleTapMod, isDoubleTap, shortcutHowTo, SHORTCUTS, validAcce
 import { tapsSupported, tapStatus, watchTaps } from './modTaps.ts';
 import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
-import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
+import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
+import { typingFocus } from '../shared/typingFocus.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
 import { autoEngine, NO_AUTO_ENGINE } from '../shared/autoEngine.ts';
@@ -56,6 +64,8 @@ registerModelScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
 
 // ---------- helpers ----------
+type WakeTiming = { key1: number; shown: number | null; speechEnd: number | null; transcribed: number | null; outcome: string };
+let lastWakeTiming: (WakeTiming & { at: number }) | null = null;
 const cue = (c: Cue) => sendTo('presence', 'cue', c);
 const say = (text: string) => sendTo('presence', 'speak', text);
 function summon(reason: 'shortcut' | 'reminder' | 'auto' | 'ask' | 'pomodoro' = 'shortcut', card?: unknown) {
@@ -247,10 +257,163 @@ async function quickHands({ keys = [], text = null }: { keys?: string[]; text?: 
   return front ?? '';
 }
 
+/** Open each target the way "open X" always has (launcher.ts: saved link, installed app, else the website). */
+async function openAll(opens: OpenStep[]): Promise<string[]> {
+  const done: string[] = [];
+  for (const o of opens) {
+    if (o.kind === 'url' || o.kind === 'link') await openUrl(o.target);
+    else await openTarget(o.target);
+    done.push(o.label);
+  }
+  return done;
+}
+
+/** "Open Classroom and Quizlet" with nothing else to do: no model, no screenshot, no key, no account. */
+async function runOpens(task: string, lane: OpenLane): Promise<string> {
+  const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => {
+    s.runs.unshift(run);
+    s.runs = s.runs.slice(0, 50);
+  });
+  try {
+    await openAll(lane.opens);
+    const done = openedLine(lane.opens);
+    patchRun(run.id, (r) => {
+      r.status = 'done';
+      r.summary = `${done}.`;
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'action', text: done });
+    });
+    cue('answer-handoff');
+    summon('ask', { type: 'done', runId: run.id, text: `${done}.` });
+  } catch (e) {
+    const msg = (e as Error).message;
+    patchRun(run.id, (r) => {
+      r.status = 'error';
+      r.endedAt = Date.now();
+      r.steps.push({ at: Date.now(), kind: 'error', text: msg });
+    });
+    cue('retry');
+    summon('ask', { type: 'error', runId: run.id, text: msg });
+  }
+  return run.id;
+}
+
+// ---------- helper tools (Auto mode's list_tasks, complete_task, remind_me, snooze_reminder, forget, start_focus,
+// save_routine). Rules in shared/assist.ts; these do the saving. Each returns one line for the model. ----------
+function completeTask(taskId: string): Task | undefined {
+  let done: Task | undefined;
+  update((s) => {
+    const t = s.tasks.find((x) => x.id === taskId);
+    if (t && !t.done) ((t.done = true), (t.doneAt = Date.now()), (done = t));
+  });
+  if (done) queueNextRepeat(done);
+  reschedule();
+  if (done) void pushTask(done.id);
+  return done;
+}
+
+/** A repeating reminder's next time, as a new task (sync-safe: the old one stays as it is everywhere). Once only:
+ *  ringing and then being checked off doesn't queue two. */
+function queueNextRepeat(t: Task) {
+  if (!t.repeat || !t.at) return;
+  const already = getState().tasks.some((x) => x.id !== t.id && !x.done && x.repeat === t.repeat && x.title === t.title && (x.at ?? 0) > t.at!);
+  if (already) return;
+  const next: Task = { id: id(), title: t.title, at: nextRepeat(t.at, t.repeat, Date.now()), dayOnly: t.dayOnly, done: false, createdAt: Date.now(), source: t.source, repeat: t.repeat };
+  update((s) => s.tasks.unshift(next));
+  reschedule();
+  void pushTask(next.id);
+}
+
+const helperHooks = {
+  listTasks: () => taskLines(getState().tasks, (at) => formatWhen(at, new Date())),
+  completeTask: (asked: string) => {
+    const t = findTask(getState().tasks, asked);
+    if (!t) return `No single open task matches “${asked}”. Call list_tasks and use the exact title.`;
+    completeTask(t.id);
+    cue('seal');
+    return `Checked off “${t.title}”.`;
+  },
+  remindMe: (what: string, when: string, repeat?: string) => {
+    const { task, say } = addTask(`${what} ${when}`.trim(), 'auto', repeatFrom(repeat));
+    return task.at ? say : `${say} It had no time I could read, so there's no reminder. Give a time like "8pm" or "fri 7am".`;
+  },
+  snooze: (asked: string, minutes: number) => {
+    const t = findTask(getState().tasks, asked);
+    if (!t) return `No single open task matches “${asked}”. Call list_tasks and use the exact title.`;
+    const m = Math.min(24 * 60, Math.max(1, Math.round(Number(minutes) || 10)));
+    update((s) => void s.tasks.forEach((x) => x.id === t.id && ((x.at = Date.now() + m * 60_000), (x.dayOnly = undefined), (x.remindedAt = undefined))));
+    reschedule();
+    void pushTask(t.id);
+    return `Snoozed “${t.title}” for ${m} minutes.`;
+  },
+  forget: (asked: string) => {
+    const m = findMemory(getState().memories, asked);
+    if (!m) return `Nothing in Memory matches “${asked}” on its own. The student can remove it in the Memory tab.`;
+    update((s) => void (s.memories = s.memories.filter((x) => x.id !== m.id)));
+    return `Forgot “${m.text}”.`;
+  },
+  startFocus: (minutes: number, rounds: number, label?: string) => {
+    const p = focusPlan(minutes, rounds);
+    startPomodoro(p.work, p.rest, p.rounds, label?.slice(0, 40) || undefined, false, getState().settings.pomodoroFloat === 'float');
+    syncTimer();
+    return p.rounds > 1 ? `Started ${p.rounds} rounds of ${p.work} minutes focus, 5-minute breaks between.` : `Started a ${p.work}-minute focus timer.`;
+  },
+  saveRoutine: (name: string, steps: string[]) => saveRoutine(name, steps),
+};
+
+function saveRoutine(name: string, steps: string[]): string {
+  const r = cleanRoutine(name, steps);
+  if ('error' in r) return r.error;
+  update((s) => {
+    const rest = (s.routines ?? []).filter((x) => x.name.toLowerCase() !== r.name.toLowerCase());
+    s.routines = [{ id: id(), name: r.name, steps: r.steps, createdAt: Date.now() }, ...rest].slice(0, 20);
+  });
+  return `Saved “${r.name}”: ${routineLine(r)}. Say “${r.name}” any time and it runs at once.`;
+}
+
+/** A saved routine, replayed by Classmate itself: no model, no credits, a second or two. */
+async function runRoutine(task: string, r: Routine): Promise<string> {
+  const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
+  update((s) => void ((s.runs = [run, ...s.runs].slice(0, 50))));
+  const log = (text: string, kind: 'action' | 'error' = 'action') => patchRun(run.id, (x) => x.steps.push({ at: Date.now(), kind, text }));
+  const failed: string[] = [];
+  for (const st of r.steps) {
+    if ('open' in st) {
+      try {
+        log(await openTarget(st.open));
+        await new Promise((res) => setTimeout(res, 350)); // let each app/tab come up before the next
+      } catch (e) {
+        failed.push(st.open);
+        log((e as Error).message, 'error');
+      }
+    } else {
+      log(helperHooks.startFocus(st.focus, 1, r.name));
+      openAppTab('pomodoro');
+    }
+  }
+  const summary = failed.length ? `Ran “${r.name}”, but couldn’t open ${failed.join(', ')}.` : `Ran “${r.name}”: ${routineLine(r)}.`;
+  patchRun(run.id, (x) => ((x.status = failed.length === r.steps.length ? 'error' : 'done'), (x.summary = summary), (x.endedAt = Date.now())));
+  cue('answer-handoff');
+  summon('ask', { type: 'done', runId: run.id, text: summary });
+  return run.id;
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
   // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
   const chore = quickChore(task, process.platform);
+  // A saved routine ("homework time") replays its steps with no model at all.
+  const routine = chore ? null : routineFor(task, getState().routines ?? []);
+  if (routine) return runRoutine(task, routine);
+  // "Open Classroom and Quizlet, then …": the opens need no model (shared/openLane.ts). With nothing after them it's
+  // done here, like a chore; otherwise the rest goes to the model once the gates below pass, on the page it needs.
+  const lane = chore ? null : openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()));
+  if (lane && !lane.rest) return runOpens(task, lane);
+  if (lane) {
+    task = `${openedLine(lane.opens)} for the student already (it's on screen now; don't open it again). ${lane.rest}`;
+    if (mode === 'auto' && isSmallChore(lane.rest)) mode = 'act';
+  }
   if (!chore) requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
   if (chore) {
     const missingHands = await handsMissing();
@@ -348,9 +511,10 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       },
       calendarConnected,
       addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
-      remember: (fact) => addMemory(fact),
+      remember: (fact) => addMemory(fact, 'auto'),
       saveLinksFrom: (text) => saveLinksFrom(text).summary,
       yieldFocus: handFocusBack,
+      ...helperHooks,
     },
     () => getState().credentials,
   );
@@ -359,6 +523,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   handsBusy(true);
   // Gemini looks before it acts: hand the screen back first so its first screenshot isn't Classmate's own window.
   await handFocusBack(await getHands().frontApp().catch(() => null));
+  if (lane) {
+    try {
+      await openAll(lane.opens);
+      step({ kind: 'action', text: openedLine(lane.opens) });
+      await sleep(1200); // let the page draw before the model's first look
+    } catch (e) {
+      step({ kind: 'blocked', text: (e as Error).message });
+    }
+  }
   void agent
     .start()
     .then((summary) => {
@@ -454,19 +627,6 @@ function saveLink(name: string, url: string, school?: boolean): string {
   return `Saved. Say “open ${name}” any time.`;
 }
 
-/** One lasting fact about the student (Memory). Skips secrets and repeats; newest first. */
-function addMemory(raw: string): string {
-  const text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-  if (!text) return 'Not kept: it was empty.';
-  if (looksSensitive(text)) return 'Not kept: that looks like a password or code. Save logins in the Logins tab instead.';
-  if (getState().memories.some((m) => m.text.toLowerCase() === text.toLowerCase())) return 'Already remembered.';
-  update((s) => {
-    s.memories.unshift({ id: id(), text, createdAt: Date.now() });
-    s.memories = s.memories.slice(0, 300);
-  });
-  return 'Remembered.';
-}
-
 /** Everything pasted at once (Links → Paste, or an answer to Auto mode): each link saved and named, school sites
  *  marked, teachers it could read kept in Memory. */
 function saveLinksFrom(text: string): { links: number; facts: number; summary: string } {
@@ -477,7 +637,7 @@ function saveLinksFrom(text: string): { links: number; facts: number; summary: s
     saveLink(l.name, l.url, l.school || undefined);
   }
   let kept = 0;
-  for (const f of facts) if (addMemory(f) === 'Remembered.') kept++;
+  for (const f of facts) if (/^(Remembered|Updated)\.$/.test(addMemory(f, 'you'))) kept++;
   const summary = [links.length ? `Saved ${links.length} link${links.length === 1 ? '' : 's'}${links.some((l) => l.school) ? ' (school ones marked, so Auto goes straight there)' : ''}` : '', kept ? `remembered ${kept} teacher${kept === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
   return { links: links.length, facts: kept, summary };
 }
@@ -488,13 +648,19 @@ function addNote(title: string, body: string, source: 'you' | 'briefing' | 'sket
   return nid;
 }
 
-function addTask(text: string, source: Task['source'] = 'you'): { task: Task; say: string } {
+function addTask(raw: string, source: Task['source'] = 'you', forceRepeat: Repeat | null = null): { task: Task; say: string } {
+  // "study every day at 8pm": the repeat comes out first, so the title is "study" and the time is still read.
+  const split = splitRepeat(raw);
+  const text = split.text;
   const parsed = parseWhen(text, new Date());
-  const task: Task = { id: id(), title: parsed.title || text, at: parsed.at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source };
+  const repeat = (parsed.at ? forceRepeat ?? split.repeat : null) ?? undefined;
+  const at = parsed.at && repeat === 'weekdays' ? firstWeekday(parsed.at) : parsed.at;
+  const task: Task = { id: id(), title: parsed.title || text, at, dayOnly: parsed.dayOnly || undefined, done: false, createdAt: Date.now(), source, repeat };
   update((s) => s.tasks.unshift(task));
   reschedule();
   void pushTask(task.id); // on Google Calendar too, when it has a day or time and Calendar is connected
   if (!task.at) return { task, say: `Added “${task.title}” to your tasks.` };
+  if (repeat) return { task, say: `Got it. I’ll remind you ${repeat === 'daily' ? 'every day' : repeat === 'weekdays' ? 'every school day' : 'every week'}, starting ${formatWhen(task.at, new Date())}: ${task.title}.` };
   const day = formatWhen(task.at, new Date()).split(' ')[0];
   return { task, say: task.dayOnly ? `Added “${task.title}”, due ${day}. I’ll remind you that morning.` : `Got it. I’ll remind you ${formatWhen(task.at, new Date())}: ${task.title}.` };
 }
@@ -710,6 +876,34 @@ function registerIpc() {
     return said;
   });
   handle('classroom:sync', () => syncClassroom());
+  // Gmail, read-only: assignments → Tasks, teachers → Memory, all on this computer (main/gmail.ts).
+  handle('gmail:connect', async () => {
+    const said = await connectGmail();
+    appWindow().show();
+    return said;
+  });
+  handle('gmail:sync', () => syncGmail());
+  handle('gmail:off', () => stopGmail());
+  // Memory tab: edit or forget one fact, or forget everything. Adding goes through memory:add.
+  handle('memory:edit', ({ memoryId, text }: { memoryId: string; text: string }) => {
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    if (!t) throw new ClassmateError('Write the fact first, or press Forget.');
+    if (looksSensitive(t)) throw new ClassmateError('That looks like a password or code. Save logins in the Logins tab instead.');
+    update((s) => void s.memories.forEach((m) => m.id === memoryId && (m.text = t)));
+    return true;
+  });
+  handle('routines:save', ({ name, steps }: { name: string; steps: string[] }) => {
+    const said = saveRoutine(name, steps);
+    if (!said.startsWith('Saved')) throw new ClassmateError(said);
+    return said;
+  });
+  handle('routines:remove', (routineId: string) => update((s) => void (s.routines = (s.routines ?? []).filter((r) => r.id !== routineId))) && true);
+  handle('routines:run', (routineId: string) => {
+    const r = (getState().routines ?? []).find((x) => x.id === routineId);
+    if (!r) throw new ClassmateError('That routine is gone.');
+    return runRoutine(r.name, r);
+  });
+  handle('memory:forgetAll', () => update((s) => void (s.memories = [])) && true);
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
   handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
@@ -747,6 +941,8 @@ function registerIpc() {
         if (typeof t.imageBase64 !== 'string' || t.imageBase64.length > 14_000_000) throw new ClassmateError('That picture is too big to send. Try a smaller one or a screenshot of the part you need.');
       }
       const question = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
+      // Facts the student just said about themselves ("my bio teacher is Ms. Ortiz"): kept with no model call.
+      if (getState().settings.learnFromChats !== false) for (const f of factsFrom(question)) addMemory(f, 'chat');
       let reply = '';
       for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) {
         reply += d;
@@ -807,6 +1003,12 @@ function registerIpc() {
   });
   handle('tasks:show', () => void tasksWindow({ focus: false }));
   handle('tasks:toggle', (taskId: string) => {
+    const t0 = getState().tasks.find((x) => x.id === taskId);
+    if (t0 && !t0.done && t0.repeat) {
+      completeTask(taskId); // brings the next one back (shared/assist.ts nextRepeat)
+      cue('seal');
+      return true;
+    }
     let nowDone = false;
     update((s) => {
       const t = s.tasks.find((x) => x.id === taskId);
@@ -888,8 +1090,8 @@ function registerIpc() {
   handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
 
   handle('memory:add', (text: string) => {
-    const r = addMemory(text);
-    return r === 'Remembered.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
+    const r = addMemory(text, 'chat');
+    return r === 'Remembered.' || r === 'Updated.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
   });
   handle('links:paste', (text: string) => {
     requireAccount('Saving links');
@@ -926,7 +1128,7 @@ function registerIpc() {
       const mine = (t: string) => /^(School|Grade): /.test(t) || facts.some((f) => f.split(' teacher: ')[0].toLowerCase() === t.split(' teacher: ')[0].toLowerCase() && / teacher: /.test(t));
       s.memories = s.memories.filter((m) => !mine(m.text));
     });
-    for (const f of facts.reverse()) addMemory(f);
+    for (const f of facts.reverse()) addMemory(f, 'school');
     return facts.length;
   });
   // ---------- Classmate account (main/account.ts) ----------
@@ -1104,6 +1306,14 @@ function registerIpc() {
     sendTo('ears', 'ears:command', { type: 'recheck' });
     return true;
   });
+  handle('voice:timing', () => lastWakeTiming);
+  handle('copy:get', () => copyChipText);
+  handle('copy:copy', async () => {
+    if (!copyChipText) return false;
+    await clipboard.writeText(copyChipText);
+    return true;
+  });
+  handle('copy:close', (_p, sender) => BrowserWindow.fromWebContents(sender)?.close());
   handle('voice:status', () => {
     // Classmate Voice on, its model on disk, and the native runtime here: Parakeet hears everything (wake check,
     // questions, dictation). Otherwise Whisper, as before.
@@ -1183,6 +1393,12 @@ function registerIpc() {
   handle('platform', () => process.platform);
   // The ears page and the hub talk through here (they're separate pages; see windows.ts).
   handle('ears:event', (p: { type: string; text?: string }) => {
+    if (p.type === 'timing') {
+      // How long each stage of the last "Hey Classmate" took (Settings → Voice). Never leaves this computer.
+      lastWakeTiming = { ...(p as unknown as WakeTiming), at: Date.now() };
+      console.log(`[wake-timing] ${JSON.stringify(lastWakeTiming)}`);
+      return;
+    }
     if (p.type === 'dictation') void typeDictation(String(p.text ?? ''));
     if (p.type === 'dictation-unavailable' || p.type === 'dictation-stopping' && !dictatingSince) dictatingSince = 0;
     sendTo('presence', 'ears', p);
@@ -1261,6 +1477,11 @@ async function typeDictation(text: string) {
   // The last 7, on this computer only (Classmate Voice tab: read them again, copy one). Never synced.
   update((s) => void (s.dictations = [{ id: id(), text: words, at: Date.now() }, ...(s.dictations ?? [])].slice(0, 7)));
   const hands = getHands();
+  // Typing somewhere? Then the words are pasted there. Not typing (or can't tell): a Copy chip at the bottom of the
+  // screen for 5 s, so the words are one click away instead of in the Classmate Voice tab (shared/typingFocus.ts).
+  const focus = typingFocus(await hands.focusProbe().catch(() => null));
+  if (focus !== 'text') showCopyChip(words);
+  if (focus === 'none') return; // nothing to paste into: leave their clipboard alone
   const before = await clipboard.readText();
   await clipboard.writeText(words);
   try {
@@ -1271,6 +1492,12 @@ async function typeDictation(text: string) {
     return;
   }
   setTimeout(() => void (async () => (await clipboard.readText()) === words && (await clipboard.writeText(before)))(), 600);
+}
+
+let copyChipText = '';
+function showCopyChip(words: string) {
+  copyChipText = words;
+  copyChipWindow();
 }
 
 // ---------- shortcuts, tray ----------
@@ -1478,7 +1705,7 @@ app.whenReady().then(async () => {
   if (!(openedAtLogin() && getState().settings.onboarded)) appWindow();
   registerShortcuts();
   createTray();
-  setPlacement(getState().settings.orbPlacement ?? 'bottom-center');
+  setPlacement(getState().settings.orbPlacement ?? 'top-center');
   if (process.platform === 'darwin') {
     // A real app: a Dock icon at the bottom as well as the menu-bar icon at the top. Clicking it opens Classmate.
     void app.dock?.show();
@@ -1500,6 +1727,13 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', pull);
   // Classes, teachers, units and assignments from Google Classroom: every 30 minutes and on wake.
   powerMonitor.on('resume', startClassroomSync());
+  powerMonitor.on('resume', startGmailSync({
+    addTask: (task) => {
+      update((s) => s.tasks.unshift(task));
+      reschedule();
+      void pushTask(task.id);
+    },
+  }));
   let lastFocusPull = 0;
   app.on('browser-window-focus', () => Date.now() - lastFocusPull > 20_000 && ((lastFocusPull = Date.now()), pull()));
   // A running timer counts down in the menu bar (macOS) / tray tooltip, so it's visible even when nothing else is.
@@ -1537,6 +1771,7 @@ app.whenReady().then(async () => {
   app.on('browser-window-focus', nudgeUpdater);
   void upcomingEvents();
   startScheduler({
+    repeatFired: (t) => queueNextRepeat(t),
     reminder: (t) => {
       cue('wake');
       summon('reminder', { type: 'reminder', taskId: t.id, title: t.title });

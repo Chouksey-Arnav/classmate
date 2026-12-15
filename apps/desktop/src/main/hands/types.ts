@@ -1,4 +1,5 @@
 import type { Combo } from '../../shared/keys.ts';
+import type { FocusProbe } from '../../shared/typingFocus.ts';
 
 export type Button = 'left' | 'right' | 'middle';
 export type Point = { x: number; y: number };
@@ -22,5 +23,7 @@ export interface Hands {
   /** Is a desktop app installed (by its macOS bundle names / Windows Start Menu names)? */
   installed(names: { mac?: string[]; win?: string[] }): Promise<string | null>;
   openApp(nameOrPath: string): Promise<void>;
+  /** What has keyboard focus (read only, never changes anything). null = this OS can't say. */
+  focusProbe(): Promise<FocusProbe>;
   dispose(): void;
 }

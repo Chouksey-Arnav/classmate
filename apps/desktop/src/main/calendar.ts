@@ -2,7 +2,7 @@
 // redirects to a one-shot server on 127.0.0.1, and the code is exchanged with PKCE. Classmate never sees the
 // Google password. The refresh token is encrypted by the OS (secrets.ts); the access token lives in memory only.
 // Scope: calendar.events (read the student's events, add study blocks they ask for, and mirror their tasks two ways:
-// shared/taskSync.ts). Nothing else in their account.
+// shared/taskSync.ts). Classroom (read-only) and Gmail (read-only) are each asked for only when the student connects them.
 
 import { shell } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -26,6 +26,10 @@ export const CLASSROOM_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
   'https://www.googleapis.com/auth/classroom.topics.readonly',
 ];
+/** Read-only Gmail: list messages and read their subject, sender, date and snippet (main/gmail.ts). Never sends,
+ *  changes or deletes mail. Asked only when the student connects Gmail (its own button). */
+export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'];
+export const gmailGranted = () => calendarConnected() && getState().settings.googleScopes.includes('gmail.readonly');
 export const classroomGranted = () => calendarConnected() && getState().settings.googleScopes.includes('classroom.coursework.me.readonly');
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -47,7 +51,9 @@ export const calendarConfigured = () => !!clientId();
 export const calendarConnected = () => !!getSecret(REFRESH);
 
 /** Opens Google's sign-in in the browser and waits (up to 3 minutes) for the student to finish. */
-export async function connectCalendar(withClassroom = false): Promise<string> {
+/** extra: true = also Classroom, 'gmail' = also Gmail (read-only). Scopes already granted stay (include_granted_scopes). */
+export async function connectCalendar(withClassroom: boolean | 'gmail' = false): Promise<string> {
+  const what = withClassroom === 'gmail' ? 'Gmail' : withClassroom ? 'Google Classroom' : 'Calendar';
   if (!clientId()) throw new Error('Google Calendar isn’t set up in this build yet. Add a Google OAuth client ID in Settings → Integrations.');
   pending?.close();
   const verifier = b64url(randomBytes(48));
@@ -59,11 +65,11 @@ export async function connectCalendar(withClassroom = false): Promise<string> {
       const u = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (u.pathname !== '/callback') return void res.writeHead(404).end();
       const ok = u.searchParams.get('state') === state && u.searchParams.get('code');
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page(ok ? `${withClassroom ? 'Google Classroom' : 'Calendar'} connected. You can close this tab and go back to Classmate.` : 'That didn’t work. Go back to Classmate and try again.'));
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page(ok ? `${what} connected. You can close this tab and go back to Classmate.` : 'That didn’t work. Go back to Classmate and try again.'));
       server.close();
       pending = null;
       if (ok) resolve({ code: u.searchParams.get('code')!, redirect: `http://127.0.0.1:${(server.address() as AddressInfo | null)?.port ?? port}/callback` });
-      else reject(new Error(u.searchParams.get('error') === 'access_denied' ? (withClassroom ? 'Classroom access wasn’t allowed. If you allowed it, your school may block outside apps from Classroom: ask your school’s IT team to allow Classmate.' : 'You didn’t allow Calendar access.') : 'Google sign-in didn’t finish.'));
+      else reject(new Error(u.searchParams.get('error') === 'access_denied' ? (withClassroom === 'gmail' ? 'You didn’t allow Gmail access. Classmate only reads it, and only on this computer.' : withClassroom ? 'Classroom access wasn’t allowed. If you allowed it, your school may block outside apps from Classroom: ask your school’s IT team to allow Classmate.' : 'You didn’t allow Calendar access.') : 'Google sign-in didn’t finish.'));
     });
     let port = 0;
     server.listen(0, '127.0.0.1', () => {
@@ -73,7 +79,7 @@ export async function connectCalendar(withClassroom = false): Promise<string> {
         client_id: clientId(),
         redirect_uri: `http://127.0.0.1:${port}/callback`,
         response_type: 'code',
-        scope: (withClassroom ? [...SCOPES, ...CLASSROOM_SCOPES] : SCOPES).join(' '),
+        scope: (withClassroom === 'gmail' ? [...SCOPES, ...GMAIL_SCOPES] : withClassroom ? [...SCOPES, ...CLASSROOM_SCOPES] : SCOPES).join(' '),
         include_granted_scopes: 'true',
         code_challenge: challenge,
         code_challenge_method: 'S256',

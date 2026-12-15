@@ -78,6 +78,30 @@ function run(argv) {
   return 'unknown';
 }`;
 
+// The focused control's accessibility role, read only (Classmate Voice: does the student have a text field focused?).
+// Errors that mean "nothing is focused" → role null; anything else → null (can't tell).
+/** Exported for scripts/hands-smoke.mts, which runs it on a real Mac. */
+export const FOCUS = `
+ObjC.import('ApplicationServices');
+function run() {
+  var sys = $.AXUIElementCreateSystemWide();
+  var ref = Ref();
+  var e = $.AXUIElementCopyAttributeValue(sys, $('AXFocusedUIElement'), ref);
+  if (e === -25212 || e === -25205) return JSON.stringify({ role: null });
+  if (e !== 0) return 'null';
+  var el = ref[0];
+  function str(name) {
+    var r = Ref();
+    if ($.AXUIElementCopyAttributeValue(el, $(name), r) !== 0 || !r[0]) return null;
+    try { return ObjC.unwrap(ObjC.castRefToObject(r[0])); } catch (x) { return null; }
+  }
+  var sel = Ref();
+  var hasSel = $.AXUIElementCopyAttributeValue(el, $('AXSelectedTextRange'), sel) === 0 && !!sel[0];
+  var st = Ref();
+  var settable = $.AXUIElementIsAttributeSettable(el, $('AXValue'), st) === 0 && !!st[0];
+  return JSON.stringify({ role: str('AXRole'), subrole: str('AXSubrole'), hasSelection: hasSel, valueSettable: settable });
+}`;
+
 /** macOS virtual key codes (ANSI layout) for keys a shortcut can name. */
 export const MAC_KEYCODES: Record<string, number> = {
   return: 36, enter: 36, tab: 48, space: 49, backspace: 51, escape: 53, delete: 117, home: 115, end: 119, pageup: 116, pagedown: 121,
@@ -154,6 +178,15 @@ export function macHands(): Hands {
       return null;
     },
     openApp: async (name) => void (await run('open', ['-a', name])),
+    focusProbe: async () => {
+      try {
+        const out = await run('osascript', ['-l', 'JavaScript', '-e', FOCUS], 1500);
+        const j = JSON.parse(out);
+        return j && typeof j === 'object' ? j : null;
+      } catch {
+        return null;
+      }
+    },
     dispose: () => {},
   };
 }

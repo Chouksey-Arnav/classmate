@@ -17,13 +17,13 @@ const INVOKE = new Set([
   'cvoice:status', 'cvoice:answer', 'cvoice:set', 'cvoice:download', 'cvoice:use', 'cvoice:remove', 'cvoice:dictate', 'cvoice:forget',
   'shortcut:set', 'shortcut:reset', 'shortcuts:pause', 'shortcuts:status',
   'chat:warm', 'tasks:show',
-  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
+  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync', 'gmail:connect', 'gmail:sync', 'gmail:off', 'memory:edit', 'memory:forgetAll', 'routines:save', 'routines:remove', 'routines:run',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
-  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
+  'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:timing', 'copy:get', 'copy:copy', 'copy:close', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:visualFix', 'chat:visualAdd', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
-  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash',
+  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash', 'copy:text',
 ]);
 
 contextBridge.exposeInMainWorld('classmate', {

@@ -42,6 +42,7 @@ async function sync() {
       onKeyword: (kw) => emit({ type: 'keyword', kw }),
       onDictation: (text) => emit({ type: 'dictation', text }),
       onTranscribing: () => emit({ type: 'transcribing' }),
+      onTiming: (t) => emit({ type: 'timing', ...t }),
       onLevel: (v, bins) => {
         // Only the hub's ribbon uses this, and only while hearing a command; ~20 updates a second is plenty.
         if (l.current !== 'capturing') return;

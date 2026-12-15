@@ -3,13 +3,14 @@
 //    gets it ready in the background (main: cvoice:answer). The question itself doesn't talk about downloads.
 //  - ClassmateVoiceSettings: on/off, which model (V2 / V3, download or remove either), the shortcut, privacy.
 //  - ShortcutSettings: press the keys you want, that's the shortcut (shared/accelerator.ts, main: shortcut:set).
-import { AudioLines, Check, Copy, Keyboard, Lock, Play, RotateCw, Trash2, Zap, X } from 'lucide-react';
+import { AudioLines, Check, Copy, Keyboard, Lock, RotateCw, Trash2, Zap, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DOUBLE_TAP, isDoubleTap, modOfKey, recordShortcut, shortcutHowTo, shortcutLabel, SHORTCUTS, TapDetector, type Mod, type ShortcutName } from '../../shared/accelerator.ts';
 import type { State } from '../../shared/types.ts';
 import { errorText, invoke, on } from '../lib/api.ts';
 import { Badge, Empty, Kbd, PageHeader, Panel, Row, Section, Toggle, accent, ghost, primary } from '../components/ui.tsx';
 import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
+import { FeatureFilm } from '../components/FeatureFilm.tsx';
 
 type Model = { id: 'parakeet-v2' | 'parakeet-v3'; name: string; languages: string; mb: number; ready: boolean; progress: number | null };
 type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null };
@@ -29,56 +30,10 @@ function useCvoice() {
 /** Mark the Classmate Voice film as seen: from now on it waits on its poster instead of playing by itself. */
 const filmSeen = () => void invoke('settings:set', { voiceIntroSeen: true }).catch(() => {});
 
-/** The first look at Classmate Voice: the intro film (public/classmate-voice-intro.webm, 25 s, muted, stops on its
- * last frame; made from Classmate-Animations' classmateVoiceVideo.ts). It plays by itself the first time only
- * (`autoPlay`), then waits on its poster with a play button. Nobody has to sit through it: the buttons around it
- * work from the first frame. Reduced motion, or a film that can't play: its last frame as a still. */
+/** The first look at Classmate Voice: the intro film (public/classmate-voice-intro.webm, 25 s; made from
+ * Classmate-Animations' classmateVoiceVideo.ts). Plays by itself the first time only. */
 function VoiceIntroFilm({ compact, autoPlay = true }: { compact: boolean; autoPlay?: boolean }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [still, setStill] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const [ended, setEnded] = useState(false);
-  const [playing, setPlaying] = useState(autoPlay);
-  const replay = () => {
-    const v = video.current;
-    if (!v) return;
-    v.currentTime = 0;
-    setEnded(false);
-    setPlaying(true);
-    void v.play().catch(() => setStill(true));
-  };
-  useEffect(() => {
-    if (!still && autoPlay) void video.current?.play().catch(() => setStill(true));
-  }, [still, autoPlay]);
-  return (
-    <div className={`relative overflow-hidden bg-[#EEF0F3] ${compact ? 'rounded-xl' : 'rounded-t-2xl'}`} style={{ aspectRatio: '16 / 9' }}>
-      {still ? (
-        <img src="./classmate-voice-intro.jpg" alt="Classmate Voice: talk at about 165 words a minute instead of typing at about 40." className="h-full w-full object-cover" />
-      ) : (
-        <video
-          ref={video}
-          src="./classmate-voice-intro.webm"
-          poster="./classmate-voice-intro.jpg"
-          muted
-          playsInline
-          preload="auto"
-          aria-label="Classmate Voice intro"
-          onEnded={() => (setEnded(true), filmSeen())}
-          onError={() => setStill(true)}
-          className="h-full w-full object-cover"
-        />
-      )}
-      {!still && !playing && !ended && (
-        <button onClick={replay} aria-label="Play the Classmate Voice intro" className="absolute inset-0 grid place-items-center bg-black/[0.04] transition hover:bg-black/[0.08]">
-          <span className="flex items-center gap-2 rounded-full bg-white/95 px-4 py-2 text-[13px] font-medium text-ink shadow-md"><Play size={13} className="text-ember" />Watch the intro · 25 s</span>
-        </button>
-      )}
-      {!still && ended && (
-        <button onClick={replay} className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full border border-black/10 bg-white/90 px-3 py-1 text-[12px] font-medium text-ink-muted shadow-sm backdrop-blur hover:text-ink">
-          <RotateCw size={12} />Watch again
-        </button>
-      )}
-    </div>
-  );
+  return <FeatureFilm name="classmate-voice-intro" alt="Classmate Voice: talk at about 165 words a minute instead of typing at about 40." seconds={25} compact={compact} autoPlay={autoPlay} onEnded={filmSeen} />;
 }
 
 /** The one question. No talk of downloads or sizes here: they say yes to the feature, Classmate handles the rest. */

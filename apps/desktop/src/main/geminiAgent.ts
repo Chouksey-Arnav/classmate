@@ -46,7 +46,9 @@ export class GeminiAgent extends Agent {
     for (let turn = 0; turn < policy.maxSteps && !this.stopped; turn++) {
       if (this.paused) await this.paused;
       if (this.stopped) break;
-      trimScreenshots(contents, 3, keepPhotos);
+      // Only the newest two screenshots stay in the request: older ones are history the model already acted on, and
+      // each one is the bulk of a turn's tokens (and of the per-minute limit that made Google say "busy").
+      trimScreenshots(contents, 2, keepPhotos);
       let res: Response;
       try {
         ({ res, model } = await geminiFetch(
@@ -58,11 +60,19 @@ export class GeminiAgent extends Agent {
             tools: [{ functionDeclarations: this.declarations() }],
             // Always act through a tool (finish ends the run), so a chatty turn can't stall the job.
             toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-            generationConfig: { maxOutputTokens: Math.min(policy.maxTokens, 16_000), thinkingConfig: { thinkingLevel: policy.effort === 'low' ? 'low' : 'high' } },
+            // Medium picture resolution reads a screen's buttons and text fine at about half the tokens of high, and
+            // medium thinking is enough to pick the next click; the deep work (writing) happens in what it types.
+            generationConfig: {
+              maxOutputTokens: Math.min(policy.maxTokens, 8192),
+              mediaResolution: 'MEDIA_RESOLUTION_MEDIUM',
+              thinkingConfig: { thinkingLevel: policy.effort === 'low' ? 'low' : 'medium' },
+            },
             safetySettings: GEMINI_SAFETY,
           },
           this.abort.signal,
           model,
+          // A busy Google is waited out (up to a few minutes), and the student sees why it paused.
+          { onWait: (_ms, line) => this.hooks.step({ kind: 'say', text: line }) },
         ));
       } catch (e) {
         if (this.stopped) break;
