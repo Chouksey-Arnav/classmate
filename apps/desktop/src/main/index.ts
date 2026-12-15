@@ -50,7 +50,8 @@ import { clashes, doubleTapMod, isDoubleTap, shortcutHowTo, SHORTCUTS, validAcce
 import { tapsSupported, tapStatus, watchTaps } from './modTaps.ts';
 import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
-import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow } from './windows.ts';
+import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
+import { typingFocus } from '../shared/typingFocus.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
 import { autoEngine, NO_AUTO_ENGINE } from '../shared/autoEngine.ts';
@@ -1169,6 +1170,13 @@ function registerIpc() {
     return true;
   });
   handle('voice:timing', () => lastWakeTiming);
+  handle('copy:get', () => copyChipText);
+  handle('copy:copy', async () => {
+    if (!copyChipText) return false;
+    await clipboard.writeText(copyChipText);
+    return true;
+  });
+  handle('copy:close', (_p, sender) => BrowserWindow.fromWebContents(sender)?.close());
   handle('voice:status', () => {
     // Classmate Voice on, its model on disk, and the native runtime here: Parakeet hears everything (wake check,
     // questions, dictation). Otherwise Whisper, as before.
@@ -1332,6 +1340,11 @@ async function typeDictation(text: string) {
   // The last 7, on this computer only (Classmate Voice tab: read them again, copy one). Never synced.
   update((s) => void (s.dictations = [{ id: id(), text: words, at: Date.now() }, ...(s.dictations ?? [])].slice(0, 7)));
   const hands = getHands();
+  // Typing somewhere? Then the words are pasted there. Not typing (or can't tell): a Copy chip at the bottom of the
+  // screen for 5 s, so the words are one click away instead of in the Classmate Voice tab (shared/typingFocus.ts).
+  const focus = typingFocus(await hands.focusProbe().catch(() => null));
+  if (focus !== 'text') showCopyChip(words);
+  if (focus === 'none') return; // nothing to paste into: leave their clipboard alone
   const before = await clipboard.readText();
   await clipboard.writeText(words);
   try {
@@ -1342,6 +1355,12 @@ async function typeDictation(text: string) {
     return;
   }
   setTimeout(() => void (async () => (await clipboard.readText()) === words && (await clipboard.writeText(before)))(), 600);
+}
+
+let copyChipText = '';
+function showCopyChip(words: string) {
+  copyChipText = words;
+  copyChipWindow();
 }
 
 // ---------- shortcuts, tray ----------

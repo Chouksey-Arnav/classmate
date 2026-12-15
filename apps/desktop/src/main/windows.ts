@@ -7,6 +7,7 @@
 //  sketch:   a transparent pen layer over the whole screen.
 //  pin:      a diagram pinned beside your work.
 //  timer:    the tiny floating Pomodoro clock, top-left, when the student chose "keep it on screen".
+//  copy:     Classmate Voice's Copy chip, bottom-middle for 5 s, when the words had no text field to land in.
 //  quiz:     the quiz panel, top-left: one scrollable quiz Classmate built, answered right there.
 //  ears:     never shown. Runs the on-device "Hey Classmate" recognizer. It's a separate page because the speech
 //            engine (WebAssembly) needs eval, and the pages that show AI answers keep a strict no-eval policy.
@@ -14,7 +15,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
 
-export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer' | 'quiz';
+export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer' | 'quiz' | 'copy';
 const wins = new Map<string, BrowserWindow>();
 const preload = join(import.meta.dirname, '../preload/index.cjs');
 
@@ -184,6 +185,29 @@ export function sketchWindow(): BrowserWindow {
 }
 
 /** The tiny Pomodoro clock that hovers in the top-left corner of the screen you're on. Clicks pass through it except on its own buttons. */
+/** Classmate Voice's Copy chip: bottom-middle of the screen you're on, never focused (your typing stays where it was).
+ *  Reused while open; the page closes it after 5 s (longer while the pointer is on it). */
+export function copyChipWindow(): BrowserWindow {
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const w = 460, h = 64;
+  const at = { x: Math.round(d.workArea.x + (d.workArea.width - w) / 2), y: Math.round(d.workArea.y + d.workArea.height - h - 72) };
+  const existing = wins.get('copy');
+  if (existing && !existing.isDestroyed()) {
+    existing.setPosition(at.x, at.y);
+    existing.webContents.send('copy:text');
+    existing.showInactive();
+    return existing;
+  }
+  const win = new BrowserWindow({ ...base, ...floating, width: w, height: h, ...at, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: false, focusable: false });
+  float(win, 'screen-saver');
+  win.setContentProtection(true); // what you said never shows up in a screenshot
+  load(win, 'copy');
+  win.once('ready-to-show', () => win.showInactive());
+  win.on('closed', () => wins.delete('copy'));
+  wins.set('copy', win);
+  return win;
+}
+
 export function timerWindow(): BrowserWindow {
   const existing = wins.get('timer');
   if (existing && !existing.isDestroyed()) {
