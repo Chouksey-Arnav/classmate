@@ -92,6 +92,8 @@ export function AppShell() {
   useEffect(() => on('app:tab', (raw: string) => {
     const [t, s] = String(raw).split(':') as [Tab, Sec | undefined];
     if (!TABS.includes(t)) return;
+    // "notes:<id>": open that note (Auto's "paste your links here" note).
+    if (t === 'notes' && s) return (setNoteId(s), go('notes'));
     go(t, s && SECTIONS.some(([id]) => id === s) ? s : undefined);
   }), [go]);
   useEffect(() => {

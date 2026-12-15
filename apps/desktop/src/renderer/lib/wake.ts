@@ -42,8 +42,12 @@ export type ListenerOptions = { wakeWord: boolean; /** The Vosk model is downloa
 
 const MODEL_URL = 'classmate-model://vosk/model.tar.gz';
 const PREROLL_S = 2.0;
-/** How much of the turn (after the wake) the early check hears before the pill may show. */
-const EARLY_CHECK_MS = 1200;
+/** How much of the turn (after the wake) the early check hears before the pill may show. The phrase itself is already
+ *  in the ~2 s held from before the wake, so this only needs a beat (it was 1.2 s: the pill felt asleep). */
+const EARLY_CHECK_MS = 350;
+/** The early check never holds the pill back longer than this. Slow Whisper (Intel Macs run it in WebAssembly) used
+ *  to mean seconds of nothing after "Hey Classmate". Past this, the pill shows and key 2 still guards the command. */
+const EARLY_CHECK_MAX_MS = 700;
 const FREE_MEMORY_MS = 2500;
 const LOUD_WINDOW_MS = 1500;
 
@@ -109,8 +113,12 @@ export class WakeListener {
     let heard = '';
     let ok = true;
     try {
-      heard = await this.h.transcribe(to16k(this.chunks.slice(), rate));
-      ok = confirmsWakeEarly(heard) || confirmsWake(heard);
+      const late = new Promise<null>((r) => setTimeout(() => r(null), EARLY_CHECK_MAX_MS));
+      const got = await Promise.race([this.h.transcribe(to16k(this.chunks.slice(), rate)), late]);
+      if (got !== null) {
+        heard = got;
+        ok = confirmsWakeEarly(heard) || confirmsWake(heard);
+      } // too slow: show the pill now; key 2 (the whole turn) still drops a false wake silently
     } catch {
       ok = true; // the transcriber broke: don't make the student repeat themselves; key 2 still runs at the end
     }
@@ -224,7 +232,8 @@ export class WakeListener {
       if (!final) this.stable = isGrammarWake(text) ? this.stable + 1 : 0;
       const confs = words.map((w) => w.conf).filter((c): c is number => typeof c === 'number');
       const ok = acceptWake({ grammar: text, final, stable: this.stable, minConf: confs.length ? Math.min(...confs) : null, freeHeard: this.recentFree(), loud: this.recentlyLoud() });
-      if (ok) this.beginCapture(true);
+      // Vosk sure of every word of a final "hey classmate": no need to wait for Whisper before showing the pill.
+      if (ok) this.beginCapture(true, false, final && confs.length > 0 && Math.min(...confs) >= 0.9);
       if (final) this.stable = 0;
     };
     r.on('partialresult', (m: any) => consider(m.result?.partial ?? '', false, []));
@@ -253,7 +262,7 @@ export class WakeListener {
       const raw = String(m.result?.text ?? '');
       if (!raw.trim() || this.h.muted()) return;
       this.freeHeard.push({ text: raw, at: performance.now() });
-      if (this.state === 'armed' && hasWakeWord(raw) && this.recentlyLoud()) return this.beginCapture(true); // the grammar missed it
+      if (this.state === 'armed' && hasWakeWord(raw) && this.recentlyLoud()) return this.beginCapture(true, false, true); // the grammar missed it; the open model heard the phrase itself
       if (this.state !== 'capturing') return;
       const words: { word: string; start: number }[] = Array.isArray(m.result?.result) ? m.result.result : [];
       const part = hasWakeWord(raw) ? afterWakeWord(raw) : (commandAfter(words, this.wakeAt) ?? clean(raw));
@@ -303,8 +312,9 @@ export class WakeListener {
     }
   }
 
-  private beginCapture(fromWake: boolean, keepPreroll = false) {
-    if (fromWake && this.h.transcribe) this.startVerify();
+  /** sure: two recognizers already agree on the phrase, so the pill shows at once (key 2 still runs at the end). */
+  private beginCapture(fromWake: boolean, keepPreroll = false, sure = false) {
+    if (fromWake && this.h.transcribe && !sure) this.startVerify();
     else if (fromWake) this.h.onWake();
     this.fromWake = fromWake;
     this.wakeAt = Math.max(0, this.freeFed - 0.3);

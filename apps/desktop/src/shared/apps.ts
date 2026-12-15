@@ -50,7 +50,10 @@ export function asUrl(target: string): string | null {
   return null;
 }
 
-export type OpenPlan = { how: 'app'; app: DesktopApp; say: string } | { how: 'web'; url: string; say: string } | { how: 'unknown'; say: string };
+export type OpenPlan = { how: 'app'; app: DesktopApp; say: string } | { how: 'web'; url: string; say: string } | { how: 'search'; url: string; say: string };
+
+/** What they said, minus "the", "my", "app": "the blorp app" → "blorp". */
+export const bareTarget = (target: string) => target.trim().replace(/^(?:the|my)\s+/i, '').replace(/\s+(?:app|application|website|site)$/i, '').trim();
 
 export function planOpen(target: string, installed: (app: DesktopApp) => boolean): OpenPlan {
   const app = findDesktopApp(target);
@@ -61,7 +64,9 @@ export function planOpen(target: string, installed: (app: DesktopApp) => boolean
   }
   const url = asUrl(target);
   if (url) return { how: 'web', url, say: `Opening ${new URL(url).hostname}.` };
-  return { how: 'unknown', say: `I don't know "${target}" yet. Say "save this as ${target}" on the page you mean, and next time it's one word.` };
+  // Never a lecture ("say save this as…"): do the most useful thing, which is find it on the web.
+  const q = bareTarget(target);
+  return { how: 'search', url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, say: `No app called ${q} here, so I searched for it.` };
 }
 
 // ---------- any installed app ("open GarageBand", "open vs code", "launch minecraft") ----------

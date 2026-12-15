@@ -71,7 +71,10 @@ export function acceptWake(e: WakeEvidence): boolean {
     if (e.minConf !== null && e.minConf >= 0.9) return true; // Vosk is sure of every word
     return named && (e.minConf === null || e.minConf >= 0.5);
   }
-  return e.stable >= 2 && named;
+  // Three steady partials in a row is enough on its own: the early check (Whisper on the held audio) now runs before
+  // anything shows, so a false key 1 costs one quiet transcription, not a pill on screen. Requiring the open model to
+  // also hear the name made a real "Hey Classmate" miss whenever that model lagged ("it doesn't respond").
+  return (e.stable >= 2 && named) || e.stable >= 3;
 }
 
 /** Loud enough to be someone talking to this computer, not a TV across the room or a fan. */

@@ -2,7 +2,7 @@
 // Builds on the phone app's parser (apps/mobile/src/lib/intents.ts) and adds what only a desktop can do.
 // PURE MODULE (unit-tested with node --test).
 
-import { quickChore } from './chores.ts';
+import { isSmallChore, plainRequest, quickChore } from './chores.ts';
 import { normalize, parseIntent as parseMobileIntent } from '../../../mobile/src/lib/intents.ts';
 import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -168,9 +168,11 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (quickChore(text, 'darwin')) return { kind: 'act', task: text };
 
   // "search up photosynthesis", "google the french revolution", "look up mitosis on youtube"
-  const search = lower.match(/^(?:search(?: up| for)?|google|look up|youtube)\s+(.+?)(?:\s+(?:on|in)\s+(google|youtube|the web|the internet))?$/);
+  // "open a new tab and search for X" is just the search: it opens in a new browser tab anyway.
+  const searchText = lower.replace(/^(?:(?:open|make|pull up)(?: up)? )?(?:a )?new tab (?:and |then )/, '');
+  const search = searchText.match(/^(?:search(?: up| for)?|google|look up|youtube)\s+(.+?)(?:\s+(?:on|in)\s+(google|youtube|the web|the internet))?$/);
   if (search && !/\bon (?:this|the) (?:page|tab|site)$/.test(lower)) {
-    const site = search[2] === 'youtube' || lower.startsWith('youtube') ? 'youtube' : 'google';
+    const site = search[2] === 'youtube' || searchText.startsWith('youtube') ? 'youtube' : 'google';
     return { kind: 'search', query: search[1].replace(/^(?:for|up)\s+/, '').trim(), site };
   }
 
@@ -227,8 +229,13 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
       return { kind: 'remember', fact: m.fact };
     case 'forget':
       return { kind: 'forget', query: m.query };
-    case 'open':
-      return { kind: 'open', target: m.target };
+    case 'open': {
+      // "open chrome for me please" → "chrome" (it used to look for an app called "chrome for me").
+      const target = m.target.replace(/(?:[\s,]+(?:for me|please|pls|plz|thanks|thank you|now|right now|real quick|quickly))+[.!?]*$/i, '').trim();
+      // "open safari and go to khan academy": two steps, so the hands do it, not the app launcher.
+      if (/\s(?:and|then)\s/i.test(target)) return isSmallChore(text) ? { kind: 'act', task: plainRequest(text) } : { kind: 'auto', task: text };
+      return { kind: 'open', target };
+    }
     case 'pomodoro':
       return { kind: 'pomodoro', ...m.config };
     default:

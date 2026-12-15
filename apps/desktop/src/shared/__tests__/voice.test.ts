@@ -17,7 +17,10 @@ test('wake: needs the phrase, said loud, and sure or backed by the open recogniz
   // A single partial is never enough (the old false-wake bug); two stable partials plus the name are.
   assert.equal(acceptWake(ev({ final: false, stable: 1, freeHeard: 'classmate' })), false);
   assert.equal(acceptWake(ev({ final: false, stable: 2, freeHeard: 'classmate' })), true);
-  assert.equal(acceptWake(ev({ final: false, stable: 5, freeHeard: 'the cat sat' })), false);
+  assert.equal(acceptWake(ev({ final: false, stable: 2, freeHeard: 'the cat sat' })), false);
+  // Steady for three partials: wake even if the open model lagged (the early Whisper check guards the screen).
+  assert.equal(acceptWake(ev({ final: false, stable: 3, freeHeard: '' })), true);
+  assert.equal(acceptWake(ev({ final: false, stable: 3, freeHeard: '', loud: false })), false);
 });
 
 test('wake: loudness is relative to the room', () => {

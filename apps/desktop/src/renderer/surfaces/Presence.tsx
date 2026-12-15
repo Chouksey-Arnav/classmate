@@ -15,6 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { wantsLinks } from '../../shared/linksNote.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
 import { visionNeed } from '../../shared/vision.ts';
 import { steerKind } from '../../shared/autoEngine.ts';
@@ -320,7 +321,7 @@ export function Presence() {
     async (m: 'auto' | 'act', task: string) => {
       try {
         await invoke('agent:start', { mode: m, task });
-        if (m === 'auto') reply(null, `On it. I’ll ping you when it’s done. ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'} stops me any time.`);
+        if (m === 'auto') reply(null, `On it. Take a break, I’ll tell you when it’s done. ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'} stops me any time.`);
         setCard(null);
       } catch (e) {
         reply(null, errorText(e));
@@ -1389,6 +1390,7 @@ function LoginRequest({ card, close, reply }: CardProps & { card: Extract<Card, 
 
 function AskCard({ card, close, reply }: CardProps & { card: Extract<Card, { type: 'ask' }> }) {
   const [a, setA] = useState('');
+  const links = wantsLinks(card.question);
   return (
     <div className="no-drag rise border-t border-line bg-ember/[0.08] px-4 py-3">
       <div className="text-[13px] font-semibold">Classmate needs you</div>
@@ -1400,10 +1402,10 @@ function AskCard({ card, close, reply }: CardProps & { card: Extract<Card, { typ
           if (!a.trim()) return;
           void invoke('agent:answer', { runId: card.runId, answer: a.trim() });
           close();
-          reply(a.trim(), 'Thanks, carrying on.', false);
+          reply(a.trim(), links ? 'Got your links. Take a break, I’ll tell you when it’s done.' : 'Thanks, carrying on.', false);
         }}
       >
-        <input autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder="Your answer…" className="flex-1 rounded-xl border border-line bg-surface px-3 py-1.5 text-[13.5px] focus:outline-none" />
+        <input autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder={links ? 'Paste here or in the note, then “okay”' : 'Your answer…'} className="flex-1 rounded-xl border border-line bg-surface px-3 py-1.5 text-[13.5px] focus:outline-none" />
         <button className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper">Send</button>
       </form>
     </div>

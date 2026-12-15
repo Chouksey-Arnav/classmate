@@ -161,7 +161,11 @@ test('apps: installed app first, else web with a spoken reason', () => {
   assert.match(none.say, /Perplexity AI/);
   assert.equal(planOpen('perplexity app', () => true).how, 'app');
   assert.equal(planOpen('wikipedia.org', () => false).how, 'web');
-  assert.equal(planOpen('blorp', () => false).how, 'unknown');
+  // Unknown: search for it, never tell the student how to talk ("say save this as…").
+  const blorp = planOpen('the blorp app', () => false);
+  assert.equal(blorp.how, 'search');
+  assert.ok(blorp.how === 'search' && blorp.url.endsWith('q=blorp'));
+  assert.doesNotMatch(blorp.say, /next time|say "/i);
   assert.equal(findDesktopApp('my email')?.name, 'Gmail');
 });
 
