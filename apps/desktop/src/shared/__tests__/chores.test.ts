@@ -85,3 +85,11 @@ test('the pill sends one-shortcut chores to the hands, not to "open an app calle
   assert.equal(parseDesktopIntent('search up photosynthesis').kind, 'search');
   assert.equal(parseDesktopIntent('stop').kind, 'stop');
 });
+
+test('open: filler words and two-step requests never become an app name', async () => {
+  const { parseDesktopIntent } = await import('../intents.ts');
+  assert.deepEqual(parseDesktopIntent('can you open chrome for me'), { kind: 'open', target: 'chrome' });
+  assert.deepEqual(parseDesktopIntent('Open Spotify please.'), { kind: 'open', target: 'Spotify' });
+  assert.equal(parseDesktopIntent('open safari and go to khan academy').kind, 'act');
+  assert.deepEqual(parseDesktopIntent('open a new tab and search for photosynthesis'), { kind: 'search', query: 'photosynthesis', site: 'google' });
+});

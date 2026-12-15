@@ -28,6 +28,7 @@ import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands, pressedByClassmate } from './hands/index.ts';
 import { openTarget, openUrl } from './launcher.ts';
+import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
 import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
@@ -199,9 +200,10 @@ async function runChore(task: string, chore: Chore): Promise<string> {
 }
 
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
-  requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
-  // "Open a new tab" is one shortcut: no model, no screenshot, no key needed (shared/chores.ts).
+  // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
+  // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
   const chore = quickChore(task, process.platform);
+  if (!chore) requireAccount(mode === 'auto' ? 'Auto mode' : 'Doing things on your computer');
   if (chore) {
     const missingHands = await handsMissing();
     if (missingHands) {
@@ -249,7 +251,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       ask: (question) =>
         new Promise((resolve) => {
           handsBusy(false);
-          pendingAsk.set(run.id, (a) => (resolve(a), agents.size && handsBusy(true)));
+          // Asking for links: make a note for this job and open it, so they can paste a whole mess of links there and
+          // just say "okay" (shared/linksNote.ts). The links in the note go to Auto with whatever they answer.
+          const noteId = mode === 'auto' && wantsLinks(question) ? addNote(linksNoteTitle(task), linksNoteBody(task, question), 'classmate') : null;
+          if (noteId) openAppTab(`notes:${noteId}`);
+          const withNote = (a: string) => {
+            const body = noteId ? getState().notes.find((n) => n.id === noteId)?.body : undefined;
+            return body ? withNoteLinks(a, body) : a;
+          };
+          pendingAsk.set(run.id, (a) => (resolve(withNote(a)), agents.size && handsBusy(true)));
           patchRun(run.id, (r) => void (r.question = question));
           update((s) => s.inbox.unshift({ id: id(), kind: 'needs-you', title: 'Classmate needs you', body: question, at: Date.now(), read: false, ref: run.id }));
           cue('guardrail');

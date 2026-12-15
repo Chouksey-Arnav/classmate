@@ -2,7 +2,7 @@
 // installed app by name (installedApps.ts), then a web address.
 import { shell } from 'electron';
 import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
-import { asUrl, findDesktopApp, matchInstalledApp, planOpen } from '../shared/apps.ts';
+import { asUrl, bareTarget, findDesktopApp, matchInstalledApp, planOpen } from '../shared/apps.ts';
 import { installedApps } from './installedApps.ts';
 import { getHands } from './hands/index.ts';
 import { getState } from './store.ts';
@@ -50,9 +50,33 @@ export async function openTarget(target: string): Promise<string> {
     }
   }
   if (plan.how === 'web') {
+    // A known app the disk scan missed (installed somewhere odd): macOS finds it by its real name before we fall back
+    // to the website. Only apps with a desktop version (`mac`), never a bare web address.
+    if (process.platform === 'darwin' && app?.mac?.length) {
+      for (const n of app.mac) {
+        try {
+          await hands.openApp(n);
+          return `Opening ${app.name}.`;
+        } catch {
+          /* not under this name: try the next, then the website */
+        }
+      }
+    }
     await shell.openExternal(plan.url);
     return plan.say;
   }
+  // The disk scan can miss an app (installed somewhere odd, or named differently). macOS itself knows every app by
+  // name: ask it before giving up. Only for real-looking names, never a whole sentence.
+  const name = bareTarget(target);
+  if (process.platform === 'darwin' && name.length >= 2 && name.split(/\s+/).length <= 4) {
+    try {
+      await hands.openApp(name);
+      return `Opening ${name}.`;
+    } catch {
+      /* not an app: search for it */
+    }
+  }
+  await shell.openExternal(plan.url);
   return plan.say;
 }
 
