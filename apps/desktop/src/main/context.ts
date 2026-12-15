@@ -3,6 +3,7 @@ import { formatWhen } from '../../../mobile/src/lib/plan/when.ts';
 import type { DesktopContext } from '../shared/prompts.ts';
 import { describeForModel } from '../shared/vault.ts';
 import { notesForModel } from '../shared/notes.ts';
+import { sheetForModel } from '../shared/autoSetup.ts';
 import { cachedEventLines, calendarConnected } from './calendar.ts';
 import { schoolContext } from './classroom.ts';
 import { getState } from './store.ts';
@@ -29,6 +30,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}, query = ''): D
     autoScope: s.settings.autoScope ?? 'finish',
     calendar: calendarConnected() ? cachedEventLines() : undefined,
     notes: notesForModel(s.notes, query),
+    autoSheet: sheetForModel(s.autoProfile?.sheet),
     ...extra,
   };
 }

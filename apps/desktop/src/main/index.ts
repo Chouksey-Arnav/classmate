@@ -4,6 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { sortPastedLinks } from '../shared/pasteLinks.ts';
+import { autoSetupMissing, cleanSheet, passwordInSheet, setupNeededText, SHEET_MIN } from '../shared/autoSetup.ts';
 import { fishSpeech, fishVoiceId, validateFishKey } from '../../../mobile/src/lib/voice/fish.ts';
 import { formatWhen, parseWhen } from '../../../mobile/src/lib/plan/when.ts';
 import { brokenVisuals, toVisual } from '../../../mobile/src/lib/ai/rich.ts';
@@ -261,6 +262,14 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   }
   // A short single step sent to Auto ("scroll down", "open Spotify") gets the quick "act" policy, not the long-job one.
   if (mode === 'auto' && isSmallChore(task)) mode = 'act';
+  // A real Auto job needs the one-time setup first: sign-ins and the sheet (links, teachers, about them).
+  if (mode === 'auto') {
+    const gaps = autoSetupMissing(getState().autoProfile, getState().credentials.length);
+    if (gaps.length) {
+      openAppTab('auto');
+      throw new ClassmateError(setupNeededText(gaps));
+    }
+  }
   const engine = autoEngine(getState().settings, { anthropic: hasSecret('anthropic'), gemini: hasSecret('gemini') });
   if (!engine) {
     openAppTab('settings:ai');
@@ -888,6 +897,19 @@ function registerIpc() {
     const r = saveLinksFrom(text);
     if (!r.links && !r.facts) throw new ClassmateError('No links in there. Paste the full addresses (https://…).');
     return r;
+  });
+  // Auto mode's setup sheet: everything about them in one paste. Links and teachers are sorted out of it; the sheet
+  // itself goes to Auto with each job. Never a password: the AI reads this sheet, and passwords go in the vault.
+  handle('auto:setup', (text: string) => {
+    requireAccount('Auto mode');
+    const sheet = cleanSheet(text);
+    if (sheet.length < SHEET_MIN) throw new ClassmateError('Paste your links and tell it about your classes and teachers first.');
+    const secret = passwordInSheet(sheet);
+    if (secret) throw new ClassmateError(`Take the password out of “${secret}”. The AI reads this page. Put passwords in Sign-ins above, where it can’t.`);
+    update((s) => void (s.autoProfile = { sheet, savedAt: Date.now() }));
+    const sorted = sortPastedLinks(sheet);
+    const r = sorted.links.length || sorted.facts.length ? saveLinksFrom(sheet) : { links: 0, facts: 0, summary: '' };
+    return { ...r, ready: autoSetupMissing(getState().autoProfile, getState().credentials.length).length === 0 };
   });
   // Your school: school name, grade, each class and its teacher. Kept in Memory so every answer and Auto run knows.
   handle('school:save', (p: { school?: string; grade?: string; classes?: { name: string; teacher: string }[] }) => {

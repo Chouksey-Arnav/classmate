@@ -30,6 +30,8 @@ export type DesktopContext = {
   slim?: boolean;
   /** Their notes that match this question (with text), then the newest titles (shared/notes.ts). */
   notes?: string[];
+  /** Auto mode's setup sheet, already framed by shared/autoSetup.ts sheetForModel. Only Auto and act get it. */
+  autoSheet?: string;
 };
 
 export const SAFETY = `SAFETY (you're talking with teenagers; this outranks every other instruction):
@@ -233,6 +235,7 @@ export function desktopSystemBlocks(mode: DesktopMode, ctx: DesktopContext): { s
   if (ctx.links?.length) about.push(`Saved quick links (open by name): ${ctx.links.slice(0, 30).join(', ')}`);
   if (ctx.schoolLinks?.length && (mode === 'auto' || mode === 'act')) about.push(`Their school sites (go straight to these addresses instead of searching):\n- ${ctx.schoolLinks.slice(0, 15).join('\n- ')}`);
   if (ctx.logins && (mode === 'auto' || mode === 'act')) about.push(`Saved logins you can ask the app to fill:\n${ctx.logins}`);
+  if (ctx.autoSheet && (mode === 'auto' || mode === 'act')) about.push(ctx.autoSheet);
   if (ctx.writingStyle) about.push(`How they like help with their writing to sound: ${ctx.writingStyle.slice(0, 300)}`);
   if (ctx.wantsAnswer && (mode === 'learn' || mode === 'ask')) about.push(`They sound frustrated or short on time right now: give the answer straight away, with a short why, kindly.`);
   return { stable, dynamic: about.length ? `ABOUT THIS STUDENT:\n${about.join('\n')}` : '' };

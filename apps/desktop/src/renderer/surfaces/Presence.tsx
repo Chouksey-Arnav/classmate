@@ -224,6 +224,8 @@ export function Presence() {
   const dismissRef = useRef<() => void>(() => {});
   /** Classmate Voice dictation is running: words go to the student's app, never to the AI. */
   const dictatingRef = useRef(false);
+  /** The ears are listening for the question after a bare "Hey Classmate." (no second wake word needed). */
+  const listeningRef = useRef(false);
   const keywordRef = useRef<(kw: string) => void>(() => {});
   /** No on-device keyword model: while the camera is open, listen with the normal mic turn instead. */
   const keywordFallbackRef = useRef(false);
@@ -252,23 +254,31 @@ export function Presence() {
           case 'transcribing':
             setTranscribing(true);
             break;
-          case 'command':
+          case 'command': {
             setTranscribing(false);
+            const afterCheckIn = listeningRef.current;
+            listeningRef.current = false;
             if (e.text) {
               cue('listen-commit');
               handleRef.current(e.text, true);
             } else if ((e as { missed?: boolean }).missed) {
               cue('retry');
               flash('I didn’t catch that. Try again, a little closer to the mic.');
+            } else if (afterCheckIn) {
+              // "Hey Classmate." and then nothing: fold away instead of sitting open on "I'm listening."
+              dismissRef.current();
             }
             break;
+          }
           case 'listening':
             // "Hey Classmate." with no question yet: say so on screen (no sound: the mic is open and would hear it) and
             // keep listening for the question.
             setTranscribing(false);
+            listeningRef.current = true;
             flash('I’m listening. Go ahead.');
             break;
           case 'dismiss':
+            listeningRef.current = false;
             // Woke on something that wasn't "Hey Classmate" (Whisper didn't hear it): fold away without a word.
             setTranscribing(false);
             dismissRef.current();

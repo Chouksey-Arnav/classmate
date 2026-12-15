@@ -3,7 +3,7 @@
 //    gets it ready in the background (main: cvoice:answer). The question itself doesn't talk about downloads.
 //  - ClassmateVoiceSettings: on/off, which model (V2 / V3, download or remove either), the shortcut, privacy.
 //  - ShortcutSettings: press the keys you want, that's the shortcut (shared/accelerator.ts, main: shortcut:set).
-import { AudioLines, Check, Copy, Keyboard, Lock, RotateCw, Trash2, Zap } from 'lucide-react';
+import { AudioLines, Check, Copy, Keyboard, Lock, Play, RotateCw, Trash2, Zap, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DOUBLE_TAP, isDoubleTap, modOfKey, recordShortcut, shortcutHowTo, shortcutLabel, SHORTCUTS, TapDetector, type Mod, type ShortcutName } from '../../shared/accelerator.ts';
 import type { State } from '../../shared/types.ts';
@@ -26,23 +26,29 @@ function useCvoice() {
   return [st, refresh] as const;
 }
 
-/** The first look at Classmate Voice: the intro film (public/classmate-voice-intro.webm, 25 s, plays once, muted,
- * stops on its last frame) above the one question. The buttons are there from the first frame: nobody has to sit
- * through the film to answer. Reduced motion, or a film that can't play: its last frame as a still. */
-function VoiceIntroFilm({ compact }: { compact: boolean }) {
+/** Mark the Classmate Voice film as seen: from now on it waits on its poster instead of playing by itself. */
+const filmSeen = () => void invoke('settings:set', { voiceIntroSeen: true }).catch(() => {});
+
+/** The first look at Classmate Voice: the intro film (public/classmate-voice-intro.webm, 25 s, muted, stops on its
+ * last frame; made from Classmate-Animations' classmateVoiceVideo.ts). It plays by itself the first time only
+ * (`autoPlay`), then waits on its poster with a play button. Nobody has to sit through it: the buttons around it
+ * work from the first frame. Reduced motion, or a film that can't play: its last frame as a still. */
+function VoiceIntroFilm({ compact, autoPlay = true }: { compact: boolean; autoPlay?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [still, setStill] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [ended, setEnded] = useState(false);
+  const [playing, setPlaying] = useState(autoPlay);
   const replay = () => {
     const v = video.current;
     if (!v) return;
     v.currentTime = 0;
     setEnded(false);
+    setPlaying(true);
     void v.play().catch(() => setStill(true));
   };
   useEffect(() => {
-    if (!still) void video.current?.play().catch(() => setStill(true));
-  }, [still]);
+    if (!still && autoPlay) void video.current?.play().catch(() => setStill(true));
+  }, [still, autoPlay]);
   return (
     <div className={`relative overflow-hidden bg-[#EEF0F3] ${compact ? 'rounded-xl' : 'rounded-t-2xl'}`} style={{ aspectRatio: '16 / 9' }}>
       {still ? (
@@ -56,10 +62,15 @@ function VoiceIntroFilm({ compact }: { compact: boolean }) {
           playsInline
           preload="auto"
           aria-label="Classmate Voice intro"
-          onEnded={() => setEnded(true)}
+          onEnded={() => (setEnded(true), filmSeen())}
           onError={() => setStill(true)}
           className="h-full w-full object-cover"
         />
+      )}
+      {!still && !playing && !ended && (
+        <button onClick={replay} aria-label="Play the Classmate Voice intro" className="absolute inset-0 grid place-items-center bg-black/[0.04] transition hover:bg-black/[0.08]">
+          <span className="flex items-center gap-2 rounded-full bg-white/95 px-4 py-2 text-[13px] font-medium text-ink shadow-md"><Play size={13} className="text-ember" />Watch the intro · 25 s</span>
+        </button>
       )}
       {!still && ended && (
         <button onClick={replay} className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full border border-black/10 bg-white/90 px-3 py-1 text-[12px] font-medium text-ink-muted shadow-sm backdrop-blur hover:text-ink">
@@ -71,7 +82,7 @@ function VoiceIntroFilm({ compact }: { compact: boolean }) {
 }
 
 /** The one question. No talk of downloads or sizes here: they say yes to the feature, Classmate handles the rest. */
-export function ClassmateVoiceAsk({ compact = false }: { compact?: boolean }) {
+export function ClassmateVoiceAsk({ compact = false, seen = false, film = true }: { compact?: boolean; /** The film has played before: don't play it by itself again. */ seen?: boolean; film?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | 'yes' | 'no'>(null);
   const [err, setErr] = useState('');
@@ -80,6 +91,7 @@ export function ClassmateVoiceAsk({ compact = false }: { compact?: boolean }) {
     setErr('');
     try {
       await invoke('cvoice:answer', yes);
+      filmSeen(); // answered: the film never needs to play by itself again
       setDone(yes ? 'yes' : 'no');
     } catch (e) {
       // A guest: Voice needs an account. Say so instead of claiming it's on its way.
@@ -91,7 +103,7 @@ export function ClassmateVoiceAsk({ compact = false }: { compact?: boolean }) {
   if (done === 'no') return null;
   return (
     <div className={`relative overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_40px_-28px_rgba(16,18,20,0.45)] ${compact ? 'p-3' : 'mb-6'}`}>
-      {done !== 'yes' && <VoiceIntroFilm compact={compact} />}
+      {done !== 'yes' && film && <VoiceIntroFilm compact={compact} autoPlay={!seen} />}
       <div className={`flex items-start gap-3.5 ${compact ? 'px-1 pb-1 pt-3.5' : 'px-5 py-5'}`}>
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ember text-white shadow-[0_6px_16px_-6px_rgba(216,89,52,0.6)]">{done === 'yes' ? <Check size={19} /> : <AudioLines size={19} />}</div>
         <div className="min-w-0 flex-1">
@@ -146,7 +158,7 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
         </div>
       </div>
 
-      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk compact />}
+      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk compact seen={s.voiceIntroSeen} />}
 
       {!st.supported && (
         <Panel className="mb-4"><Row title="Classmate Voice needs an Apple Silicon Mac or a Windows PC." desc="This computer can’t run the speech model fast enough. “Hey Classmate” and accurate hearing still work." /></Panel>
@@ -222,7 +234,14 @@ export function ClassmateVoicePage({ state, mac, openSettings }: { state: State;
   return (
     <>
       <PageHeader title="Classmate Voice" sub="Talk instead of type, in any app. Your words land where your cursor is." />
-      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk seen={s.voiceIntroSeen} />}
+      {s.classmateVoice !== 'unasked' && !s.voiceIntroSeen && (
+        // Already answered (from Home or setup) but never saw the film: the first visit to this tab plays it once.
+        <div className="relative mb-6 overflow-hidden rounded-2xl border border-line shadow-[0_18px_40px_-28px_rgba(16,18,20,0.45)]">
+          <VoiceIntroFilm compact={false} />
+          <button aria-label="Close the intro" onClick={filmSeen} className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-ink-muted shadow-sm hover:text-ink"><X size={14} /></button>
+        </div>
+      )}
       {s.classmateVoice === 'off' && (
         <div className="mb-6 rounded-2xl border border-ember/25 bg-ember-soft/40 px-5 py-4">
           <div className="text-[14.5px] font-semibold">You’re still typing everything by hand.</div>

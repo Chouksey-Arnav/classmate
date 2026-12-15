@@ -87,6 +87,26 @@ export function stepEndpoint(st: EndpointState, rms: number, chunkMs: number, no
   return now - st.lastSpeechAt >= cfg.silenceMs ? 'done' : 'listening';
 }
 
+/**
+ * A turn that starts with audio already in hand: what they said while Classmate was still checking the last turn
+ * ("Hey Classmate." … pause … the question, said while Whisper was busy). The held audio is run through the
+ * endpointer as if it had been heard live, so a question that's already finished ends the turn at once instead of
+ * waiting for speech that already happened (and giving up: the question used to be lost). With no speech in it, the
+ * wait for the question starts now. Returns the endpoint and how many seconds of the recording come before its start.
+ */
+export function endpointFromHeld(held: { rms: number; ms: number }[], now: number, noise: number, cfg: EndpointConfig = DEFAULT_ENDPOINT): { ep: EndpointState; leadS: number } {
+  const heldMs = held.reduce((n, c) => n + c.ms, 0);
+  const ep = newEndpoint(now - heldMs, noise);
+  let t = ep.startedAt;
+  for (const c of held) {
+    t += c.ms;
+    stepEndpoint(ep, c.rms, c.ms, t, cfg);
+  }
+  if (ep.heardSpeech) return { ep, leadS: 0 };
+  // Nothing (or only a click) yet: the clock for "they never started" runs from now, and the held audio is lead-in.
+  return { ep: { ...newEndpoint(now, ep.noise), speechMs: ep.speechMs, voice: ep.voice }, leadS: heldMs / 1000 };
+}
+
 /** How much of the recording to send to Whisper: up to the last real speech plus a short tail (trailing room noise
  * is where Whisper invents words). Returns a sample count, or the full length when nothing's known. */
 export function keepSamples(total: number, sampleRate: number, st: { startedAt: number; lastSpeechAt: number } | null, startOffsetS: number, tailMs = 350): number {

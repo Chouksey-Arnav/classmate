@@ -148,6 +148,8 @@ export function splitTasks(text: string): string[] {
   return parts.slice(0, 12);
 }
 
+const REMIND_QUESTION = /^(?:can you |could you |please )?remind me (?:what|how|who|why|which|whether|if|of the (?:difference|formula|definition|rule|steps)|the (?:difference|formula|definition|rule|steps|meaning|name|order|parts))\b/;
+
 export function parseDesktopIntent(raw: string): DesktopIntent {
   const text = normalize(raw);
   const lower = text.toLowerCase().replace(/[.!?]+$/, '').trim();
@@ -222,6 +224,8 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
     case 'schedule':
       return { kind: 'tasks' };
     case 'reminder':
+      // "remind me what a noun is" / "remind me how to find the slope" is a question, not a reminder to set.
+      if (REMIND_QUESTION.test(lower)) break;
       return { kind: 'reminder', text: m.text };
     case 'timer':
       return { kind: 'timer', minutes: m.minutes };

@@ -30,6 +30,7 @@ import { groupTasks } from './TasksPanel.tsx';
 import { Badge, Empty, Kbd, Label, PageHeader, Panel, Row, Section, Tip, Toggle, accent, ghost, iconBtn, input, primary } from '../components/ui.tsx';
 import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
+import { autoSetupMissing, passwordInSheet, SHEET_MAX, SHEET_MIN } from '../../shared/autoSetup.ts';
 
 type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
@@ -150,10 +151,11 @@ export function AppShell() {
                   <Tip key={t.id} label={t.tip} side="right" className="w-full">
                     <button onClick={() => setTab(t.id)} className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[13px] transition-colors ${tab === t.id ? 'bg-ink/[0.065] font-medium text-ink' : 'text-ink-muted hover:bg-ink/[0.04] hover:text-ink'}`}>
                       <span className={tab === t.id ? 'text-ember' : ''}>{t.icon}</span>
-                      <span className="flex-1 text-left">{t.label}</span>
+                      <span className="flex-1 truncate text-left">{t.label}</span>
                       {guest && LOCKED.includes(t.id) && <Lock size={11} className="text-ink-faint" />}
                       {!guest && t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
                       {t.id === 'auto' && running && <span className="h-1.5 w-1.5 rounded-full bg-ember" />}
+                      {t.id === 'voice' && !guest && !s.voiceIntroSeen && tab !== 'voice' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
                     </button>
                   </Tip>
                 ))}
@@ -528,7 +530,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
       <h1 className="mt-1 font-display text-[34px] leading-tight tracking-[-0.015em]">{hello}{s.name ? `, ${s.name}` : ''}.</h1>
       <p className="mb-6 mt-1.5 text-[13.5px] text-ink-muted">{s.wakeWord ? <>Say “Hey Classmate” from any app, or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd>.</> : <>Press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app. Turn on “Hey Classmate” below to talk to it hands-free.</>}{s.classmateVoice === 'on' && !CLASSMATE_VOICE_PAUSED && <> Dictate anywhere: {shortcutHowTo(s.voiceShortcut, mac).replace(/^\w/, (c) => c.toLowerCase())}.</>}</p>
       <UpdateBanner />
-      {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk />}
+      {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <ClassmateVoiceAsk seen={s.voiceIntroSeen} />}
       {s.classmateVoice === 'off' && !CLASSMATE_VOICE_PAUSED && (
         <button onClick={() => go('voice')} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-ember/40">
           <AudioLines size={16} className="shrink-0 text-ember" />
@@ -803,9 +805,13 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
   const [task, setTask] = useState('');
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(state.runs[0]?.id ?? null);
+  const [editing, setEditing] = useState(false);
+  const gaps = autoSetupMissing(state.autoProfile, state.credentials.length);
+  // Nothing runs until Auto has your sign-ins and your sheet (main checks this too, for jobs started from the pill).
+  if (gaps.length || editing) return <AutoSetup state={state} again={!gaps.length} onDone={() => setEditing(false)} />;
   return (
     <>
-      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." />
+      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." actions={<button className={ghost} onClick={() => setEditing(true)}><NotebookPen size={13} />Your sheet and sign-ins</button>} />
       <div className="mb-5 grid grid-cols-4 gap-2 text-[12px] text-ink-muted">
         {[
           [<MousePointer2 key="m" size={14} />, 'Moves your cursor', 'Clicks, scrolls and drags on your screen. Needs Accessibility permission on a Mac.'],
@@ -1017,9 +1023,136 @@ function Links({ state }: { state: State }) {
 }
 
 // ---------- Logins ----------
-function Logins({ state }: { state: State }) {
-  const [f, setF] = useState({ label: '', origin: '', username: '', password: '', allowInAuto: true });
+/** Add one login to the vault (Logins tab and Auto mode's setup). The password goes to the keychain, never the AI. */
+function LoginForm({ preset, onSaved, onCancel }: { preset?: { label: string; origin: string }; onSaved: () => void; onCancel?: () => void }) {
+  const [f, setF] = useState({ label: preset?.label ?? '', origin: preset?.origin ?? '', username: '', password: '', allowInAuto: true });
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (preset) setF((x) => ({ ...x, label: preset.label, origin: preset.origin }));
+  }, [preset]);
+  return (
+    <form
+      className="grid grid-cols-2 gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setErr('');
+        setBusy(true);
+        try {
+          await invoke('vault:add', f);
+          setF({ label: '', origin: '', username: '', password: '', allowInAuto: true });
+          onSaved();
+        } catch (x) {
+          setErr(errorText(x));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div><Label>Name</Label><input className={input} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="School Canvas" required /></div>
+      <div><Label>Site</Label><input className={input} value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })} placeholder="canvas.myschool.org" required /></div>
+      <div><Label>Username or email</Label><input className={input} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoComplete="off" /></div>
+      <div><Label>Password</Label><input className={input} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required /></div>
+      <label className="col-span-2 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.allowInAuto} onChange={(e) => setF({ ...f, allowInAuto: e.target.checked })} className="accent-[#D85934]" /> Auto mode may use this login without asking me first</label>
+      {err && <div className="col-span-2 text-[13px] text-danger">{err}</div>}
+      <div className="col-span-2 flex gap-2"><button className={primary} disabled={busy}>{busy ? 'Saving…' : 'Save login'}</button>{onCancel && <button type="button" className={ghost} onClick={onCancel}>Cancel</button>}</div>
+    </form>
+  );
+}
+
+// Sign-ins most students have. The site is what's in the address bar on the sign-in page; a saved login fills there
+// and on its subdomains only (shared/vault.ts). Canvas and PowerSchool live on each district's own address.
+const SIGN_IN_PRESETS: { label: string; origin: string }[] = [
+  { label: 'School Google account', origin: 'accounts.google.com' },
+  { label: 'School Microsoft account', origin: 'login.microsoftonline.com' },
+  { label: 'NCEdCloud', origin: 'ncedcloud.org' },
+  { label: 'ClassLink', origin: 'launchpad.classlink.com' },
+  { label: 'Clever', origin: 'clever.com' },
+  { label: 'Canvas', origin: '' },
+  { label: 'PowerSchool', origin: '' },
+];
+
+const SHEET_EXAMPLE = `I'm in 10th grade at Green Hope High. I like short, plain writing.
+
+AP Bio, Ms. Rao: https://classroom.google.com/c/…
+English 10, Mr. Diaz: https://myschool.instructure.com/courses/…
+Math textbook: https://www.savvasrealize.com/…
+PowerSchool (grades): https://myschool.powerschool.com/public
+
+Bio lab reports go in the shared Drive folder: https://drive.google.com/drive/folders/…`;
+
+/** Auto mode's one-time setup: every sign-in, then one blank sheet with every link, teacher and a bit about you. */
+function AutoSetup({ state, again, onDone }: { state: State; again: boolean; onDone: () => void }) {
+  const [sheet, setSheet] = useState(state.autoProfile?.sheet ?? '');
+  const [preset, setPreset] = useState<{ label: string; origin: string } | undefined>();
+  const [adding, setAdding] = useState(state.credentials.length === 0);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const logins = state.credentials.length;
+  const secret = passwordInSheet(sheet);
+  const short = sheet.trim().length < SHEET_MIN;
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await invoke<{ summary: string; ready: boolean }>('auto:setup', sheet);
+      if (r.ready) return onDone();
+      setMsg({ ok: true, text: `Sheet saved${r.summary ? `: ${r.summary}` : ''}. Now add at least one sign-in above.` });
+    } catch (x) {
+      setMsg({ ok: false, text: errorText(x) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <PageHeader title={again ? 'Your Auto mode sheet' : 'Set up Auto mode'} sub={again ? 'Change anything here. Auto mode reads the newest version on its next job.' : 'Give it everything once: your sign-ins, every link, your teachers and a bit about you. Then it can do jobs for you. You only do this once.'} actions={again && <button className={ghost} onClick={onDone}>Done</button>} />
+
+      <Panel className="mb-5" title={<span className="flex items-center gap-2">1. Your sign-ins{logins > 0 && <Badge tone="success"><Check size={10} />{logins} saved</Badge>}</span>} sub="Every site Auto needs to get into: your school Google or Microsoft account, Canvas, PowerSchool, NCEdCloud or ClassLink, the textbook. Add as many as you have.">
+        {logins > 0 && (
+          <div className="mb-3">
+            {state.credentials.map((c) => (
+              <Row key={c.id} title={c.label} desc={`${c.origin}${c.username ? ` · ${c.username}` : ''}`}>
+                <button aria-label={`Delete ${c.label}`} className={iconBtn} onClick={() => void invoke('vault:remove', c.id)}><Trash2 size={13} /></button>
+              </Row>
+            ))}
+          </div>
+        )}
+        {adding ? (
+          <>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {SIGN_IN_PRESETS.map((p) => (
+                <button key={p.label} type="button" onClick={() => setPreset({ ...p })} className={`rounded-full border px-2.5 py-1 text-[12px] transition ${preset?.label === p.label ? 'border-ember/50 bg-ember-soft text-ember' : 'border-line text-ink-muted hover:text-ink'}`}>{p.label}</button>
+              ))}
+            </div>
+            <LoginForm preset={preset} onSaved={() => (setPreset(undefined), setAdding(false))} onCancel={logins > 0 ? () => setAdding(false) : undefined} />
+          </>
+        ) : (
+          <button className={ghost} onClick={() => setAdding(true)}><Plus size={14} />Add another sign-in</button>
+        )}
+        <div className="mt-3 flex gap-2.5 text-[12px] leading-relaxed text-ink-faint">
+          <ShieldCheck size={14} className="mt-0.5 shrink-0 text-success" />
+          <span>Passwords are encrypted with your computer’s keychain and never shown to the AI. Classmate types them itself, only on the site you saved. If your school sign-in jumps to another page (like NCEdCloud or ClassLink), save that one too. A code sent to your phone still needs you.</span>
+        </div>
+      </Panel>
+
+      <Panel title={<span className="flex items-center gap-2">2. Your sheet{!short && !secret && state.autoProfile && <Badge tone="success"><Check size={10} />Saved</Badge>}</span>} sub="Start from a blank page. Paste every link (classes, Google Classroom, Canvas, assignment docs, textbook), name your teachers, and tell it a bit about yourself. Any order, any mess.">
+        <textarea value={sheet} onChange={(e) => setSheet(e.target.value.slice(0, SHEET_MAX))} rows={14} placeholder={SHEET_EXAMPLE} className={`${input} resize-y font-mono text-[12.5px] leading-relaxed`} aria-label="Your Auto mode sheet" />
+        <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-ink-faint">
+          <span>{secret ? <span className="text-danger">That looks like a password (“{secret}”). Take it out and add it in Sign-ins: the AI reads this page.</span> : 'No passwords here. Stays on this computer; Auto mode sends it to your AI with each job so it knows your classes.'}</span>
+          <span>{sheet.length.toLocaleString()} / {SHEET_MAX.toLocaleString()}</span>
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <button className={accent} disabled={busy || short || !!secret} onClick={() => void save()}>{busy ? 'Saving…' : again ? 'Save' : 'Save and turn on Auto mode'}</button>
+          {logins === 0 && <span className="text-[12.5px] text-ink-muted">Add at least one sign-in above too.</span>}
+        </div>
+        {msg && <p className={`mt-2 text-[13px] ${msg.ok ? 'text-success' : 'text-danger'}`}>{msg.text}</p>}
+      </Panel>
+    </>
+  );
+}
+
+function Logins({ state }: { state: State }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
@@ -1034,28 +1167,7 @@ function Logins({ state }: { state: State }) {
       </div>
       {adding && (
         <Panel className="mb-5" title="New login">
-          <form
-            className="grid grid-cols-2 gap-3"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setErr('');
-              try {
-                await invoke('vault:add', f);
-                setF({ label: '', origin: '', username: '', password: '', allowInAuto: true });
-                setAdding(false);
-              } catch (x) {
-                setErr(errorText(x));
-              }
-            }}
-          >
-            <div><Label>Name</Label><input className={input} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="School Canvas" required /></div>
-            <div><Label>Site</Label><input className={input} value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })} placeholder="canvas.myschool.org" required /></div>
-            <div><Label>Username or email</Label><input className={input} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoComplete="off" /></div>
-            <div><Label>Password</Label><input className={input} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required /></div>
-            <label className="col-span-2 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.allowInAuto} onChange={(e) => setF({ ...f, allowInAuto: e.target.checked })} className="accent-[#D85934]" /> Auto mode may use this login without asking me first</label>
-            {err && <div className="col-span-2 text-[13px] text-danger">{err}</div>}
-            <div className="col-span-2 flex gap-2"><button className={primary}>Save login</button><button type="button" className={ghost} onClick={() => setAdding(false)}>Cancel</button></div>
-          </form>
+          <LoginForm onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} />
         </Panel>
       )}
       {state.credentials.length === 0 ? <Empty icon={<KeyRound size={18} />} title="No logins saved" /> : (
@@ -2071,7 +2183,7 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
           {cur === 'ready' && (
             <>
               <PageHeader title="You’re set." sub={<>Classmate now lives at the bottom of your screen, over every app. Say <b className="font-medium text-ink">“Hey Classmate”</b> or press <Kbd>{shortcutLabel(s.summonShortcut, mac)}</Kbd> from any app.</>} />
-              {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <div className="mb-4"><ClassmateVoiceAsk compact /></div>}
+              {s.classmateVoice === 'unasked' && !CLASSMATE_VOICE_PAUSED && <div className="mb-4"><ClassmateVoiceAsk compact seen={s.voiceIntroSeen} /></div>}
               <Panel>
                 <Row title="Open when I log in" desc="Starts quietly as the corner icon, ready when you are."><Toggle on={s.openAtLogin} set={(v) => void setSettings({ openAtLogin: v })} label="Open at login" /></Row>
                 <Row title="Always-on icon" desc="The small Classmate icon at the bottom of your screen. Click it any time to talk or type."><Toggle on={s.showOrb} set={(v) => void setSettings({ showOrb: v })} label="Always-on icon" /></Row>
