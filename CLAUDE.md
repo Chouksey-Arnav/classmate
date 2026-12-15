@@ -14,7 +14,7 @@ things are so you don't have to grep the whole repo.
 | `docs/PRODUCT.md` | Every product decision and *why*. Check it before changing behaviour | — |
 | `docs/VOICE.md` | How the speech model was chosen and how to re-measure it (WER + speed) | — |
 | `docs/WINDOWS.md` | Plan and checklist for the Windows build | — |
-| `.github/workflows/desktop-mac.yml` | Builds ad-hoc signed DMGs (arm64 + x64) on every push/PR touching `apps/desktop`; publishes a release on `main` | — |
+| `.github/workflows/desktop-mac.yml` | Builds ad-hoc signed DMGs (arm64 + x64) and unsigned Windows installers (x64 + arm64, installed/updated/uninstalled on a Windows runner) on every push/PR touching `apps/desktop`; publishes one release with both on `main`. Don't rename it: the version comes from its run number | — |
 
 Animations/sounds come from the separate repo `chouksey-arnav/classmate-animations`. They're copied verbatim into
 `apps/desktop/src/renderer/brand/` (each file says which commit). Edit there first, then re-copy.

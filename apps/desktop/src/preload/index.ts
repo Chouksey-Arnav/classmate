@@ -9,7 +9,7 @@ const INVOKE = new Set([
   'vault:add', 'vault:update', 'vault:remove', 'vault:copyUsername',
   'agent:start', 'hands:quick', 'agent:stop', 'agent:pause', 'agent:resume', 'agent:answer', 'agent:tell', 'agent:confirm', 'agent:login', 'briefing:write',
   'pomodoro:start', 'pomodoro:stop', 'inbox:read', 'inbox:clear', 'inbox:answer',
-  'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus',
+  'window:open', 'window:pin', 'window:hide', 'presence:size', 'presence:focus', 'presence:passThrough',
   'permissions:status', 'permissions:request', 'wake:status', 'wake:download', 'platform', 'ears:event', 'ears:command', 'tasks:addAndShow',
   'voice:transcribe', 'presence:escape', 'agents:stopAll',
   'account:configured', 'account:start', 'account:verify', 'account:signup', 'account:signout', 'account:refresh', 'account:profile', 'account:devices', 'account:revoke', 'account:delete', 'account:export',
@@ -23,7 +23,7 @@ const INVOKE = new Set([
 ]);
 const EVENTS = new Set([
   'state', 'chat:delta', 'chat:done', 'chat:visualFix', 'chat:visualAdd', 'chat:error', 'cue', 'speak', 'stop', 'presence:show', 'presence:toggle',
-  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash', 'copy:text',
+  'app:tab', 'tasks:blur', 'tasks:highlight', 'wake:progress', 'ears', 'ears:command', 'camera:request', 'presence:hands', 'presence:orb', 'presence:esc', 'update:state', 'voice:progress', 'cvoice:progress', 'presence:flash', 'copy:text', 'presence:inset',
 ]);
 
 contextBridge.exposeInMainWorld('classmate', {

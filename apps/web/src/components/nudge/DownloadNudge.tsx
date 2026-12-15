@@ -87,7 +87,7 @@ export function DownloadNudge() {
     <div className="nudge-backdrop" onClick={close} role="presentation">
       <div className="nudge" role="dialog" aria-modal="true" aria-labelledby="nudge-title" onClick={(e) => e.stopPropagation()}>
         <button className="nudge-x" onClick={close} aria-label="Close">×</button>
-        <div className="nudge-badge">{phone ? 'For iPhone' : device === 'android' ? getAppTitle(device) : 'Free for Mac'}</div>
+        <div className="nudge-badge">{phone ? 'For iPhone' : device === 'android' ? getAppTitle(device) : device === 'windows' ? 'Free for Windows' : 'Free for Mac'}</div>
         <h2 id="nudge-title" className="nudge-title">{r.title}</h2>
         <p className="nudge-body">{r.body}</p>
         {!phone && (

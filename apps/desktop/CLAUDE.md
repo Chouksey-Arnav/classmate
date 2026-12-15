@@ -1,6 +1,6 @@
 # Classmate desktop: token-saver map
 
-Electron 45 + electron-vite + React 19 + Tailwind 4 + motion. macOS first, Windows next (`docs/WINDOWS.md`).
+Electron 45 + electron-vite + React 19 + Tailwind 4 + motion. macOS and Windows (`docs/WINDOWS.md`).
 Every file starts with a comment saying what it owns: read the first 3 lines before opening the whole thing.
 
 ## Commands
@@ -9,8 +9,11 @@ npm run typecheck   # tsc, must be clean
 npm test            # node --test over src/shared/__tests__ (pure modules only)
 npm run build       # copies ORT wasm → resources/ort, electron-vite build, prunes the duplicate wasm
 npm run dev         # hot reload
+npm run dist:win    # both Windows installers (dist/Classmate-win-{x64,arm64}.exe); needs Windows (or wine for the NSIS step)
 ```
-CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dist:mac:unsigned` → DMG artifacts.
+CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dist:mac:unsigned` → DMGs, and on a
+Windows runner `npm run dist:win` → installers (installed, opened, updated over itself, uninstalled). One release job
+publishes both; a Windows failure carries the last good installers over and never blocks the Mac release.
 
 ## Where things live
 | Need to change… | File |
@@ -64,6 +67,9 @@ CI (`.github/workflows/desktop-mac.yml`) runs typecheck, test, then `npm run dis
 | Copy chip after dictation when nothing's focused to type into | focus probe `src/shared/typingFocus.ts` + `focusProbe()` in `hands/mac.ts`; window `copyChipWindow` in `windows.ts`; `src/renderer/surfaces/CopyChip.tsx` |
 | Wake timing (which step of "Hey Classmate" is slow) | `mark()`/`report()` in `src/renderer/lib/wake.ts` → `[wake-timing]` log + `WakeTimingLine` in Settings → Voice |
 | Pill at the top middle (under the notch / menu bar, the default) | placement `top-center` in `windows.ts` (`hasNotch`), layout in `Presence.tsx` (`atTop`) |
+| How the pill comes and goes (slides out of the top edge / notch with a spring, folds back up; reduced-motion = fade) | timings + where the awake window sits `src/shared/pillMotion.ts` (pure, tested); played in `Presence.tsx` (`AnimatePresence` + `onExitComplete` → `endFold`); inset event `presence:inset` + menu-bar click-through `presencePassThrough` in `windows.ts` |
+| App window fades and sinks on close; every window fades on quit | `src/main/fade.ts` (`fadeOnClose`, `fadeOnQuit`, `isQuitting`); easing `src/shared/windowFade.ts` (tested). Linux skips it |
+| Windows installer + self-update | `build.win` / `build.nsis` in `package.json`, `build/afterPack.cjs` (drops the other chip's onnxruntime); Windows branch of `handOff` in `src/main/updater.ts`; feed `win` block parsed by `parseManifest`/`assetFor` in `src/shared/update.ts` |
 | Natural-language dates ("essay MON") | `../mobile/src/lib/plan/when.ts` (shared, pure) |
 
 ## Voice pipeline (how hearing works)
@@ -117,6 +123,13 @@ when capture starts, typing starts or the camera opens.
   macOS and call it once (`windows.ts` `float`). Never put it back on a timer.
 - A reused window loaded with a new `#hash` (quiz panel) is a same-page hash change, not a reload: listen to `hashchange`.
 - The pill window auto-sizes to its content (`presence:size`); make the content small, never the window.
+- **The pill used to pop**: the window resized in the same frame the content changed, so nothing could animate. Now the
+  window grows first (while the pill is still hidden above the top edge), keeps its awake size through the whole
+  open and fold animation (`stage` in `Presence.tsx`), and only shrinks after `onExitComplete`. Never shrink the root
+  while the pill is still on screen, and never hide the window before the fold ends (`hideSoon`).
+- On a Mac the awake window covers the menu-bar strip above the pill; that strip passes clicks through
+  (`setIgnoreMouseEvents(true, { forward: true })`, decided by `passesThrough`). Reset to false whenever the pill rests,
+  or the resting icon in the menu bar stops taking clicks.
 - No React StrictMode: effects with cleanup side effects (e.g. deleting a blank new note) rely on single mount.
 - `window:open` targets a window that may be loading: wait for `did-finish-load` before `send` (see index.ts).
 - `@huggingface/transformers` is a devDependency on purpose: it's bundled (into the renderer and into

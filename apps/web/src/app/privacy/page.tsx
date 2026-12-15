@@ -54,12 +54,12 @@ export default function Privacy() {
         </li>
       </ul>
 
-      <h2>Classmate for Mac</h2>
-      <p>The Mac app works differently from the iPhone app: it talks to the AI company behind your own key, not to us.</p>
+      <h2>Classmate for Mac and Windows</h2>
+      <p>The computer app (Mac or Windows) works differently from the iPhone app: it talks to the AI company behind your own key, not to us.</p>
       <ul>
         <li>
-          <strong>Stays on your Mac:</strong> your notes, tasks, links, memory, settings and Auto mode history, in one file in the app’s data folder. Your AI
-          keys and any saved logins are encrypted with your Mac’s keychain.
+          <strong>Stays on your computer:</strong> your notes, tasks, links, memory, settings and Auto mode history, in one file in the app’s data folder. Your AI
+          keys are encrypted on your computer. Saved logins are encrypted with your Mac’s keychain, or on Windows with Windows’ own data protection.
         </li>
         <li>
           <strong>Sent, only when you ask or while Auto mode runs:</strong> your message and recent chat, a screenshot of your screen or a camera photo if you
@@ -72,7 +72,7 @@ export default function Privacy() {
           above.
         </li>
         <li>
-          <strong>“Hey Classmate”</strong> is off until you turn it on. The listening runs on your Mac with an on-device speech model and nothing is sent until
+          <strong>“Hey Classmate”</strong> is off until you turn it on. The listening runs on your computer with an on-device speech model and nothing is sent until
           you ask a question. Turning it on downloads that model (about 40 MB) once from a public GitHub Pages site; no audio or personal data goes with that
           download.
         </li>
@@ -81,7 +81,7 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Gmail (optional, read-only):</strong> if you connect it, Classmate reads the subject, sender, date and Google’s short preview of the last
-          two weeks of email (not promotions or social), on your Mac. It can’t send, delete or change email, and it never opens message bodies or
+          two weeks of email (not promotions or social), on your computer. It can’t send, delete or change email, and it never opens message bodies or
           attachments. Assignments it finds become tasks and teachers’ names go into your memory; the email itself is never sent to the AI or to us.
           Those tasks are like any other: with a Classmate account they sync as described below. Stop it in Settings → Integrations, and remove access
           fully at myaccount.google.com/permissions.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetUrl, cannotUpdateFrom, isNewer, parseManifest, parseVersion } from '../update.ts';
+import { assetFor, assetUrl, cannotUpdateFrom, isNewer, parseManifest, parseVersion } from '../update.ts';
 
 const sha = 'a'.repeat(64);
 
@@ -38,4 +38,36 @@ test('update: refuses to self-replace from the DMG or a translocated copy', () =
   assert.ok(cannotUpdateFrom('/Volumes/Classmate/Classmate.app'));
   assert.ok(cannotUpdateFrom('/private/var/folders/x/AppTranslocation/ABC/d/Classmate.app'));
   assert.ok(cannotUpdateFrom('/usr/local/bin'));
+});
+
+test('update: one feed for Mac and Windows; each computer picks its own file', () => {
+  const sha = 'a'.repeat(64);
+  const feed = {
+    version: '0.1.300',
+    notes: 'x',
+    mac: { arm64: { file: 'Classmate-mac-arm64.dmg', sha256: sha, size: 10 }, x64: { file: 'Classmate-mac-x64.dmg', sha256: sha, size: 11 } },
+    win: { x64: { file: 'Classmate-win-x64.exe', sha256: sha, size: 12 }, arm64: { file: 'Classmate-win-arm64.exe', sha256: sha, size: 13 } },
+  };
+  const m = parseManifest(feed)!;
+  assert.equal(assetFor(m, 'darwin', 'arm64')!.file, 'Classmate-mac-arm64.dmg');
+  assert.equal(assetFor(m, 'win32', 'x64')!.file, 'Classmate-win-x64.exe');
+  assert.equal(assetFor(m, 'win32', 'arm64')!.file, 'Classmate-win-arm64.exe');
+  assert.equal(assetFor(m, 'win32', 'ia32')!.file, 'Classmate-win-x64.exe');
+  assert.equal(assetFor(m, 'linux', 'x64'), null);
+  // A Mac-only feed (every release before Windows) still parses, and offers Windows nothing.
+  const macOnly = parseManifest({ ...feed, win: undefined })!;
+  assert.equal(assetFor(macOnly, 'win32', 'x64'), null);
+  assert.equal(assetFor(macOnly, 'darwin', 'x64')!.size, 11);
+  // A Windows-only feed parses too (the Mac app then finds no file and says so).
+  assert.ok(parseManifest({ ...feed, mac: undefined }));
+});
+
+test('update: a Windows entry must be that arch\'s .exe, nothing else', () => {
+  const sha = 'b'.repeat(64);
+  const base = { version: '0.1.5', notes: '', mac: {} };
+  assert.equal(parseManifest({ ...base, win: { x64: { file: 'Classmate-win-arm64.exe', sha256: sha, size: 1 } } }), null);
+  assert.equal(parseManifest({ ...base, win: { x64: { file: 'Classmate-mac-x64.dmg', sha256: sha, size: 1 } } }), null);
+  assert.equal(parseManifest({ ...base, win: { x64: { file: '..\\evil.exe', sha256: sha, size: 1 } } }), null);
+  assert.equal(parseManifest({ ...base, win: { x64: { file: 'Classmate-win-x64.exe', sha256: 'nope', size: 1 } } }), null);
+  assert.equal(parseManifest({ ...base, win: 'Classmate-win-x64.exe' }), null);
 });

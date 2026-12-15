@@ -25,7 +25,7 @@ export function GetApp({ compact = false }: { compact?: boolean }) {
             <span className="btn dark" aria-disabled="true">iPhone app coming soon</span>
           )}
         </div>
-        {!compact && <p className="download-note">{IOS_APP_URL ? 'Free on the App Store. Sign in with the same email and your tasks and timer are already there.' : 'The iPhone app is on its way to the App Store. Classmate for Mac is ready now: open this page on your Mac to get it.'}</p>}
+        {!compact && <p className="download-note">{IOS_APP_URL ? 'Free on the App Store. Sign in with the same email and your tasks and timer are already there.' : 'The iPhone app is on its way to the App Store. Classmate for Mac and Windows is ready now: open this page on your computer to get it.'}</p>}
       </div>
     );
   }

@@ -14,6 +14,8 @@
 
 import { BrowserWindow, screen } from 'electron';
 import { join } from 'node:path';
+import { awakeTop } from '../shared/pillMotion.ts';
+import { fadeOnClose } from './fade.ts';
 
 export type Surface = 'presence' | 'app' | 'tasks' | 'sketch' | 'pin' | 'ears' | 'timer' | 'quiz' | 'copy';
 const wins = new Map<string, BrowserWindow>();
@@ -60,6 +62,8 @@ export function presence(): BrowserWindow {
   });
   float(win, 'screen-saver');
   win.setContentProtection(true); // never in screenshots Classmate (or anyone) takes
+  // The pill needs to know how far below the window's top edge it sits (pillMotion.ts awakeTop) before it first opens.
+  win.webContents.on('did-finish-load', () => sendInset(win));
   load(win, 'presence');
   wins.set('presence', win);
   return win;
@@ -87,6 +91,7 @@ export const setPlacement = (p: Placement) => {
   if (win && !win.isDestroyed()) {
     const [w, h] = win.getSize();
     sizePresence(w, h, true);
+    sendInset(win);
   }
 };
 
@@ -109,7 +114,9 @@ function anchor(d: Electron.Display, w: number, h: number) {
       const x = hasNotch(d) ? mid + NOTCH_HALF : mid - w / 2;
       return { x: Math.round(x), y: Math.round(d.bounds.y + Math.max(0, (menu - h) / 2)) };
     }
-    return { x: Math.round(mid - w / 2), y: Math.round(a.y + 6) };
+    // Awake: the window's top edge is the screen's (Mac) or the work area's, and the pill sits `inset` below it,
+    // so it can slide out of the edge without the window ever moving (pillMotion.ts).
+    return { x: Math.round(mid - w / 2), y: Math.round(awakeTop({ platform: process.platform, boundsY: d.bounds.y, workY: a.y }).windowY) };
   }
   if (placement === 'bottom-center') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + a.height - h - MARGIN) };
   const x = a.x + a.width - w - CORNER;
@@ -125,6 +132,24 @@ export function placePresence() {
   const [w, h] = win.getSize();
   const p = anchor(presenceDisplay, w, h);
   win.setPosition(p.x, p.y);
+  sendInset(win);
+}
+
+/** Tells the pill how far below the window's top edge it sits when awake (the menu bar's height + a gap on a Mac). */
+function sendInset(win: BrowserWindow) {
+  if (win.isDestroyed()) return;
+  const d = presenceDisplay ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const top = placement === 'top-center' ? awakeTop({ platform: process.platform, boundsY: d.bounds.y, workY: d.workArea.y }).inset : 0;
+  win.webContents.send('presence:inset', top);
+}
+
+/** Clicks on the strip above the awake pill go to the menu bar under it (Mac). `forward` keeps mouse moves coming,
+ *  so the pill can take clicks back the moment the pointer leaves the strip. */
+export function presencePassThrough(on: boolean) {
+  const win = wins.get('presence');
+  if (!win || win.isDestroyed()) return;
+  if (on) win.setIgnoreMouseEvents(true, { forward: true });
+  else win.setIgnoreMouseEvents(false);
 }
 
 /** Resize to the content, keeping it anchored at the bottom. */
@@ -160,6 +185,7 @@ export function appWindow(): BrowserWindow {
   });
   load(win, 'app');
   win.once('ready-to-show', () => win.show());
+  fadeOnClose(win); // fades and sinks a little instead of vanishing (fade.ts)
   wins.set('app', win);
   return win;
 }

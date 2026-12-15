@@ -5,6 +5,8 @@
 //   3. on "Restart to update" (or the next normal quit), hand off to a tiny shell script that waits for us to exit,
 //      copies the new Classmate.app out of the DMG, verifies its signature, swaps it in, and reopens it.
 // The old app is only removed after the new one is in place; any failure leaves the old one running.
+// Windows (unsigned NSIS build): same feed and checks, then the downloaded installer runs silently (/S) over the
+// installed copy as Classmate quits; NSIS keeps the folder the student picked and the data in %APPDATA%.
 import { app, net } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -12,7 +14,7 @@ import { accessSync, constants, createReadStream, createWriteStream, existsSync,
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { assetUrl, cannotUpdateFrom, isNewer, parseManifest, type UpdateArch } from '../shared/update.ts';
+import { assetFor, assetUrl, cannotUpdateFrom, isNewer, parseManifest, type UpdateArch } from '../shared/update.ts';
 
 const REPO = 'Chouksey-Arnav/classmate';
 const FEED = `https://github.com/${REPO}/releases/latest/download/classmate-update.json`;
@@ -53,8 +55,9 @@ const bundlePath = () => resolve(process.execPath, '../../..');
 const dir = () => join(app.getPath('userData'), 'updates');
 
 function whyUnsupported(): string | null {
-  if (process.platform !== 'darwin') return 'Automatic updates are Mac-only for now.';
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return 'Automatic updates are for Mac and Windows.';
   if (!app.isPackaged) return 'Updates are off in development builds.';
+  if (process.platform === 'win32') return null; // the installer finds the install folder itself
   const where = bundlePath();
   const blocked = cannotUpdateFrom(where);
   if (blocked) return blocked;
@@ -90,12 +93,12 @@ export async function checkForUpdates(manual = false): Promise<UpdateState> {
     if (!isNewer(manifest.version, state.current)) return (set({ status: 'current', checkedAt: Date.now() }), state);
     if (ready && manifest.version === state.available) return (set({ checkedAt: Date.now() }), state);
     const arch: UpdateArch = process.arch === 'arm64' ? 'arm64' : 'x64';
-    const asset = manifest.mac[arch];
-    if (!asset) throw new Error(`no ${arch} build in ${manifest.version}`);
+    const asset = assetFor(manifest, process.platform, arch);
+    if (!asset) throw new Error(`no ${process.platform === 'win32' ? 'Windows' : 'Mac'} ${arch} build in ${manifest.version}`);
 
     mkdirSync(dir(), { recursive: true });
     for (const f of readdirSync(dir())) if (!f.includes(manifest.version)) rmSync(join(dir(), f), { force: true, recursive: true });
-    const target = join(dir(), `Classmate-${manifest.version}-${arch}.dmg`);
+    const target = join(dir(), `Classmate-${manifest.version}-${arch}.${process.platform === 'win32' ? 'exe' : 'dmg'}`);
     const have = existsSync(target) && statSync(target).size === asset.size && (await sha256(target)) === asset.sha256;
     if (!have) {
       set({ status: 'downloading', available: manifest.version, notes: manifest.notes, progress: 0 });
@@ -166,6 +169,14 @@ exit 0
 function handOff(relaunch: boolean): boolean {
   if (installing || !readyDmg || !existsSync(readyDmg) || whyUnsupported()) return false;
   installing = true;
+  if (process.platform === 'win32') {
+    // electron-builder's NSIS installer: /S = silent, --updated = it's an update, --force-run = open Classmate after.
+    // It waits for (and if needed closes) this copy before replacing files.
+    const child = spawn(readyDmg, ['/S', '--updated', ...(relaunch ? ['--force-run'] : [])], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => (installing = false));
+    child.unref();
+    return true;
+  }
   const script = join(dir(), 'install.sh');
   writeFileSync(script, SCRIPT, { mode: 0o755 });
   const log = join(dir(), 'install.log');
