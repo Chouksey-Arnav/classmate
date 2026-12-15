@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { redact } from '../../../mobile/src/lib/guardrails.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { desktopSystemBlocks, desktopSystemPrompt, type DesktopContext, type DesktopMode } from '../shared/prompts.ts';
-import { createLimits, geminiLimitFrom, jobFor, modelChain, parseGeminiCatalog, SWITCH_REASON, usable, type CatalogModel, type GeminiJob } from '../shared/geminiModels.ts';
+import { backoffMs, createLimits, extraFallbacks, geminiLimitFrom, isDailyQuota, jobFor, modelChain, parseGeminiCatalog, retryDelayMs, SWITCH_REASON, usable, waitLine, type CatalogModel, type GeminiJob } from '../shared/geminiModels.ts';
 import { addUsage, budgetFor, gradeRequest, wantsDrawing, type Budget } from '../shared/effort.ts';
 import { getSecret } from './secrets.ts';
 import { getState, update } from './store.ts';
@@ -214,7 +214,10 @@ function knownModels(): string[] | null {
 }
 /** The models to try for this job, most wanted first, skipping the ones resting after a limit. */
 export function geminiChain(job: GeminiJob): string[] {
-  return usable(modelChain(job, getState().settings.geminiModels ?? {}, knownModels()), geminiLimits);
+  const known = knownModels();
+  const chain = modelChain(job, getState().settings.geminiModels ?? {}, known);
+  // When every usual model is resting, other Flash models on this key take the request instead of failing it.
+  return usable([...chain, ...extraFallbacks(chain, known)], geminiLimits);
 }
 
 /** Check a Gemini key by listing its models (costs nothing). */
@@ -230,16 +233,32 @@ export async function validateGeminiKey(key: string): Promise<{ ok: boolean; rea
   }
 }
 
+/** How long a request may wait out a busy Google before it gives up. Auto mode is a long job the student walked
+ *  away from: waiting a few minutes beats failing. A spoken answer can't wait long. */
+export type Patience = { maxWaitMs: number; onWait?: (ms: number, line: string) => void };
+const PATIENCE: Record<GeminiJob, number> = { quick: 6_000, learn: 8_000, vision: 8_000, deep: 15_000, writing: 60_000, auto: 4 * 60_000 };
+
+/** Sleep that ends early (and throws AbortError) when the request is cancelled. */
+function nap(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(Object.assign(new Error('Stopped.'), { name: 'AbortError' }));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', stop), resolve()), ms);
+    const stop = () => (clearTimeout(t), reject(Object.assign(new Error('Stopped.'), { name: 'AbortError' })));
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
 /**
  * One Gemini request with the job's model, moving down the chain when a model is at its limit, overloaded or not on
  * this key. Only moves before anything was shown, so a reply never starts twice. Returns the response to read.
+ * When the whole chain is busy, it waits (Google's retryDelay, else backoff with jitter) and tries again, up to the
+ * job's patience. Only a per-day quota on every model, which no wait fixes today, ends it straight away.
  */
-export async function geminiFetch(job: GeminiJob, path: 'streamGenerateContent?alt=sse' | 'generateContent', body: unknown, signal?: AbortSignal, prefer?: string): Promise<{ res: Response; model: string }> {
+export async function geminiFetch(job: GeminiJob, path: 'streamGenerateContent?alt=sse' | 'generateContent', body: unknown, signal?: AbortSignal, prefer?: string, patience?: Partial<Patience>): Promise<{ res: Response; model: string }> {
   const key = getSecret('gemini');
   if (!key || !getState().settings.gemini18) throw new ClassmateError('Add your Gemini key in Settings → AI (18+ only, per Google’s terms).');
-  // An Auto run keeps the model it started on while that model works (its thought signatures are its own).
-  const chain = prefer && !geminiLimits.isLimited(prefer) ? [...new Set([prefer, ...geminiChain(job)])] : geminiChain(job);
-  let last = '';
+  const maxWait = patience?.maxWaitMs ?? PATIENCE[job];
+  const started = Date.now();
   const post = (model: string, b: unknown) =>
     fetch(`${GEMINI}/models/${model}:${path}`, {
       method: 'POST',
@@ -248,28 +267,66 @@ export async function geminiFetch(job: GeminiJob, path: 'streamGenerateContent?a
       body: JSON.stringify(b),
     }).catch((e) => {
       if ((e as Error)?.name === 'AbortError') throw e;
-      throw new ClassmateError('Can’t reach Google. Are you online?');
+      return null; // offline or a dropped connection: treated like a busy model, so a blip is waited out too
     });
-  for (const model of chain) {
-    let res = await post(model, body);
-    if (res.ok && res.body) return { res, model };
-    let text = await res.text().catch(() => '');
-    // Not every model takes every thinking level ("minimal" is newer than some models). Ask again without it.
-    if (res.status === 400 && /thinking/i.test(text) && withoutThinking(body) !== body) {
-      res = await post(model, withoutThinking(body));
+  for (let attempt = 0; ; attempt++) {
+    // An Auto run keeps the model it started on while that model works (its thought signatures are its own).
+    const chain = prefer && !geminiLimits.isLimited(prefer) ? [...new Set([prefer, ...geminiChain(job)])] : geminiChain(job);
+    let last = '';
+    let hint: number | null = null;
+    let daily = 0;
+    let offline = 0;
+    for (const model of chain) {
+      let req = body;
+      let res = await post(model, req);
+      if (!res) {
+        offline++;
+        last = `can’t reach Google`;
+        continue;
+      }
       if (res.ok && res.body) return { res, model };
-      text = await res.text().catch(() => '');
+      let text = await res.text().catch(() => '');
+      // Not every model takes every option (a thinking level, or a lower picture resolution). Ask again without it.
+      for (const strip of [withoutThinking, withoutMediaResolution]) {
+        if (res.status !== 400 || strip(req) === req || !/thinking|media.?resolution/i.test(text)) continue;
+        req = strip(req);
+        const again = await post(model, req);
+        if (!again) break;
+        res = again;
+        if (res.ok && res.body) return { res, model };
+        text = await res.text().catch(() => '');
+      }
+      const limit = geminiLimitFrom(res.status, text);
+      if (!limit) {
+        if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(text)) throw new ClassmateError('Your Gemini key was rejected. Re-check it in Settings → AI.');
+        if (res.status === 403) throw new ClassmateError('Your Gemini key can’t use this model. Pick another one in Settings → AI.');
+        throw new ClassmateError(`Gemini couldn’t take that request (${res.status}). ${(/"message"\s*:\s*"([^"]{1,160})/.exec(text)?.[1] ?? '').trim()}`.trim());
+      }
+      if (limit.kind === 'limit' && isDailyQuota(text)) daily++;
+      geminiLimits.mark(model, limit.until, limit.kind);
+      const asked = retryDelayMs(text);
+      if (asked !== null) hint = hint === null ? asked : Math.min(hint, asked);
+      last = `${model} ${SWITCH_REASON[limit.kind]}`;
     }
-    const limit = geminiLimitFrom(res.status, text);
-    if (!limit) {
-      if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(text)) throw new ClassmateError('Your Gemini key was rejected. Re-check it in Settings → AI.');
-      if (res.status === 403) throw new ClassmateError('Your Gemini key can’t use this model. Pick another one in Settings → AI.');
-      throw new ClassmateError(`Gemini couldn’t take that request (${res.status}). ${(/"message"\s*:\s*"([^"]{1,160})/.exec(text)?.[1] ?? '').trim()}`.trim());
+    if (offline === chain.length) throw new ClassmateError('Can’t reach Google. Are you online?');
+    if (daily && daily + offline === chain.length) {
+      throw new ClassmateError('Your Gemini key used up today’s free allowance on every model. It resets tomorrow, or turn on billing for the key in Google AI Studio to keep going now.');
     }
-    geminiLimits.mark(model, limit.until, limit.kind);
-    last = `${model} ${SWITCH_REASON[limit.kind]}`;
+    const wait = backoffMs(attempt, hint);
+    if (Date.now() - started + wait > maxWait) {
+      throw new ClassmateError(`Google’s Gemini models stayed busy for ${Math.round((Date.now() - started) / 1000)} s (${last}). Try again in a minute.`);
+    }
+    patience?.onWait?.(wait, waitLine(wait));
+    await nap(wait, signal);
   }
-  throw new ClassmateError(`Every Gemini model you can use is busy or at its limit right now (${last}). Wait a minute, or pick other models in Settings → AI.`);
+}
+
+/** The same request without a picture resolution (for a model that doesn't take the option). */
+function withoutMediaResolution(body: unknown): unknown {
+  const b = body as { generationConfig?: { mediaResolution?: unknown } };
+  if (!b?.generationConfig?.mediaResolution) return body;
+  const { mediaResolution: _drop, ...gen } = b.generationConfig;
+  return { ...b, generationConfig: gen };
 }
 
 /** The same request with no thinkingConfig (for a model that refuses the level asked for). */
