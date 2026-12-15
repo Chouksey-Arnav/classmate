@@ -78,6 +78,10 @@ export type Settings = {
   googleScopes: string;
   /** Pull classes, teachers, units and assignments from Google Classroom. */
   classroomSync: boolean;
+  /** Read school email (read-only, on this computer) for assignments and teachers. main/gmail.ts. */
+  gmailSync: boolean;
+  /** Keep plain facts the student says about themselves in chat (shared/learn.ts). No model call. */
+  learnFromChats: boolean;
   /** Gemini: which model does which job (one key covers every model). See shared/geminiModels.ts. */
   geminiModels: Record<import('./geminiModels.ts').GeminiJob, string>;
   /** Which AI runs Auto mode: Claude (computer use) or Gemini (the student's own key, 18+). */
@@ -112,6 +116,8 @@ export type Task = {
   source: 'you' | 'classmate' | 'auto' | 'classroom';
   /** Google Classroom assignment this task mirrors: `${courseId}/${courseWorkId}` (shared/classroom.ts). */
   classroomKey?: string;
+  /** The Gmail message this task came from (main/gmail.ts), so a re-read never adds it twice. */
+  gmailId?: string;
   classroomLink?: string;
   classroomState?: string;
   /** What Classroom last said, so a teacher's change is followed but the student's own edit isn't undone. */
@@ -126,7 +132,8 @@ export type Task = {
 };
 /** `school`: one of the student's school sites (Canvas, Classroom, the textbook). Auto mode gets these full links. */
 export type QuickLink = { id: string; name: string; url: string; createdAt: number; school?: boolean };
-export type Memory = { id: string; text: string; createdAt: number };
+/** One fact about the student. `source` = where it came from, shown in the Memory tab (older ones have none). */
+export type Memory = { id: string; text: string; createdAt: number; source?: 'you' | 'chat' | 'auto' | 'gmail' | 'classroom' | 'school' };
 export type InboxItem = {
   id: string;
   kind: 'reminder' | 'auto-done' | 'briefing' | 'pomodoro' | 'info' | 'needs-you';
@@ -191,6 +198,8 @@ export type State = {
   dictations?: { id: string; text: string; at: number }[];
   /** Tasks + timer sync with the account (main/sync.ts): the server's cursor and what was last agreed. */
   syncMeta?: import('../../../mobile/src/lib/sync/engine.ts').SyncMeta;
+  /** Gmail reading: message ids already read (last 500), last sync, tasks added. Never the mail itself. */
+  gmail?: { seen: string[]; syncedAt: number; added: number; error?: string };
 };
 
 /** Sounds the main process asks the windows to play (ids from the Classmate sound library). */

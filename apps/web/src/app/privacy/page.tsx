@@ -79,6 +79,13 @@ export default function Privacy() {
         <li>
           <strong>Saved logins (optional):</strong> the AI never sees a password. Classmate fills a login itself, only on the exact https site you saved it for.
         </li>
+        <li>
+          <strong>Gmail (optional, read-only):</strong> if you connect it, Classmate reads the subject, sender, date and Google’s short preview of the last
+          two weeks of email (not promotions or social), on your Mac. It can’t send, delete or change email, and it never opens message bodies or
+          attachments. Assignments it finds become tasks and teachers’ names go into your memory; the email itself is never sent to the AI or to us.
+          Those tasks are like any other: with a Classmate account they sync as described below. Stop it in Settings → Integrations, and remove access
+          fully at myaccount.google.com/permissions.
+        </li>
         <li>Microphone, camera, screen recording and accessibility are each asked for by macOS, and you can turn any of them off in System Settings.</li>
       </ul>
 
@@ -98,7 +105,7 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Your tasks and timer:</strong> each task’s title, its due date or reminder time, whether it’s done and when, where it came from (you,
-          Classmate, Auto mode or Google Classroom, and for Classroom the course and assignment numbers), and the timer that’s running (its lengths,
+          Classmate (including assignments it found in your Gmail, if connected), Auto mode or Google Classroom, and for Classroom the course and assignment numbers), and the timer that’s running (its lengths,
           label and start time). These are kept so they show up on every device you sign in on. When you delete a task, its words are removed from our
           server at once; a blank marker stays for up to 60 days so your other devices delete it too.
         </li>
@@ -111,7 +118,7 @@ export default function Privacy() {
           turned back into your address. Sign-in codes and session keys are also stored only as hashes. Codes expire after 10 minutes.
         </li>
         <li>
-          <strong>Never on our server:</strong> your name, notes, memories, school, classes, teachers, saved logins, API keys, Google account, photos,
+          <strong>Never on our server:</strong> your name, notes, memories, school, classes, teachers, saved logins, API keys, Google account, email, photos,
           screenshots, and anything you ask or tell Classmate. Those stay on your device. Signed out, your tasks and timer stay on your device too.
         </li>
         <li>

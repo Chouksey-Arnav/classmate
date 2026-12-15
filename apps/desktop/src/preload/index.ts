@@ -17,7 +17,7 @@ const INVOKE = new Set([
   'cvoice:status', 'cvoice:answer', 'cvoice:set', 'cvoice:download', 'cvoice:use', 'cvoice:remove', 'cvoice:dictate', 'cvoice:forget',
   'shortcut:set', 'shortcut:reset', 'shortcuts:pause', 'shortcuts:status',
   'chat:warm', 'tasks:show',
-  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync',
+  'tts:fish', 'calendar:status', 'calendar:connect', 'calendar:disconnect', 'calendar:client', 'calendar:events', 'calendar:add', 'classroom:connect', 'classroom:sync', 'gmail:connect', 'gmail:sync', 'gmail:off', 'memory:edit', 'memory:forgetAll',
   'quiz:create', 'quiz:retry', 'quiz:answer', 'quiz:reset', 'quiz:open', 'quiz:close', 'quiz:save', 'links:school', 'tasks:pushToday', 'tasks:sync',
   'camera:result', 'open:search', 'notes:pin', 'pomodoro:float', 'pomodoro:pause', 'permissions:missing', 'permissions:screenRestart', 'permissions:requestAll', 'permissions:reset', 'voice:status', 'voice:timing', 'copy:get', 'copy:copy', 'copy:close', 'voice:download', 'app:relaunch', 'update:get', 'update:check', 'update:install', 'update:now',
 ]);

@@ -3,7 +3,7 @@
 // where you were, so macOS's "Quit & Reopen" after granting a permission brings you straight back to that step.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, AudioLines, Bell, Bot, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
+  ArrowRight, AudioLines, Bell, Bot, Brain, Mail, Pencil, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
   Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Pause, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2, X,
 } from 'lucide-react';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
@@ -24,6 +24,7 @@ import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
 import { IntroFilm } from '../components/IntroFilm.tsx';
 import { FeatureFilm } from '../components/FeatureFilm.tsx';
+import { memoryGroup, type MemoryGroup } from '../../shared/learn.ts';
 import { GEMINI_DEFAULTS, GEMINI_JOBS } from '../../shared/geminiModels.ts';
 import { Markdown } from '../components/Markdown.tsx';
 import { Visual } from '../components/Visual.tsx';
@@ -33,7 +34,7 @@ import { extractRich, segments } from '../../../../mobile/src/lib/ai/rich.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 import { autoSetupMissing, passwordInSheet, SHEET_MAX, SHEET_MIN } from '../../shared/autoSetup.ts';
 
-type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
+type Tab = 'home' | 'notes' | 'tasks' | 'voice' | 'memory' | 'auto' | 'links' | 'logins' | 'inbox' | 'settings' | 'pomodoro';
 const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNode; tip: string }[] }[] = [
   {
     group: '',
@@ -47,6 +48,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
     items: [
       { id: 'notes', label: 'Notes', icon: <NotebookPen size={15} />, tip: 'Briefings, camera snaps, sketches and saved diagrams' },
       { id: 'tasks', label: 'Tasks', icon: <ListChecks size={15} />, tip: 'Your to-dos. Give one a time and Classmate reminds you' },
+      { id: 'memory', label: 'Memory', icon: <Brain size={15} />, tip: 'What Classmate knows about you. Edit or forget anything' },
       ...(CLASSMATE_VOICE_PAUSED ? [] : [{ id: 'voice' as Tab, label: 'Classmate Voice', icon: <AudioLines size={15} />, tip: 'Talk instead of type in any app, and copy what you said' }]),
     ],
   },
@@ -63,7 +65,7 @@ const NAV: { group: string; items: { id: Tab; label: string; icon: React.ReactNo
 const setSettings = (p: Partial<State['settings']>) => invoke('settings:set', p);
 type Sec = (typeof SECTIONS)[number][0];
 type Go = (t: Tab, sec?: Sec) => void;
-const TABS: Tab[] = ['home', 'notes', 'tasks', 'voice', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
+const TABS: Tab[] = ['home', 'notes', 'tasks', 'voice', 'memory', 'auto', 'links', 'logins', 'inbox', 'settings', 'pomodoro'];
 /** "Due Mon" for day-only tasks ("essay MON"), "Fri 3:00 PM" otherwise. */
 const dueLabel = (t: Pick<Task, 'at' | 'dayOnly'>, now: Date) => {
   if (!t.at) return '';
@@ -191,6 +193,7 @@ export function AppShell() {
           {tab === 'tasks' && <Tasks state={state} />}
           {tab === 'voice' && <ClassmateVoicePage state={state} mac={mac} openSettings={() => go('settings', 'cvoice')} />}
           {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
+          {tab === 'memory' && <MemoryPage state={state} go={go} />}
           {tab === 'links' && <Links state={state} />}
           {tab === 'logins' && <Logins state={state} />}
           {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
@@ -1273,7 +1276,6 @@ const SECTIONS = [
   ['integrations', 'Integrations'],
   ['sounds', 'Sounds'],
   ['permissions', 'Permissions'],
-  ['memory', 'Memory'],
 ] as const;
 type UpdateInfo = { status: 'unsupported' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'error'; current: string; available?: string; notes?: string; progress?: number; message?: string; checkedAt?: number };
 function useUpdate() {
@@ -1387,16 +1389,6 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
       {sec === 'integrations' && <CalendarSettings state={state} />}
       {sec === 'sounds' && <SoundSettings state={state} />}
       {sec === 'permissions' && <PermissionSettings platform={platform} />}
-      {sec === 'memory' && (
-        <Panel title="What Classmate remembers" sub="It uses these naturally. Say “forget that my bio teacher is…” to remove one.">
-          {state.memories.length === 0 ? <div className="text-[13px] text-ink-faint">Nothing yet. Say “remember that my bio teacher is Ms. Ortiz”.</div> : state.memories.map((m) => (
-            <div key={m.id} className="group flex items-center gap-2 border-b border-line/60 py-2 text-[13.5px] last:border-0">
-              <span className="flex-1">{m.text}</span>
-              <Tip label="Forget this"><button aria-label="Forget" onClick={() => void invoke('memory:remove', m.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100`}><Trash2 size={13} /></button></Tip>
-            </div>
-          ))}
-        </Panel>
-      )}
     </>
   );
 }
@@ -1744,6 +1736,7 @@ function CalendarSettings({ state }: { state: State }) {
         )}
       </Panel>
       <ClassroomPanel state={state} configured={status.configured} onChange={refresh} />
+      <GmailPanel state={state} configured={status.configured} onChange={refresh} />
       {!status.configured && (
         <Panel title="One-time setup: your own Google sign-in" sub="This copy of Classmate doesn’t have a built-in Google sign-in yet, so you make a free one in Google Cloud. About 5 minutes, no card needed. Use the same Google account as your calendar.">
           <ol className="space-y-3">
@@ -1833,10 +1826,162 @@ function ClassroomPanel({ state, configured, onChange }: { state: State; configu
   );
 }
 
+// ---------- Memory: what Classmate knows about the student (main/memory.ts) ----------
+const MEMORY_GROUPS: [MemoryGroup, string][] = [['school', 'School and classes'], ['teachers', 'Teachers'], ['coming', 'Coming up'], ['you', 'About you']];
+const MEMORY_FROM: Record<NonNullable<State['memories'][number]['source']>, string> = {
+  you: 'You added this', chat: 'From a chat', auto: 'Auto mode learned this', gmail: 'From your email', classroom: 'From Google Classroom', school: 'From your school info',
+};
+
+function MemoryPage({ state, go }: { state: State; go: Go }) {
+  const [add, setAdd] = useState('');
+  const [err, setErr] = useState('');
+  const [find, setFind] = useState('');
+  const [sure, setSure] = useState(false);
+  const shown = state.memories.filter((m) => !find.trim() || m.text.toLowerCase().includes(find.trim().toLowerCase()));
+  return (
+    <>
+      <PageHeader title="Memory" sub="What Classmate knows about you. It uses these in answers and in Auto mode. Kept on this computer only, never on our server." />
+      <form
+        className="mb-4 flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr('');
+          try {
+            const said = await invoke<string>('memory:add', add);
+            if (/password|empty/i.test(said)) setErr(said);
+            else setAdd('');
+          } catch (x) {
+            setErr(errorText(x));
+          }
+        }}
+      >
+        <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Add a fact, e.g. Bio teacher: Ms. Ortiz" className={`${input} flex-1`} />
+        <button className={primary} disabled={!add.trim()}><Plus size={14} />Add</button>
+      </form>
+      {err && <div className="-mt-2 mb-3 text-[12.5px] text-danger">{err}</div>}
+      <Row title="Learn from what you tell it" desc="When you say something like “my bio teacher is Ms. Ortiz”, it’s kept here. No extra AI use.">
+        <Toggle on={state.settings.learnFromChats !== false} set={(v) => void setSettings({ learnFromChats: v })} label="Learn from what you tell it" />
+      </Row>
+      <Row title="Learn from school email" desc={state.settings.gmailSync ? 'On. Assignments go to Tasks, teachers come here.' : 'Read-only. Assignments go to Tasks, teachers come here.'}>
+        <button className={ghost} onClick={() => go('settings', 'integrations')}>{state.settings.gmailSync ? 'Manage' : 'Connect Gmail'}</button>
+      </Row>
+      {state.memories.length > 6 && (
+        <div className="relative mt-4"><Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search what it knows" className={`${input} w-full pl-8`} /></div>
+      )}
+      {state.memories.length === 0 ? (
+        <Empty icon={<Brain size={18} />} title="Nothing yet">Add a fact above, or just tell Classmate about your classes and teachers.</Empty>
+      ) : (
+        MEMORY_GROUPS.map(([g, label]) => {
+          const rows = shown.filter((m) => memoryGroup(m.text) === g);
+          if (!rows.length) return null;
+          return (
+            <Section key={g} title={label}>
+              {rows.map((m) => <MemoryRow key={m.id} m={m} />)}
+            </Section>
+          );
+        })
+      )}
+      {state.memories.length > 0 && (
+        <div className="mt-6 flex items-center gap-3">
+          <button className={`${ghost} text-danger`} onClick={() => (sure ? void invoke('memory:forgetAll').then(() => setSure(false)) : setSure(true))}><Trash2 size={13} />{sure ? 'Yes, forget everything' : 'Forget everything'}</button>
+          {sure && <button className={ghost} onClick={() => setSure(false)}>Keep it</button>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function MemoryRow({ m }: { m: State['memories'][number] }) {
+  const [edit, setEdit] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const save = async () => {
+    try {
+      await invoke('memory:edit', { memoryId: m.id, text: edit ?? '' });
+      setEdit(null);
+      setErr('');
+    } catch (x) {
+      setErr(errorText(x));
+    }
+  };
+  return (
+    <div className="group flex items-center gap-2 border-b border-line/60 py-2 text-[13.5px] last:border-0">
+      {edit === null ? (
+        <div className="min-w-0 flex-1">
+          <div className="truncate">{m.text}</div>
+          <div className="text-[11.5px] text-ink-faint">{m.source ? MEMORY_FROM[m.source] : 'Saved earlier'} · {new Date(m.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</div>
+        </div>
+      ) : (
+        <div className="min-w-0 flex-1">
+          <input autoFocus value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' ? void save() : e.key === 'Escape' ? setEdit(null) : undefined)} className={`${input} w-full`} />
+          {err && <div className="mt-1 text-[12px] text-danger">{err}</div>}
+        </div>
+      )}
+      {edit === null ? (
+        <>
+          <Tip label="Edit"><button aria-label="Edit" onClick={() => setEdit(m.text)} className={`${iconBtn} opacity-0 group-hover:opacity-100 focus:opacity-100`}><Pencil size={13} /></button></Tip>
+          <Tip label="Forget this"><button aria-label="Forget" onClick={() => void invoke('memory:remove', m.id)} className={`${iconBtn} opacity-0 group-hover:opacity-100 focus:opacity-100`}><Trash2 size={13} /></button></Tip>
+        </>
+      ) : (
+        <>
+          <button className={primary} onClick={() => void save()}>Save</button>
+          <button className={ghost} onClick={() => setEdit(null)}>Cancel</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function GmailPanel({ state, configured, onChange }: { state: State; configured: boolean; onChange: () => void }) {
+  const s = state.settings;
+  const granted = s.googleScopes?.includes('gmail.readonly') && !!s.calendarAccount;
+  const on = granted && s.gmailSync;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const run = async (channel: 'gmail:connect' | 'gmail:sync' | 'gmail:off') => {
+    setBusy(true);
+    setMsg(channel === 'gmail:connect' ? 'Finish signing in in your browser…' : channel === 'gmail:sync' ? 'Reading new email…' : '');
+    try {
+      const said = await invoke<string | void>(channel);
+      setMsg(typeof said === 'string' ? said : channel === 'gmail:off' ? 'Stopped. To remove Classmate’s access fully, go to myaccount.google.com/permissions.' : '');
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  };
+  const g = state.gmail;
+  return (
+    <Panel
+      title={<span className="flex items-center gap-2"><Mail size={15} className="text-[#D93025]" />Gmail {on && <Badge tone="success"><Check size={10} />Reading</Badge>}</span>}
+      sub="Classmate reads the subject, sender and preview of your school email from the last two weeks, adds assignments to Tasks with their due dates, and keeps your teachers’ names in Memory. Read-only: it can’t send, delete or change email, and it never opens the full message. The reading happens on this computer; your email itself never goes to the AI or to our server. What it adds works like anything you add: tasks sync to your other devices, and Memory is used in answers."
+    >
+      {on ? (
+        <>
+          <Row title="Keep reading my school email" desc={g?.syncedAt ? `Last read ${new Date(g.syncedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Every 30 minutes while Classmate is open.` : 'Every 30 minutes while Classmate is open.'}>
+            <div className="flex items-center gap-2">
+              <button className={ghost} disabled={busy} onClick={() => void run('gmail:sync')}>{busy ? 'Reading…' : 'Check now'}</button>
+              <button className={ghost} disabled={busy} onClick={() => void run('gmail:off')}>Stop</button>
+            </div>
+          </Row>
+          {g?.error && <div className="mt-2 text-[12.5px] text-danger">{g.error}</div>}
+          {msg && <div className="mt-2 text-[12.5px] text-ink-muted">{msg}</div>}
+        </>
+      ) : (
+        <div className="flex items-center gap-3">
+          <button className={primary} disabled={!configured || busy} onClick={() => void run('gmail:connect')}>{busy ? 'Waiting for Google…' : granted ? 'Turn on' : 'Connect Gmail'}</button>
+          <span className="text-[12.5px] text-ink-muted">{msg || 'Google will say Classmate can “read your email”. That’s the read-only permission; it never sends or deletes anything.'}</span>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 const GCAL_STEPS: [string, string, string | null][] = [
   ['Create a project', 'Name it “Classmate” and click Create. Wait for the bell notification to say it’s done.', 'https://console.cloud.google.com/projectcreate'],
   ['Turn on the Google Calendar API', 'Make sure your new project is picked at the top, then click Enable.', 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com'],
   ['Turn on the Google Classroom API (for Classroom)', 'Same project, click Enable. Skip this if you only want Calendar.', 'https://console.cloud.google.com/apis/library/classroom.googleapis.com'],
+  ['Turn on the Gmail API (for Gmail)', 'Same project, click Enable. Skip this if you don’t want Classmate to read school email.', 'https://console.cloud.google.com/apis/library/gmail.googleapis.com'],
   ['Set up the sign-in screen', 'Click Get started. App name: Classmate. Support email: yours. Audience: External. Contact email: yours. Agree and click Create.', 'https://console.cloud.google.com/auth/branding'],
   ['Add yourself as a test user', 'Under Test users click Add users, type your Google email, and Save.', 'https://console.cloud.google.com/auth/audience'],
   ['Create the sign-in client', 'Application type: Desktop app. Name: Classmate. Click Create, then copy the Client ID and Client secret it shows.', 'https://console.cloud.google.com/auth/clients/create'],
@@ -2124,7 +2269,7 @@ function AccountSettings({ state, onboarding }: { state: State; onboarding?: boo
         <p><b className="font-medium text-ink">On our server:</b> your age range (13–17 or 18+), when you agreed to the Terms, your grade and daily focus goal if you set them, your Classmate switches (sounds, voice speed, Pomodoro lengths, Classmate Voice on or off, and the like), minutes of finished Pomodoro focus per day, how many answers Classmate gave you each day (counts only), which kinds of device are signed in (Mac, Windows, iPhone, web) with the app version, and a sign-in log (codes sent, sign-ins and sign-outs, with the device kind and time; never your email or IP).</p>
         <p><b className="font-medium text-ink">Your tasks and timer:</b> each task’s title, due time and whether it’s done, and the timer you’re running, so they’re the same on your Mac, iPhone and the web. Delete a task and its words leave our server at once.</p>
         <p><b className="font-medium text-ink">Not your email address.</b> We keep a scrambled fingerprint of it that can’t be turned back into the address. The mailbox that sends our codes (Gmail, for now) sees the address only to deliver the code.</p>
-        <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, memories, school, classes, teachers, saved logins, API keys, and everything you ask or show Classmate.</p>
+        <p><b className="font-medium text-ink">Only on this computer:</b> your name, notes, memories, school, classes, teachers, saved logins, API keys, your email, and everything you ask or show Classmate.</p>
       </div>
     </Panel>
   );

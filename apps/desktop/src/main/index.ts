@@ -1,4 +1,7 @@
 // Classmate desktop: main process. Owns storage, secrets, the model calls, the hands, reminders and windows.
+import { addMemory } from './memory.ts';
+import { connectGmail, startGmailSync, stopGmail, syncGmail } from './gmail.ts';
+import { factsFrom } from '../shared/learn.ts';
 import { randomInt } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { join } from 'node:path';
@@ -404,7 +407,7 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
       },
       calendarConnected,
       addTask: (title, when) => addTask(when ? `${title} ${when}` : title, 'auto').say,
-      remember: (fact) => addMemory(fact),
+      remember: (fact) => addMemory(fact, 'auto'),
       saveLinksFrom: (text) => saveLinksFrom(text).summary,
       yieldFocus: handFocusBack,
     },
@@ -519,19 +522,6 @@ function saveLink(name: string, url: string, school?: boolean): string {
   return `Saved. Say “open ${name}” any time.`;
 }
 
-/** One lasting fact about the student (Memory). Skips secrets and repeats; newest first. */
-function addMemory(raw: string): string {
-  const text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-  if (!text) return 'Not kept: it was empty.';
-  if (looksSensitive(text)) return 'Not kept: that looks like a password or code. Save logins in the Logins tab instead.';
-  if (getState().memories.some((m) => m.text.toLowerCase() === text.toLowerCase())) return 'Already remembered.';
-  update((s) => {
-    s.memories.unshift({ id: id(), text, createdAt: Date.now() });
-    s.memories = s.memories.slice(0, 300);
-  });
-  return 'Remembered.';
-}
-
 /** Everything pasted at once (Links → Paste, or an answer to Auto mode): each link saved and named, school sites
  *  marked, teachers it could read kept in Memory. */
 function saveLinksFrom(text: string): { links: number; facts: number; summary: string } {
@@ -542,7 +532,7 @@ function saveLinksFrom(text: string): { links: number; facts: number; summary: s
     saveLink(l.name, l.url, l.school || undefined);
   }
   let kept = 0;
-  for (const f of facts) if (addMemory(f) === 'Remembered.') kept++;
+  for (const f of facts) if (/^(Remembered|Updated)\.$/.test(addMemory(f, 'you'))) kept++;
   const summary = [links.length ? `Saved ${links.length} link${links.length === 1 ? '' : 's'}${links.some((l) => l.school) ? ' (school ones marked, so Auto goes straight there)' : ''}` : '', kept ? `remembered ${kept} teacher${kept === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
   return { links: links.length, facts: kept, summary };
 }
@@ -775,6 +765,23 @@ function registerIpc() {
     return said;
   });
   handle('classroom:sync', () => syncClassroom());
+  // Gmail, read-only: assignments → Tasks, teachers → Memory, all on this computer (main/gmail.ts).
+  handle('gmail:connect', async () => {
+    const said = await connectGmail();
+    appWindow().show();
+    return said;
+  });
+  handle('gmail:sync', () => syncGmail());
+  handle('gmail:off', () => stopGmail());
+  // Memory tab: edit or forget one fact, or forget everything. Adding goes through memory:add.
+  handle('memory:edit', ({ memoryId, text }: { memoryId: string; text: string }) => {
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    if (!t) throw new ClassmateError('Write the fact first, or press Forget.');
+    if (looksSensitive(t)) throw new ClassmateError('That looks like a password or code. Save logins in the Logins tab instead.');
+    update((s) => void s.memories.forEach((m) => m.id === memoryId && (m.text = t)));
+    return true;
+  });
+  handle('memory:forgetAll', () => update((s) => void (s.memories = [])) && true);
   handle('calendar:client', ({ clientId, clientSecret }: { clientId: string; clientSecret: string | null }) => setGoogleClient(clientId, clientSecret));
   handle('calendar:events', ({ days, fresh }: { days?: number; fresh?: boolean } = {}) => upcomingEvents(days ?? 7, !!fresh));
   handle('calendar:add', async ({ title, start, minutes }: { title: string; start: string; minutes: number }) => {
@@ -812,6 +819,8 @@ function registerIpc() {
         if (typeof t.imageBase64 !== 'string' || t.imageBase64.length > 14_000_000) throw new ClassmateError('That picture is too big to send. Try a smaller one or a screenshot of the part you need.');
       }
       const question = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
+      // Facts the student just said about themselves ("my bio teacher is Ms. Ortiz"): kept with no model call.
+      if (getState().settings.learnFromChats !== false) for (const f of factsFrom(question)) addMemory(f, 'chat');
       let reply = '';
       for await (const d of streamAnswer({ mode, history, context: buildContext({ wantsAnswer }, question), signal: ac.signal })) {
         reply += d;
@@ -953,8 +962,8 @@ function registerIpc() {
   handle('links:remove', (linkId: string) => update((s) => void (s.links = s.links.filter((l) => l.id !== linkId))) && true);
 
   handle('memory:add', (text: string) => {
-    const r = addMemory(text);
-    return r === 'Remembered.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
+    const r = addMemory(text, 'chat');
+    return r === 'Remembered.' || r === 'Updated.' || r === 'Already remembered.' ? 'Got it, I’ll remember that.' : r.startsWith('Not kept: that looks') ? 'That looks like a password or code, so I didn’t keep it. Save logins in the Logins tab instead.' : r;
   });
   handle('links:paste', (text: string) => {
     requireAccount('Saving links');
@@ -991,7 +1000,7 @@ function registerIpc() {
       const mine = (t: string) => /^(School|Grade): /.test(t) || facts.some((f) => f.split(' teacher: ')[0].toLowerCase() === t.split(' teacher: ')[0].toLowerCase() && / teacher: /.test(t));
       s.memories = s.memories.filter((m) => !mine(m.text));
     });
-    for (const f of facts.reverse()) addMemory(f);
+    for (const f of facts.reverse()) addMemory(f, 'school');
     return facts.length;
   });
   // ---------- Classmate account (main/account.ts) ----------
@@ -1590,6 +1599,13 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', pull);
   // Classes, teachers, units and assignments from Google Classroom: every 30 minutes and on wake.
   powerMonitor.on('resume', startClassroomSync());
+  powerMonitor.on('resume', startGmailSync({
+    addTask: (task) => {
+      update((s) => s.tasks.unshift(task));
+      reschedule();
+      void pushTask(task.id);
+    },
+  }));
   let lastFocusPull = 0;
   app.on('browser-window-focus', () => Date.now() - lastFocusPull > 20_000 && ((lastFocusPull = Date.now()), pull()));
   // A running timer counts down in the menu bar (macOS) / tray tooltip, so it's visible even when nothing else is.

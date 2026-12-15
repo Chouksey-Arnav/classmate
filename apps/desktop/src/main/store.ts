@@ -60,6 +60,8 @@ const DEFAULTS: State = {
     browsersAsked: false,
     googleScopes: '',
     classroomSync: true,
+    gmailSync: false,
+    learnFromChats: true,
     autoProvider: 'gemini',
     classmateVoice: 'unasked',
     classmateVoiceModel: 'parakeet-v2',
