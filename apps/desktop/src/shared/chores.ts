@@ -9,7 +9,7 @@
 
 import type { Combo } from './keys.ts';
 
-export type ChoreId = 'new-tab' | 'close-tab' | 'reopen-tab' | 'new-window' | 'reload' | 'back' | 'forward' | 'next-tab' | 'prev-tab';
+export type ChoreId = 'new-tab' | 'close-tab' | 'reopen-tab' | 'new-window' | 'reload' | 'back' | 'forward' | 'next-tab' | 'prev-tab' | 'tab-n';
 export type Chore = {
   id: ChoreId;
   combo: Combo;
@@ -61,6 +61,22 @@ function combo(text: string): Combo {
   return { mods, key };
 }
 
+// "go to tab 3", "switch to the second tab", "the rightmost tab": every browser jumps with ⌘1–⌘8 (Ctrl elsewhere), and
+// ⌘9 is always the rightmost tab. A tab by its name ("the Canvas tab") isn't here: Auto reads the tab titles for that.
+const ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, '1st': 1, '2nd': 2, '3rd': 3, '4th': 4, '5th': 5, '6th': 6, '7th': 7, '8th': 8 };
+function tabNumber(t: string): number | null {
+  const lead = '^(?:(?:go|switch|move|jump|flip|click)(?: on| over)?(?: to| into)? )?(?:the )?';
+  const num = t.match(new RegExp(`${lead}${TAB}(?: number)? #?(\\d{1,2})$`));
+  if (num) {
+    const n = Number(num[1]);
+    return n >= 1 && n <= 8 ? n : null;
+  }
+  const ord = t.match(new RegExp(`${lead}(\\w+) ${TAB}$`));
+  if (!ord) return null;
+  if (/^(?:rightmost|final|end|furthest right|very last)$/.test(ord[1])) return 9;
+  return ORDINAL[ord[1]] ?? null;
+}
+
 /** A browser chore that's exactly one shortcut, or null (anything more goes to the model). */
 export function quickChore(text: string, platform: string): Chore | null {
   let t = plainRequest(text);
@@ -78,6 +94,8 @@ export function quickChore(text: string, platform: string): Chore | null {
       t = `${t.slice(0, inner.index)} ${inner[2]}`.trim();
     }
   }
+  const n = tabNumber(t);
+  if (n) return { id: 'tab-n', combo: { mods: [platform === 'darwin' ? 'super' : 'ctrl'], key: String(n) }, startsBrowser: false, done: n === 9 ? 'Switched to the rightmost tab' : `Switched to tab ${n}`, ...(app ? { app } : {}) };
   for (const r of RULES) {
     if (!r.re.test(t)) continue;
     return { id: r.id, combo: combo(platform === 'darwin' ? r.mac : r.other), startsBrowser: r.startsBrowser, done: r.done, ...(app ? { app } : {}) };

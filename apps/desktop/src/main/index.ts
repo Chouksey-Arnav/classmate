@@ -38,7 +38,7 @@ import { openTarget, openUrl } from './launcher.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
-import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, type PermissionKind } from './permissions.ts';
+import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
@@ -1302,6 +1302,10 @@ function registerIpc() {
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
   handle('permissions:reset', (kind: PermissionKind) => resetPermission(kind));
+  handle('permissions:revokeControl', () => {
+    for (const a of agents.values()) a.stop(); // turned off mid-run: let go of the mouse now
+    revokeControl();
+  });
   handle('wake:status', () => ({ ready: modelReady(), enabled: getState().settings.wakeWord }));
   handle('wake:download', async (_p, sender) => {
     await downloadModel((pct) => sender.send('wake:progress', pct));

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, AudioLines, Bell, Bot, Brain, Mail, Pencil, CalendarDays, Camera, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, Inbox as InboxIcon, KeyRound,
-  Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Pause, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2, X,
+  Eye, EyeOff, GraduationCap, Link2, ListChecks, Lock, Mic, Monitor, Keyboard, MousePointer2, NotebookPen, Pin, Play, Plus, RefreshCw, RotateCw, Pause, Search, Settings as Cog, ShieldCheck, Sparkles, Square, Timer, Trash2, Volume2, X,
 } from 'lucide-react';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { quizScore } from '../../shared/quiz.ts';
@@ -352,7 +352,7 @@ function useCalendar(state: State) {
 }
 
 // ---------- Home ----------
-type Missing = ('microphone' | 'camera' | 'accessibility' | 'screen')[];
+type Missing = ('control' | 'microphone' | 'camera' | 'accessibility' | 'screen')[];
 /** Which permissions are still off, refreshed while the window is open (they're flipped in System Settings). */
 function useMissing() {
   const [m, setM] = useState<Missing>([]);
@@ -370,7 +370,7 @@ function PermissionBanner({ go }: { go: Go }) {
   const { missing, refresh } = useMissing();
   const [busy, setBusy] = useState(false);
   if (missing.length === 0) return null;
-  const names = missing.map((k) => PERM_TEXT[k].label.toLowerCase());
+  const names = missing.map((k) => (k === 'control' ? 'mouse and keyboard control' : PERM_TEXT[k].label.toLowerCase()));
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
   const settingsOnes = missing.filter((k): k is 'screen' | 'accessibility' => k === 'screen' || k === 'accessibility');
   return (
@@ -812,11 +812,14 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
   const [open, setOpen] = useState<string | null>(state.runs[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
   const [replay, setReplay] = useState(false);
+  const { missing, refresh } = useMissing();
   const gaps = autoSetupMissing(state.autoProfile, state.credentials.length);
   // The first visit to this tab (setup or not) plays the intro film once; after that it's one click away.
   const film = !state.settings.autoIntroSeen || replay ? <AutoIntroFilm firstTime={!state.settings.autoIntroSeen} onClose={() => setReplay(false)} /> : null;
   // Nothing runs until Auto has your sign-ins and your sheet (main checks this too, for jobs started from the pill).
   if (gaps.length || editing) return <>{film}<AutoSetup state={state} again={!gaps.length} onDone={() => setEditing(false)} /></>;
+  // Auto can't take the mouse and keyboard without the student's OK (and, on a Mac, Accessibility + Screen Recording).
+  const handsOff = missing.filter((k) => k === 'control' || k === 'accessibility' || k === 'screen');
   return (
     <>
       {film}
@@ -831,12 +834,14 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
           <Tip key={t as string} label={tip as string} className="w-full"><div className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5"><span className="text-ember">{icon}</span>{t}</div></Tip>
         ))}
       </div>
+      {handsOff.length > 0 && <HandsGate missing={handsOff} refresh={refresh} />}
       <form
         className="mb-7 flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           setErr('');
           if (!task.trim()) return;
+          // Still asks: main shows its own Allow / Don't allow, and refuses the run on a no.
           try {
             await invoke('agent:start', { mode: 'auto', task: task.trim() });
             setTask('');
@@ -846,7 +851,7 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
         }}
       >
         <input value={task} onChange={(e) => setTask(e.target.value)} placeholder="e.g. Find the bio worksheet in Google Classroom, open it, and make me a study guide in Notes" className={input} />
-        <Tip label={`Starts now. Stop any time with ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'}`}><button className={accent}><Play size={13} />Start</button></Tip>
+        <Tip label={handsOff.length ? 'Allow Classmate to use your mouse and keyboard first' : `Starts now. Stop any time with ${mac ? '⌥⇧Esc' : 'Ctrl+Alt+Esc'}`}><button className={accent} disabled={handsOff.length > 0}><Play size={13} />Start</button></Tip>
       </form>
       {err && <div className="mb-4 flex items-center gap-2 text-[13px] text-danger"><CircleAlert size={14} />{err}</div>}
       {state.runs.length === 0 && <Empty icon={<Bot size={18} />} title="No runs yet">Classmate also offers Auto mode by itself when you ask for something that’s a multi-step job, and waits for your yes.</Empty>}
@@ -856,6 +861,36 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
         ))}
       </div>
     </>
+  );
+}
+
+/** Auto mode is locked until Classmate may use the mouse and keyboard. One button: it's the student's yes (and on a
+ *  Mac, macOS's own Accessibility / Screen Recording questions follow). */
+function HandsGate({ missing, refresh }: { missing: Missing; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const needsOk = missing.includes('control');
+  const os = missing.filter((k) => k !== 'control').map((k) => PERM_TEXT[k].label);
+  const allow = async () => {
+    setBusy(true);
+    try {
+      for (const k of missing) await invoke('permissions:request', k).catch(() => {});
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  return (
+    <div className="mb-5 flex items-center gap-4 rounded-2xl border border-ember/40 bg-ember-soft px-5 py-4">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-surface text-ember"><Lock size={16} /></div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold">Auto mode is off until you allow it</div>
+        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
+          {needsOk ? 'Classmate needs your OK to move the cursor, click, switch tabs and type for you. It only does that while a job you asked for is running, and pauses the moment you touch the mouse.' : 'You said yes.'}
+          {os.length > 0 && ` macOS also needs ${os.join(' and ')}: switch Classmate on in System Settings when it opens.`}
+        </div>
+      </div>
+      <button className={accent} disabled={busy} onClick={() => void allow()}>{busy ? 'Asking…' : needsOk ? 'Allow' : 'Turn on'}</button>
+    </div>
   );
 }
 
@@ -1311,7 +1346,7 @@ function Inbox({ state, openNote, go }: { state: State; openNote: (id: string) =
 }
 
 // ---------- Settings ----------
-type Perms = Record<'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers', string>;
+type Perms = Record<'control' | 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers', string>;
 const SECTIONS = [
   ['account', 'Account'],
   ['general', 'General'],
@@ -2065,6 +2100,7 @@ function SoundSettings({ state }: { state: State }) {
 }
 
 const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.ReactNode }> = {
+  control: { label: 'Use your mouse and keyboard', why: 'So Auto mode can move the cursor, click, switch tabs and type for you. Only when you ask it to do something on your screen. Auto mode stays off without it.', icon: <Keyboard size={15} /> },
   microphone: { label: 'Microphone', why: 'To hear “Hey Classmate” and your questions.', icon: <Mic size={15} /> },
   camera: { label: 'Camera', why: 'To look at your paper when you mention it or show it.', icon: <Camera size={15} /> },
   screen: { label: 'Screen & System Audio Recording', why: 'To see your screen when you ask, and during Auto mode. Classmate never records your computer’s audio.', icon: <Monitor size={15} /> },
@@ -2114,7 +2150,7 @@ function PermissionSettings({ platform }: { platform: string }) {
       </div>
       {permKeys(mac).map((k) => (
         <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={k === 'browsers' && p[k] === 'unknown' ? 'Open your browser (Chrome, Safari, Edge…), then click Check, and allow Classmate when macOS asks.' : PERM_TEXT[k].why}>
-          {p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
+          {k === 'control' && p[k] === 'granted' ? <span className="flex items-center gap-2"><Badge tone="success"><Check size={10} />On</Badge><button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => void invoke('permissions:revokeControl').then(refresh)}>Turn off</button></span> : p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
         </Row>
       ))}
       {mac && (['screen', 'accessibility'] as const).filter((k) => p[k] !== 'granted').map((k) => (

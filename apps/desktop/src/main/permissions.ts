@@ -1,9 +1,11 @@
-// Camera, microphone, screen, accessibility and (macOS) browser automation. macOS asks per permission; Windows asks for camera/mic in Settings
+// Camera, microphone, screen, accessibility, (macOS) browser automation, and the student's own yes to Classmate using
+// the mouse and keyboard ("control", every OS). macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
-import { app, BrowserWindow, desktopCapturer, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
+import { getState, update } from './store.ts';
 
-export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers';
+export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers' | 'control';
 
 // "browsers" (macOS only): Automation permission to ask Chrome/Safari/Edge/Brave/Arc for the address of the open page.
 // Auto mode's sign-in only types a saved password after checking that address (shared/vault.ts), so without this
@@ -83,6 +85,7 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       // Asked live every time (AXIsProcessTrusted is not cached), so flipping it on shows up straight away.
       accessibility: systemPreferences.isTrustedAccessibilityClient(false) ? 'granted' : 'denied',
       browsers: browsersAsked ? browsersCache.status : 'not-determined',
+      control: controlStatus(),
     };
   }
   if (process.platform === 'win32') {
@@ -92,12 +95,20 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       screen: 'granted',
       accessibility: 'granted',
       browsers: 'granted',
+      control: controlStatus(),
     };
   }
-  return { microphone: 'granted', camera: 'granted', screen: 'granted', accessibility: 'granted', browsers: 'granted' };
+  return { microphone: 'granted', camera: 'granted', screen: 'granted', accessibility: 'granted', browsers: 'granted', control: controlStatus() };
 }
 
 export async function requestPermission(kind: PermissionKind): Promise<PermissionStatus> {
+  // The student clicked Turn on / Allow next to "Use your mouse and keyboard": that click is the yes. On a Mac it's
+  // worthless without Accessibility (macOS drops every click and key), so ask for that straight after.
+  if (kind === 'control') {
+    setControl('allowed');
+    if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+    return 'granted';
+  }
   if (process.platform === 'darwin') {
     if (kind === 'microphone' || kind === 'camera') return (await systemPreferences.askForMediaAccess(kind)) ? 'granted' : 'denied';
     if (kind === 'accessibility') {
@@ -133,7 +144,7 @@ export async function missingPermissions(): Promise<PermissionKind[]> {
   const s = await permissionStatusLive();
   // Browsers counts as missing only before it's been asked, or when a browser said no: with no browser open there's
   // nothing to check, and that mustn't nag.
-  return (['microphone', 'camera', 'accessibility', 'screen', 'browsers'] as PermissionKind[]).filter((k) => (k === 'browsers' ? s.browsers === 'not-determined' || s.browsers === 'denied' : s[k] !== 'granted'));
+  return (['control', 'microphone', 'camera', 'accessibility', 'screen', 'browsers'] as PermissionKind[]).filter((k) => (k === 'browsers' ? s.browsers === 'not-determined' || s.browsers === 'denied' : s[k] !== 'granted'));
 }
 
 /** One button, all of them. Returns what is still missing afterwards (System Settings switches need the student). */
@@ -178,9 +189,56 @@ export async function resetPermission(kind: PermissionKind): Promise<boolean> {
  * Recording it can't see what it's doing. Returns what's missing, in words for the student, or null when ready.
  */
 export async function handsMissing(): Promise<string | null> {
+  if (!(await askForControl())) return CONTROL_DECLINED;
   if (process.platform !== 'darwin') return null;
   const s = await permissionStatusLive();
   const off = [s.accessibility !== 'granted' && 'Accessibility (so it can click and type)', s.screen !== 'granted' && 'Screen & System Audio Recording (so it can see your screen)'].filter(Boolean);
   if (!off.length) return null;
   return `Auto mode needs ${off.join(' and ')}. I opened Settings → Permissions: click Turn on and switch Classmate on in System Settings. Already on there? Restart Classmate once (Home has a button), and it'll pick it up.`;
+}
+
+// ---------- "Use your mouse and keyboard": the student's own yes, every OS ----------
+// macOS has Accessibility, but Windows and Linux let any app move the cursor and press keys without asking. So
+// Classmate asks for itself, once, before the first time it would touch the mouse or keyboard. A no keeps Auto mode,
+// chores and the reply's <keys>/<type> off, and every later try asks again: there is no way into Auto mode without it.
+// Turning it off again is one click (Settings → Permissions).
+const controlStatus = (): PermissionStatus => {
+  const v = getState().settings.handsControl;
+  return v === 'allowed' ? 'granted' : v === 'declined' ? 'denied' : 'not-determined';
+};
+const setControl = (v: 'allowed' | 'declined' | 'unasked') => update((s) => void (s.settings.handsControl = v));
+export const revokeControl = () => setControl('declined');
+
+export const CONTROL_DECLINED =
+  'Auto mode is off: Classmate needs your OK to use your mouse and keyboard. Click Allow when it asks, or turn on “Use your mouse and keyboard” in Settings → Permissions.';
+
+let asking: Promise<boolean> | null = null;
+/** True once the student said yes. Otherwise shows Classmate's own question (one at a time) and remembers the answer. */
+export function askForControl(): Promise<boolean> {
+  if (getState().settings.handsControl === 'allowed') return Promise.resolve(true);
+  asking ??= (async () => {
+    // Bring Classmate forward so the question isn't buried under the browser.
+    if (process.platform === 'darwin') app.focus({ steal: true });
+    const opts: Electron.MessageBoxOptions = {
+      type: 'question',
+      buttons: ['Allow', 'Don’t allow'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: 'Classmate',
+      message: 'Let Classmate use your mouse and keyboard?',
+      detail:
+        'Auto mode moves the cursor, clicks, switches tabs and types for you, only when you ask it to do something on your screen. ' +
+        'It pauses the moment you touch the mouse, you can stop it any time, and it never submits, sends, buys or deletes on its own.\n\n' +
+        'Without this, Auto mode stays off. You can turn it off any time in Settings → Permissions.',
+    };
+    // No parent window: a sheet on the small pill would be cut off. A free-standing box sits on top of everything.
+    const { response } = await dialog.showMessageBox(opts);
+    const yes = response === 0;
+    setControl(yes ? 'allowed' : 'declined');
+    // A Mac also needs Accessibility; ask for it now, while the student is here, instead of failing on the first click.
+    if (yes && process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+    return yes;
+  })().finally(() => (asking = null));
+  return asking;
 }
