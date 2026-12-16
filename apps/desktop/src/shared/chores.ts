@@ -69,7 +69,7 @@ function tabNumber(t: string): number | null {
   const num = t.match(new RegExp(`${lead}${TAB}(?: number)? #?(\\d{1,2})$`));
   if (num) {
     const n = Number(num[1]);
-    return n >= 1 && n <= 8 ? n : null;
+    return n >= 1 && n <= 9 ? n : null; // 9 is the rightmost tab in every browser, so "tab 9" means that too
   }
   const ord = t.match(new RegExp(`${lead}(\\w+) ${TAB}$`));
   if (!ord) return null;

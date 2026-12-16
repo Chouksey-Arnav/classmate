@@ -104,6 +104,9 @@ test('quickChore: jump to a tab by its number ("go to tab 3", "the second tab", 
   assert.equal(c('go to tab 4')?.id, 'tab-n');
   assert.equal(c('go to tab 4')?.done, 'Switched to tab 4');
   // Out of range or by name needs the model (Auto reads the tab titles).
+  assert.deepEqual(c('go to tab 9')?.combo, { mods: ['super'], key: '9' });
+  assert.equal(c('go to tab 9')?.done, 'Switched to the rightmost tab');
+  assert.equal(c('go to tab 0'), null);
   assert.equal(c('go to tab 12'), null);
   assert.equal(c('go to the canvas tab'), null);
   // "previous" / "last" stay the previous tab, as before.
