@@ -58,6 +58,7 @@ const DEFAULTS: State = {
     calendarTasks: true,
     layoutVersion: 7,
     browsersAsked: false,
+    handsControl: 'unasked',
     googleScopes: '',
     classroomSync: true,
     gmailSync: false,

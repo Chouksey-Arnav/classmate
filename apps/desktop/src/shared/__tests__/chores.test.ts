@@ -93,3 +93,22 @@ test('open: filler words and two-step requests never become an app name', async 
   assert.equal(parseDesktopIntent('open safari and go to khan academy').kind, 'act');
   assert.deepEqual(parseDesktopIntent('open a new tab and search for photosynthesis'), { kind: 'search', query: 'photosynthesis', site: 'google' });
 });
+
+test('quickChore: jump to a tab by its number ("go to tab 3", "the second tab", "the rightmost tab")', () => {
+  const c = (s: string, p = 'darwin') => quickChore(s, p);
+  assert.deepEqual(c('go to tab 3')?.combo, { mods: ['super'], key: '3' });
+  assert.deepEqual(c('switch to the second tab')?.combo, { mods: ['super'], key: '2' });
+  assert.deepEqual(c('first tab', 'win32')?.combo, { mods: ['ctrl'], key: '1' });
+  assert.deepEqual(c('go to the rightmost tab')?.combo, { mods: ['super'], key: '9' });
+  assert.equal(c('click on tab 4 in chrome')?.app, 'Google Chrome');
+  assert.equal(c('go to tab 4')?.id, 'tab-n');
+  assert.equal(c('go to tab 4')?.done, 'Switched to tab 4');
+  // Out of range or by name needs the model (Auto reads the tab titles).
+  assert.deepEqual(c('go to tab 9')?.combo, { mods: ['super'], key: '9' });
+  assert.equal(c('go to tab 9')?.done, 'Switched to the rightmost tab');
+  assert.equal(c('go to tab 0'), null);
+  assert.equal(c('go to tab 12'), null);
+  assert.equal(c('go to the canvas tab'), null);
+  // "previous" / "last" stay the previous tab, as before.
+  assert.equal(c('go to the last tab')?.id, 'prev-tab');
+});

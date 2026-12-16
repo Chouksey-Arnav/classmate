@@ -94,7 +94,10 @@ export async function connectCalendar(withClassroom: boolean | 'gmail' = false):
       if (pending === server) {
         server.close();
         pending = null;
-        reject(new Error('Google sign-in timed out. Try again.'));
+        // Google's own "Access blocked: Classmate has not completed the Google verification process" page (Error 403
+        // access_denied, the Google project is in Testing and this account isn't a test user) never redirects here,
+        // so a wait that runs out is usually that page.
+        reject(new Error('Google sign-in didn’t finish. If Google said “Access blocked”, Classmate’s Google sign-in is still in testing and your Google account isn’t on its list yet.'));
       }
     }, 180_000);
   });
