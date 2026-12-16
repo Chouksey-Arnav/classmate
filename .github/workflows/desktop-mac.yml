@@ -1,19 +1,27 @@
-# Builds the Classmate Mac app (.dmg) on GitHub's macOS runner. A DMG can't be built on Linux.
+# Builds Classmate for Mac (.dmg, on a macOS runner) and Windows (NSIS .exe, on a Windows runner), then publishes one
+# release with both. The file keeps its old name on purpose: the version is stamped from this workflow's run number,
+# and a renamed (new) workflow would start counting from 1 again, so installed apps would never see a newer version.
 #
 #  Any branch / pull request touching apps/desktop  -> build + test, DMGs attached to the run as artifacts (14 days).
 #  Push to main touching apps/desktop, or "Run workflow" -> also publishes a GitHub Release "desktop-v<version>"
 #  marked Latest, with stable file names. The landing page links to:
 #    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-arm64.dmg
 #    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-mac-x64.dmg
+#    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-win-x64.exe
+#    https://github.com/chouksey-arnav/classmate/releases/latest/download/Classmate-win-arm64.exe
 #  Every build is stamped <major>.<minor>.<run number> (major.minor from package.json), so each release is newer
 #  than the last. The release also carries classmate-update.json (version, file sizes, SHA-256s): installed apps
 #  read it from releases/latest every few hours, download the DMG for their chip, check it, and swap themselves in
 #  when the student quits or clicks "Restart to update" (src/main/updater.ts).
 #
-# The build is UNSIGNED (ad-hoc), so it needs no Apple account. macOS blocks the first launch: see the install steps
+# Windows: the installer is unsigned, so SmartScreen shows "Windows protected your PC" on first run (More info → Run
+# anyway). The windows job installs it silently, opens it, updates it over itself the way the app does, and
+# uninstalls it, so a broken installer never ships. A Windows failure never holds back the Mac release.
+#
+# The Mac build is UNSIGNED (ad-hoc), so it needs no Apple account. macOS blocks the first launch: see the install steps
 # on the landing page (#install). Once there's a Developer ID, switch the build step to `npm run dist:mac` with the
 # CSC_LINK / CSC_KEY_PASSWORD / APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID secrets.
-name: Desktop (macOS DMG)
+name: Desktop (macOS DMG + Windows installer)
 
 # The desktop app also imports pure modules from apps/mobile/src/lib (dates, Pomodoro, voice, rich answers): a change
 # there changes the app, so it must build and ship a release too, or installed apps never get it.
@@ -171,29 +179,6 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          tag="desktop-v$version"
-          notes="Classmate for Mac $version (test build, not notarized).
-
-          - Apple Silicon (M1 and newer): Classmate-mac-arm64.dmg
-          - Intel: Classmate-mac-x64.dmg
-
-          First launch: open the DMG, drag Classmate to Applications, open it once, then System Settings → Privacy & Security → Open Anyway.
-          Built from ${GITHUB_SHA::7}."
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json --clobber
-            gh release edit "$tag" --notes "$notes" --latest
-          else
-            gh release create "$tag" dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json \
-              --target "$GITHUB_SHA" --title "Classmate for Mac $version" --notes "$notes" --latest
-          fi
-
   # The Apple Silicon app must start on a real Apple Silicon Mac, the same 15-second check as above. Separate so a
   # shortage of these runners never holds back the build or a release; it reports as its own check.
   arm64-launch:
@@ -220,4 +205,189 @@ jobs:
             echo "Classmate (Apple Silicon) is running after 15s"; kill "$pid" || true
           else
             echo "Classmate exited during startup:"; cat "$RUNNER_TEMP/launch.log"; exit 1
+          fi
+
+  # The Windows installers (x64 + ARM64), checked on a real Windows machine: silent install, open, update over itself
+  # the way the app's updater does it (src/main/updater.ts: /S --updated --force-run), uninstall.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Stamp the version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          version="$base.${{ github.run_number }}"
+          npm pkg set version="$version"
+          echo "Building Classmate $version"
+
+      - name: Build the installers (x64 + ARM64, unsigned)
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CLASSMATE_BACKEND_URL: ${{ vars.CLASSMATE_BACKEND_URL }}
+          CLASSMATE_API_URL: ${{ vars.CLASSMATE_API_URL }}
+          CLASSMATE_GOOGLE_CLIENT_ID: ${{ vars.CLASSMATE_GOOGLE_CLIENT_ID }}
+          CLASSMATE_GOOGLE_CLIENT_SECRET: ${{ secrets.CLASSMATE_GOOGLE_CLIENT_SECRET }}
+
+      - name: Check the installers exist
+        run: |
+          set -euo pipefail
+          for arch in x64 arm64; do
+            f="dist/Classmate-win-$arch.exe"
+            test -s "$f" || { echo "missing $f"; ls -la dist; exit 1; }
+          done
+          ls -la dist/*.exe
+
+      - name: Install, open, update, uninstall (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Resolve-Path 'dist/Classmate-win-x64.exe'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Classmate'
+          $exe = Join-Path $dir 'Classmate.exe'
+          function Running { @(Get-Process -Name 'Classmate' -ErrorAction SilentlyContinue).Count -gt 0 }
+
+          # 1. Silent per-user install (no admin, the same as a student double-clicking it and pressing Next).
+          $p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+          if (-not (Test-Path $exe)) { Get-ChildItem $dir -ErrorAction SilentlyContinue; throw "no Classmate.exe in $dir" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Classmate.lnk'))) { Write-Warning 'no Start menu shortcut' }
+
+          # 2. It must start and still be running 20 s later (no crash on a missing DLL, a bad asar, a native module).
+          Start-Process -FilePath $exe
+          Start-Sleep -Seconds 20
+          if (-not (Running)) { throw 'Classmate exited during startup' }
+          Write-Host 'Classmate is running after 20s'
+
+          # 3. Update over the running copy exactly as the app does, then it must be running again.
+          $p = Start-Process -FilePath $installer -ArgumentList '/S', '--updated', '--force-run' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "update install exited $($p.ExitCode)" }
+          Start-Sleep -Seconds 15
+          if (-not (Running)) { throw 'Classmate did not reopen after the update' }
+          Write-Host 'update over the running app OK'
+
+          # 4. Uninstall: no process left, program folder gone, the student's data in %APPDATA% kept.
+          Get-Process -Name 'Classmate' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $un = Join-Path $dir 'Uninstall Classmate.exe'
+          if (-not (Test-Path $un)) { throw "no uninstaller at $un" }
+          $p = Start-Process -FilePath $un -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstaller exited $($p.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $exe) { throw 'Classmate.exe is still there after uninstall' }
+          if (Running) { throw 'a Classmate process is still running after uninstall' }
+          if (-not (Test-Path (Join-Path $env:APPDATA 'Classmate'))) { Write-Warning 'no user data folder was created during the run' }
+          Write-Host 'install / open / update / uninstall OK'
+
+      - name: Write the Windows part of the update feed
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const win = {};
+            for (const arch of ["x64", "arm64"]) {
+              const file = `Classmate-win-${arch}.exe`, buf = fs.readFileSync(`dist/${file}`);
+              win[arch] = { file, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+            }
+            fs.writeFileSync("dist/win-update.json", JSON.stringify({ version: require("./package.json").version, win }, null, 2));
+          '
+          cat dist/win-update.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Classmate-windows
+          path: |
+            apps/desktop/dist/Classmate-win-x64.exe
+            apps/desktop/dist/Classmate-win-arm64.exe
+            apps/desktop/dist/win-update.json
+          retention-days: 14
+          if-no-files-found: error
+
+  # One release with everything that built. The Mac DMGs are required; the Windows installers join when their job
+  # passed (a Windows failure never blocks a Mac release, it just leaves Windows on the previous version).
+  release:
+    needs: [dmg, windows]
+    if: always() && needs.dmg.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Classmate-mac-dmg
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        if: needs.windows.result == 'success'
+        with:
+          name: Classmate-windows
+          path: dist
+
+      - name: Merge the update feed
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const feed = JSON.parse(fs.readFileSync("dist/classmate-update.json", "utf8"));
+            if (fs.existsSync("dist/win-update.json")) {
+              const w = JSON.parse(fs.readFileSync("dist/win-update.json", "utf8"));
+              if (w.version !== feed.version) throw new Error(`version mismatch: mac ${feed.version}, windows ${w.version}`);
+              feed.win = w.win;
+            }
+            fs.writeFileSync("dist/classmate-update.json", JSON.stringify(feed, null, 2));
+          '
+          cat dist/classmate-update.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./dist/classmate-update.json').version")
+          tag="desktop-v$version"
+          files=(dist/Classmate-mac-arm64.dmg dist/Classmate-mac-x64.dmg dist/classmate-update.json)
+          win_line="- Windows: this build didn't pass its checks, so these are the installers from the last release that did."
+          if [ ! -f dist/Classmate-win-x64.exe ]; then
+            # Keep the site's .../releases/latest/download/Classmate-win-*.exe links working: carry the last good
+            # installers over. The feed gets no win block, so installed Windows apps aren't offered an "update" to them.
+            prev=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+            if [ -n "$prev" ]; then gh release download "$prev" -D dist -p 'Classmate-win-*.exe' --clobber || true; fi
+          fi
+          if [ -f dist/Classmate-win-x64.exe ] && [ -f dist/win-update.json ]; then
+            files+=(dist/Classmate-win-x64.exe dist/Classmate-win-arm64.exe)
+            win_line="- Windows 10/11 (most PCs): Classmate-win-x64.exe · Windows on ARM (Snapdragon): Classmate-win-arm64.exe"
+          elif [ -f dist/Classmate-win-x64.exe ]; then
+            files+=(dist/Classmate-win-*.exe)
+          else
+            win_line="- Windows: not in this release yet."
+          fi
+          notes="Classmate $version (test build, not notarized or code-signed).
+
+          - Mac, Apple Silicon (M1 and newer): Classmate-mac-arm64.dmg · Intel: Classmate-mac-x64.dmg
+          $win_line
+
+          Mac first launch: open the DMG, drag Classmate to Applications, open it once, then System Settings → Privacy & Security → Open Anyway.
+          Windows first launch: if you see \"Windows protected your PC\", click More info → Run anyway.
+          Built from ${GITHUB_SHA::7}."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --notes "$notes" --latest
+          else
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "Classmate $version" --notes "$notes" --latest
           fi

@@ -2,7 +2,9 @@
 
 export type UpdateArch = 'arm64' | 'x64';
 export interface UpdateAsset { file: string; sha256: string; size: number }
-export interface UpdateManifest { version: string; notes: string; mac: Partial<Record<UpdateArch, UpdateAsset>> }
+/** mac: DMGs (Classmate-mac-<arch>.dmg). win: NSIS installers (Classmate-win-<arch>.exe), added Dec 15; older Mac
+ *  apps ignore the win block, so one feed serves both. */
+export interface UpdateManifest { version: string; notes: string; mac: Partial<Record<UpdateArch, UpdateAsset>>; win: Partial<Record<UpdateArch, UpdateAsset>> }
 
 const SEMVER = /^(\d{1,6})\.(\d{1,6})\.(\d{1,9})$/;
 
@@ -21,7 +23,7 @@ export function isNewer(candidate: string, current: string): boolean {
   return false;
 }
 
-const FILE = /^Classmate-mac-(arm64|x64)\.dmg$/;
+const FILES = { mac: /^Classmate-mac-(arm64|x64)\.dmg$/, win: /^Classmate-win-(arm64|x64)\.exe$/ } as const;
 const SHA = /^[0-9a-f]{64}$/;
 const MAX = 600 * 1024 * 1024;
 
@@ -30,19 +32,29 @@ export function parseManifest(raw: unknown): UpdateManifest | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.version !== 'string' || !parseVersion(r.version)) return null;
-  const mac = (r.mac ?? {}) as Record<string, unknown>;
-  const out: UpdateManifest = { version: r.version.replace(/^v/, ''), notes: typeof r.notes === 'string' ? r.notes.slice(0, 2000) : '', mac: {} };
-  for (const arch of ['arm64', 'x64'] as const) {
-    const a = mac[arch] as Record<string, unknown> | undefined;
-    if (!a) continue;
-    const file = String(a.file ?? '');
-    const sha256 = String(a.sha256 ?? '').toLowerCase();
-    const size = Number(a.size);
-    const m = FILE.exec(file);
-    if (!m || m[1] !== arch || !SHA.test(sha256) || !Number.isInteger(size) || size <= 0 || size > MAX) return null;
-    out.mac[arch] = { file, sha256, size };
+  const out: UpdateManifest = { version: r.version.replace(/^v/, ''), notes: typeof r.notes === 'string' ? r.notes.slice(0, 2000) : '', mac: {}, win: {} };
+  for (const os of ['mac', 'win'] as const) {
+    const block = (r[os] ?? {}) as Record<string, unknown>;
+    if (typeof block !== 'object' || block === null) return null;
+    for (const arch of ['arm64', 'x64'] as const) {
+      const a = block[arch] as Record<string, unknown> | undefined;
+      if (!a) continue;
+      const file = String(a.file ?? '');
+      const sha256 = String(a.sha256 ?? '').toLowerCase();
+      const size = Number(a.size);
+      const m = FILES[os].exec(file);
+      if (!m || m[1] !== arch || !SHA.test(sha256) || !Number.isInteger(size) || size <= 0 || size > MAX) return null;
+      out[os][arch] = { file, sha256, size };
+    }
   }
-  return Object.keys(out.mac).length ? out : null;
+  return Object.keys(out.mac).length || Object.keys(out.win).length ? out : null;
+}
+
+/** The download for this computer, or null when the release has none for it. */
+export function assetFor(m: UpdateManifest, platform: string, arch: string): UpdateAsset | null {
+  const a: UpdateArch = arch === 'arm64' ? 'arm64' : 'x64';
+  const block = platform === 'darwin' ? m.mac : platform === 'win32' ? m.win : null;
+  return block?.[a] ?? null;
 }
 
 /** Where the DMG for a manifest lives: pinned to the version's own release, never "latest" (no race with a newer publish). */

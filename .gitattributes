@@ -1,0 +1,12 @@
+# Every text file is checked out with LF line endings, on Windows too. Tests compare prompt text byte-for-byte
+# between the desktop app and the server copy, and the Windows CI runner (core.autocrlf=true) turned them into CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webm binary
+*.mp4 binary
+*.wasm binary
+*.onnx binary
+*.ico binary
+*.icns binary
+*.tiff binary

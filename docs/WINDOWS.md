@@ -1,7 +1,12 @@
 # Classmate for Windows: plan
 
-Status (Dec 13, 2026): the code is cross-platform by design but **has never run on a real Windows PC**. Treat every
-row marked "untested" as broken until someone has clicked through it on Windows 11.
+Status (Dec 15, 2026): Windows builds ship. Every push builds `Classmate-win-x64.exe` and `Classmate-win-arm64.exe`
+(NSIS, per-user, unsigned) in the `windows` job of `.github/workflows/desktop-mac.yml`, which on a real Windows Server
+2025 runner installs it silently, checks it is still running after 20 s, updates it over the running copy the way the
+app's updater does (`/S --updated --force-run`), and uninstalls it. Merges to main publish both installers in the same
+GitHub Release as the DMGs, and the landing page offers them to visitors on Windows.
+What CI can't prove: the mic, "Hey Classmate", the camera, hands (SendInput/UI Automation) and how it looks at
+125–150 % scaling. Those still need a person on a Windows 11 PC: the checklist below.
 
 ## What already works the same on Windows (no new code)
 | Piece | Why it carries over |
@@ -18,21 +23,20 @@ row marked "untested" as broken until someone has clicked through it on Windows 
 | Cursor/keyboard ("hands") | `apps/desktop/src/main/hands/win.ts`: one long-lived PowerShell hosting a C# helper (SendInput, UI Automation) | Antivirus/Defender flagging an Add-Type PowerShell process; typing into apps running as admin is impossible (UIPI); per-monitor DPI coordinates (`screen.ts` converts DIP → physical) |
 | Browser tab URL for "save this link" / vault host check | UI Automation in `win.ts` | Chrome/Edge/Arc address bar names differ by version; vault must refuse when it can't read the host (already the rule) |
 | Permissions | `permissions.ts`: Windows only gates mic/camera (Settings → Privacy) | Screen capture and input need no prompt; the Home banner must not show "Screen recording" / "Accessibility" on Windows (they report `granted`) |
-| Installer | `electron-builder --win` → NSIS, per-user, choose directory | Unsigned → SmartScreen "Windows protected your PC". Needs a code-signing cert (EV clears SmartScreen fastest) |
+| Installer | `npm run dist:win` → one NSIS installer per chip (`Classmate-win-<arch>.exe`), per-user, choose directory, Start menu + desktop shortcut. `build/afterPack.cjs` drops the other chip's onnxruntime (~70 MB) | Unsigned → SmartScreen "Windows protected your PC" (More info → Run anyway). Needs a code-signing cert (EV clears SmartScreen fastest) |
+| Self-update | `src/main/updater.ts`: same `classmate-update.json` feed (its `win` block), SHA-256 checked, then the installer runs `/S --updated` as Classmate quits | Tested in CI (update over a running copy); a downloaded file has no Mark-of-the-Web, so no SmartScreen prompt on updates |
 
 ## What needs designing or building
-1. **Pill placement.** macOS: bottom-middle above the Dock. Windows: the taskbar can be on any edge and auto-hide.
-   Use `screen.getPrimaryDisplay().workArea` (already done in `windows.ts` `anchor()`), but test taskbar-left/top
-   and auto-hide; default to `bottom-right` on Windows, matching where the system tray lives.
+1. **Pill placement.** Done: top-middle like the Mac, sliding down out of the top edge of the work area (below a
+   taskbar at the top, if there is one); `awakeTop` in `src/shared/pillMotion.ts`. Bottom placements still work.
+   Test taskbar-left/top and auto-hide on a real PC.
 2. **Shortcuts.** Alt+Shift+Space is free on Windows; Ctrl+Alt+Esc is the stop key (Ctrl+Alt+Del can't be caught).
    Copy already switches on `platform === 'darwin'`. Check Windows' own Win+Alt+Space / PowerToys Run clashes.
 3. **Tray instead of menu bar.** Electron's Tray works; give it a 16/32 px `.ico` and a left-click = open behaviour.
-4. **Auto-update.** The Mac self-updater (`updater.ts`) replaces an ad-hoc-signed .app. On Windows use
-   electron-updater's NSIS flow with a GitHub Releases feed once builds are signed; until then, show "download the
-   new version" instead of silently replacing the exe.
-5. **CI.** Add `desktop-win.yml` on `windows-2025`: `npm ci`, typecheck, test, `npm run dist:win`, upload the
-   installer. Add a smoke job that launches the app with the voice self-test (Chromium's fake-audio flags work on
-   Windows too) so hearing is proven on every PR.
+4. **Auto-update.** Done without electron-updater: `updater.ts` downloads the installer named in the feed's `win`
+   block, checks size + SHA-256, and runs it silently on quit / "Restart to update".
+5. **CI.** Done (`windows` job; it lives in `desktop-mac.yml` so it shares the run number the version is stamped
+   from). Still to add: the voice self-test on the Windows runner (Chromium's fake-audio flags work there too).
 6. **Fonts and look.** Inter isn't bundled (`index.css` falls back to Segoe UI on Windows, SF on Mac), so metrics
    differ: check the pill and sidebar don't wrap, or bundle Inter for both. Turn off `titleBarStyle: 'hiddenInset'` (already Mac-only) and check the custom drag regions.
 7. **Auto mode on Windows.** The model is told the OS (`context.ts`); key combos map through `shared/keys.ts`
@@ -52,7 +56,7 @@ row marked "untested" as broken until someone has clicked through it on Windows 
 - [ ] Uninstall leaves no running process; reinstall keeps `%APPDATA%\Classmate` data
 
 ## Order of work
-1. CI job that builds the installer + voice self-test (cheap, catches packaging mistakes).
+1. ~~CI job that builds the installer~~ (done Dec 15); voice self-test on Windows still to add.
 2. One person, one VM, the checklist above; file every failure.
 3. Fix hands/placement issues found.
 4. Code signing + auto-update.

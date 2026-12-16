@@ -492,3 +492,15 @@ text it wrote where the cursor is (`<type>`, pasted at once), or start an on-scr
 no "Run this on Auto?" card: they already asked). `<auto>` stays for *offering* a job they didn't ask for. Same gates
 as Auto: Accessibility, the hands-off apps, never typing a saved password, and no quit/lock/log-out/delete shortcuts
 (`shared/quickHands.ts`). The never-submit/send/buy/delete rule for Auto runs is unchanged.
+
+## The pill comes out of the top edge; Windows ships (Dec 15)
+The student said the pill "pops" and closing it just snapped away. Cause: the pill window resized in the same frame
+its content changed, so nothing could animate. Now the window takes its awake size first, the pill slides down out
+of the top edge of the screen (on a notched Mac, out from behind the notch) and widens with a small spring, and on
+close the words fade first, it narrows and lifts back out the top; the window only shrinks once that has played
+(`shared/pillMotion.ts`). Reduced motion gets a plain fade. Closing the app window fades it and sinks it a few points;
+quitting fades every window together (`main/fade.ts`). Idea taken from how the notch capsule in the Jarvis showcase
+behaves (watched, not copied: it's AGPL).
+Windows: one unsigned NSIS installer per chip, per-user (no admin), offered by the landing page on a PC. CI installs,
+opens, updates and uninstalls it on a real Windows runner before it's released; the same update feed carries it.
+Copy says "test build" and tells the student how to get past SmartScreen until there's a signing certificate.

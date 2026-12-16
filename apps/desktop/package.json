@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test --experimental-strip-types src/shared/__tests__/*.test.ts",
     "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never && electron-builder --win --arm64 --publish never",
     "dist:mac:unsigned": "npm run build && electron-builder --mac --publish never --config build/unsigned.cjs",
     "ort": "node scripts/copy-ort.mjs"
   },
@@ -57,6 +57,7 @@
       "resources/**",
       "node_modules/onnxruntime-node/bin/**"
     ],
+    "afterPack": "build/afterPack.cjs",
     "mac": {
       "target": [
         {
@@ -88,14 +89,11 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
+          "target": "nsis"
         }
       ],
       "icon": "resources/icon.png",
+      "artifactName": "Classmate-win-${arch}.${ext}",
       "files": [
         "!node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**"
       ]
@@ -103,7 +101,14 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Classmate-win-${arch}.${ext}",
+      "shortcutName": "Classmate",
+      "uninstallDisplayName": "Classmate",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     },
     "linux": {
       "target": [

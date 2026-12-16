@@ -68,36 +68,36 @@ const FAQ: [string, string][] = [
   ],
   [
     'Do I need an AI key?',
-    'For now, yes. A Claude key (from console.anthropic.com) unlocks everything. A Gemini key works for questions, but not for Auto mode or on-screen help. Both companies only let adults (18+) hold a key, so if you’re under 18, a parent or guardian sets it up. You pay that company for what you use. The key is encrypted with your Mac’s keychain and goes only to them.',
+    'For now, yes. A Claude key (from console.anthropic.com) unlocks everything. A Gemini key works for questions, but not for Auto mode or on-screen help. Both companies only let adults (18+) hold a key, so if you’re under 18, a parent or guardian sets it up. You pay that company for what you use. The key is encrypted on your computer and goes only to them.',
   ],
   [
     'Who sees what I tell it?',
-    'Your notes, tasks, links and memory stay on your Mac. A question, plus a screenshot or photo if you asked it to look, goes to the AI company behind your key, only to answer you. “Hey Classmate” listening runs on your Mac and sends nothing. Classmate doesn’t sell your data or show ads.',
+    'Your notes, tasks, links and memory stay on your computer. A question, plus a screenshot or photo if you asked it to look, goes to the AI company behind your key, only to answer you. “Hey Classmate” listening runs on your computer and sends nothing. Classmate doesn’t sell your data or show ads.',
   ],
   [
     'Does it store my passwords?',
-    'Only if you add one in the Logins tab, and that’s off until you do. Passwords are encrypted by your Mac’s keychain, never shown to the AI, and filled only on the exact https site you saved. Check your school’s rules before saving a school login.',
+    'Only if you add one in the Logins tab, and that’s off until you do. Passwords are encrypted by your Mac’s keychain (on Windows, by Windows’ own data protection), never shown to the AI, and filled only on the exact https site you saved. Check your school’s rules before saving a school login.',
   ],
   [
     'Which permissions does it ask for, and why?',
     'Microphone for “Hey Classmate”. Screen Recording to look at your screen when you ask. Accessibility to click and type for you. Camera only when you show it paper. Skip any of them and the rest still works.',
   ],
-  ['Windows? iPhone?', 'Windows is next. An iPhone version is in testing. Right now, Classmate is for Mac.'],
+  ['Windows? iPhone?', 'Windows 10 and 11 have a free test build: the download button gives you the installer when you open this page on a PC. An iPhone version is in testing.'],
 ];
 
 const INSTALL: { title: string; body: ReactNode }[] = [
-  { title: 'Download and drag', body: 'Open the .dmg and drag Classmate into Applications.' },
+  { title: 'Download and drag', body: 'Mac: open the .dmg and drag Classmate into Applications. Windows: run the installer and press Next.' },
   {
     title: 'Open it once, then allow it',
     body: (
       <>
         macOS blocks the first open because this test build isn’t notarized yet. Click <b>Done</b>, then go to <b>System Settings → Privacy &amp; Security</b>, scroll
-        down and click <b>Open Anyway</b>.
+        down and click <b>Open Anyway</b>. On Windows, if you see “Windows protected your PC”, click <b>More info → Run anyway</b>.
       </>
     ),
   },
   { title: 'Add your AI key', body: 'Paste a Claude key when Classmate asks (it powers Auto mode and on-screen help; a Gemini key covers questions only). Under 18? A parent or guardian sets this up.' },
-  { title: 'Say “Hey Classmate”', body: 'Or press ⌥⇧Space. Turn on the wake word in Settings → Voice, and allow only the permissions for features you want.' },
+  { title: 'Say “Hey Classmate”', body: 'Or press ⌥⇧Space (Alt+Shift+Space on Windows). Turn on the wake word in Settings → Voice, and allow only the permissions for features you want.' },
 ];
 
 export default function Home() {
@@ -142,7 +142,7 @@ export default function Home() {
           <section className="hero">
             <a className="announce" href="#install">
               <span className="dot" aria-hidden />
-              Free test build for Mac
+              Free test build for Mac and Windows
               <b>
                 How to install <span aria-hidden>›</span>
               </b>
@@ -166,7 +166,7 @@ export default function Home() {
             <div className="head reveal">
               <h2>Everything happens in the app. Ask out loud, or just press a key.</h2>
               <p className="sub">
-                The website is just the front door. Classmate runs on your Mac, sees your screen when you ask, works with your apps, and keeps your notes and tasks on your
+                The website is just the front door. Classmate runs on your computer, sees your screen when you ask, works with your apps, and keeps your notes and tasks on your
                 computer.
               </p>
             </div>
@@ -280,7 +280,7 @@ export default function Home() {
 
           <section className="ready reveal" id="get">
             <h2>Your study companion, ready.</h2>
-            <p className="sub">Download Classmate for Mac. It’s free while it’s in testing.</p>
+            <p className="sub">Download Classmate for Mac or Windows. It’s free while it’s in testing.</p>
             <Download />
           </section>
         </div>

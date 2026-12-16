@@ -6,7 +6,7 @@
 //  - needs to see your paper? it opens the camera and snaps when the page is steady (shared/vision.ts, <look>);
 //  - a multi-step job? it offers Auto mode, out loud and as a notification, and waits for "yes";
 //  - links, searches and calendar events it was asked for happen straight away (shared/actions.ts).
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, ChevronDown, ChevronUp, Clock3, ImagePlus, Mic, Monitor, Pause, Play, Square, X } from 'lucide-react';
 import { ClassmateMarkSeal } from '../brand/components/StepSettlementStage.tsx';
@@ -16,6 +16,7 @@ import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
 import { routineFor } from '../../shared/assist.ts';
+import { contentMotion, passesThrough, pillMotion } from '../../shared/pillMotion.ts';
 import { isSmallChore } from '../../shared/chores.ts';
 import { wantsLinks } from '../../shared/linksNote.ts';
 import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance.ts';
@@ -122,6 +123,36 @@ export function Presence() {
   /** The Auto run the student folded away with X: it keeps working, the pill just stops covering the screen. */
   const [foldedRun, setFoldedRun] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  // ----- coming and going (shared/pillMotion.ts) -----
+  /** How far below the window's top edge the awake pill sits (main sends it: the menu bar + a gap on a Mac). */
+  const [inset, setInset] = useState(0);
+  useEffect(() => on('presence:inset', (v: unknown) => setInset(typeof v === 'number' && v >= 0 ? v : 0)), []);
+  const reducedMotion = !!useReducedMotion();
+  /** The pill is folding away: the window keeps its awake size until the animation has finished. */
+  const [leaving, setLeaving] = useState(false);
+  const [wasExpanded, setWasExpanded] = useState(false);
+  /** Hide the window once the fold has played (the icon is off), instead of cutting the animation short. */
+  const hideAfterFold = useRef(false);
+  /** Whether the pill is on screen or on its way out, as of the last render (read from callbacks). */
+  const stageRef = useRef(false);
+  const passRef = useRef(false);
+  const pass = useCallback((v: boolean) => {
+    if (passRef.current === v) return;
+    passRef.current = v;
+    void invoke('presence:passThrough', { on: v }).catch(() => {});
+  }, []);
+  const endFold = useCallback(() => {
+    setLeaving(false);
+    if (hideAfterFold.current) {
+      hideAfterFold.current = false;
+      void invoke('window:hide');
+    }
+  }, []);
+  /** Hides the window after the fold, or now when nothing is showing. */
+  const hideSoon = () => {
+    if (stageRef.current) hideAfterFold.current = true;
+    else void invoke('window:hide');
+  };
   const openRef = useRef(open);
   openRef.current = open;
   const [platform, setPlatform] = useState('darwin');
@@ -726,16 +757,27 @@ export function Presence() {
     setLevel(0);
     setTranscribing(false);
     hush();
-    if (!settingsRef.current?.showOrb) void invoke('window:hide');
+    if (!settingsRef.current?.showOrb) hideSoon();
   }
   useEffect(() => {
     if (!open || busyish) return;
     const t = window.setTimeout(() => {
       setOpen(false);
-      if (!settingsRef.current?.showOrb) void invoke('window:hide');
+      if (!settingsRef.current?.showOrb) hideSoon();
     }, LINGER_MS);
     return () => window.clearTimeout(t);
   }, [open, busyish]);
+
+  // If the exit animation never reports back (interrupted), still shrink the window and hide on time.
+  useEffect(() => {
+    if (!leaving) return;
+    const t = window.setTimeout(endFold, pillMotion(settings?.orbPlacement ?? 'top-center', inset, reducedMotion).exitMs + 200);
+    return () => window.clearTimeout(t);
+  }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Resting: the icon lives in the menu bar itself, so it must take every click again.
+  useEffect(() => {
+    if (!leaving && !wasExpanded) pass(false);
+  }, [leaving, wasExpanded, pass]);
 
   // ----- keyboard -----
   // Esc works from any app (main grabs it system-wide only while Classmate is busy; see armEscape in main/index.ts).
@@ -884,9 +926,29 @@ export function Presence() {
   // Top of the screen (the default): a tiny icon in the menu bar at rest; awake, the pill comes first and answers open below it.
   const atTop = settings.orbPlacement === 'top-center';
   const tip = (t: string | null) => () => setHint(t);
+  // Folding starts this render, so the window never gets a frame at the small size while the pill is still out.
+  if (expanded !== wasExpanded) {
+    setWasExpanded(expanded);
+    setLeaving(!expanded);
+  }
+  const stage = expanded || leaving || wasExpanded;
+  stageRef.current = stage;
+  const topInset = atTop ? Math.max(inset, 6) : 0;
+  const motionFor = pillMotion(settings.orbPlacement, topInset, reducedMotion);
+  const inner = contentMotion(reducedMotion);
 
   return (
-    <div ref={rootRef} className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} ${atTop && !expanded ? 'p-0.5' : 'gap-2 p-1.5'}`} onMouseEnter={() => setHover(true)} onMouseLeave={() => (setHover(false), setHint(null))} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div
+      ref={rootRef}
+      className={`inline-flex flex-col ${settings.orbPlacement === 'bottom-right' ? 'items-end' : 'items-center'} ${atTop && !stage ? 'p-0.5' : 'gap-2 p-1.5'}`}
+      style={atTop && (stage || !mac) ? { paddingTop: topInset } : undefined}
+      onMouseEnter={() => setHover(true)}
+      onMouseMove={(e) => atTop && stage && pass(passesThrough(e.clientY, topInset, platform))}
+      onMouseLeave={() => (setHover(false), setHint(null), pass(false))}
+      onPaste={onPaste}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+    >
       <AnimatePresence initial={false}>
         {expanded && (cam || card || (detail && lastAnswer)) && (
           <motion.div
@@ -922,15 +984,17 @@ export function Presence() {
         )}
       </AnimatePresence>
 
-      {expanded ? (
+      <AnimatePresence initial={false} onExitComplete={endFold}>
+        {expanded && (
         <motion.div
-          layout
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-          style={{ width: PILL_W }}
-          className={`hub flex h-[52px] items-center gap-2 rounded-full pl-2 pr-1.5 text-ink ${atTop ? 'order-1' : ''}`}
+          key="pill"
+          initial={motionFor.initial}
+          animate={motionFor.animate}
+          exit={motionFor.exit}
+          style={{ width: PILL_W, transformOrigin: atTop ? '50% 0%' : '50% 100%' }}
+          className={`hub flex h-[52px] items-center rounded-full pl-2 pr-1.5 text-ink ${atTop ? 'order-1' : ''}`}
         >
+          <motion.div className="flex w-full min-w-0 items-center gap-2" initial={inner.initial} animate={inner.animate} exit={inner.exit}>
           <Orb size={36} state={capturing ? 'listening' : chat.busy && !lastAnswer?.text ? 'thinking' : speaking ? 'speaking' : 'idle'} level={capturing ? 0 : level} armed={wake === 'armed'} onClick={startTyping} label="Type a question" onHover={tip(`Type a question · or say “Hey Classmate”`)} />
           <div className="min-w-0 flex-1">
             {capturing ? (
@@ -985,16 +1049,19 @@ export function Presence() {
             )}
             <Icon label="Close" onHover={tip('Fold away · Esc')} onClick={collapse}><X size={15} /></Icon>
           </div>
+          </motion.div>
         </motion.div>
-      ) : (
-        <div className="flex items-center gap-2">
+        )}
+      </AnimatePresence>
+      {!stage && (
+        <motion.div className="flex items-center gap-2" initial={reducedMotion ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}>
           {pomodoroOn && !atTop && <PomodoroChip state={state} />}
           {boot !== 'off' ? (
             <div className={`hub grid place-items-center rounded-full ${atTop ? 'h-5 px-1.5' : 'h-11 px-3'}`} aria-hidden>
               <WakeLogoRibbon phase={boot === 'open' ? 'listening' : 'dormant'} audioLevel={0.55} surfaceTone="obsidian" className={atTop ? 'h-4 w-[44px]' : 'h-8 w-[84px]'} />
             </div>
           ) : <Orb size={atTop ? 20 : 44} state="idle" armed={wake === 'armed'} level={0} onClick={startTyping} label={`Classmate · say “Hey Classmate” or press ${shortcut}`} />}
-        </div>
+        </motion.div>
       )}
 
       {expanded && (pomodoroOn || (activeRun && !hands)) && (

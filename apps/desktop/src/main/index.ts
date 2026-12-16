@@ -42,6 +42,7 @@ import { handsMissing, missingPermissions, permissionStatusLive, requestAll, scr
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
+import { fadeOnQuit } from './fade.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { setRemoteTaskHook } from './sync.ts';
@@ -54,7 +55,7 @@ import { clashes, doubleTapMod, isDoubleTap, shortcutHowTo, SHORTCUTS, validAcce
 import { tapsSupported, tapStatus, watchTaps } from './modTaps.ts';
 import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
-import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, reassertFloating, sendTo, setPlacement, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
+import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, presencePassThrough, reassertFloating, sendTo, setPlacement, surfaces, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
 import { typingFocus } from '../shared/typingFocus.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
@@ -1285,6 +1286,7 @@ function registerIpc() {
     for (const a of agents.values()) a.stop();
   });
   handle('presence:size', ({ width, height }: { width: number; height: number }) => sizePresence(width, height));
+  handle('presence:passThrough', ({ on }: { on?: boolean } = {}) => presencePassThrough(!!on));
   handle('presence:focus', ({ focus }: { focus?: boolean } = {}) => {
     const w = presence();
     if (!w.isVisible()) placePresence();
@@ -1787,6 +1789,9 @@ app.whenReady().then(async () => {
   });
   startAccountSync();
 });
+
+// Quitting fades every window on screen together (fade.ts). The hidden ears window is never visible, so it's skipped.
+fadeOnQuit(() => surfaces());
 
 app.on('window-all-closed', () => {
   /* stays in the menu bar / tray */
