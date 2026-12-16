@@ -15,6 +15,7 @@ import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
 import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { openLane } from '../../shared/openLane.ts';
 import { routineFor } from '../../shared/assist.ts';
 import { contentMotion, passesThrough, pillMotion } from '../../shared/pillMotion.ts';
 import { isSmallChore } from '../../shared/chores.ts';
@@ -570,7 +571,11 @@ export function Presence() {
       // Auto is working: talking to Classmate talks to the job. "How's it going?" gets where it's at; anything else
       // ("use the other tab", "skip number 4") goes to the agent, which reads it before its next step.
       const working = state?.runs.find((r) => r.status === 'running' || r.status === 'paused');
-      if (working && !['stop', 'timerControl', 'done', 'yes', 'no', 'auto', 'act'].includes(intent.kind)) {
+      // "Open YouTube" / "open spotify" by a name Classmate knows is done on the spot, even mid-job: as steering it went
+      // through the agent's screenshot loop, and a forgotten paused run made every open take minutes.
+      const openNow = intent.kind === 'open' ? openLane(text, state?.links ?? []) : null;
+      const plainOpen = !!openNow?.opens.length && !openNow.rest;
+      if (working && !plainOpen && !['stop', 'timerControl', 'done', 'yes', 'no', 'auto', 'act'].includes(intent.kind)) {
         if (steerKind(text) === 'status') return reply(text, `${working.status === 'paused' ? 'Paused' : 'Working on it'}: ${lastStep(working)}`);
         if (await invoke<boolean>('agent:tell', text)) return reply(text, 'Got it. I’ll work that in.');
       }

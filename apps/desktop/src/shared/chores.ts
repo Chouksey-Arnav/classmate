@@ -25,6 +25,10 @@ const BROWSER_NAMES = 'google chrome|chrome|safari|arc|firefox|microsoft edge|ed
 /** A front app that is a web browser (tabs, back/forward, reload all work the same way). */
 export const isBrowser = (app: string | null | undefined) => !!app && new RegExp(`^(${BROWSER_NAMES})\\b`, 'i').test(app.trim());
 
+/** The browser's app name for a name said aloud ("chrome" → "Google Chrome"), or undefined. */
+export const browserApp = (said: string): string | undefined => PROPER[said.trim().toLowerCase()];
+export const BROWSER_WORDS = BROWSER_NAMES;
+
 const PROPER: Record<string, string> = {
   'google chrome': 'Google Chrome', chrome: 'Google Chrome', safari: 'Safari', arc: 'Arc', firefox: 'Firefox', 'microsoft edge': 'Microsoft Edge',
   edge: 'Microsoft Edge', brave: 'Brave Browser', 'brave browser': 'Brave Browser', opera: 'Opera', vivaldi: 'Vivaldi', chromium: 'Chromium', zen: 'Zen',
@@ -42,9 +46,12 @@ export function plainRequest(text: string): string {
 
 type Rule = { id: ChoreId; re: RegExp; mac: string; other: string; startsBrowser: boolean; done: string };
 const TAB = '(?:browser )?tab';
+const OPEN_VERB = '(?:open|make|start|create|give me|get me|pull up|bring up)(?: up)?(?: me)?';
 const RULES: Rule[] = [
   { id: 'reopen-tab', re: new RegExp(`^(?:re-?open|bring back|undo close|restore)(?: the| that| my)?(?: last)?(?: closed)? ${TAB}(?: i (?:just )?closed)?$`), mac: 'cmd+shift+t', other: 'ctrl+shift+t', startsBrowser: false, done: 'Reopened the last closed tab' },
-  { id: 'new-tab', re: new RegExp(`^(?:(?:open|make|start|create|give me|get me|pull up|bring up)(?: up)?(?: me)? )?(?:a |an |one )?(?:new|blank|fresh|empty|another) ${TAB}$`), mac: 'cmd+t', other: 'ctrl+t', startsBrowser: true, done: 'Opened a new tab' },
+  // "open a new tab", and just as often "open a tab" / "open tab" / "open a google tab" with no "new": those used to
+  // miss this lane, become "open an app called a tab", and on Auto turn into a screenshot-and-model loop for minutes.
+  { id: 'new-tab', re: new RegExp(`^(?:${OPEN_VERB} )?(?:a |an |one )?(?:new|blank|fresh|empty|another) (?:google |web )?${TAB}$|^${OPEN_VERB} (?:a |an |one )?(?:google |web )?${TAB}$`), mac: 'cmd+t', other: 'ctrl+t', startsBrowser: true, done: 'Opened a new tab' },
   { id: 'close-tab', re: new RegExp(`^(?:close|shut|get rid of|kill)(?: the| this| my)?(?: current)? ${TAB}$`), mac: 'cmd+w', other: 'ctrl+w', startsBrowser: false, done: 'Closed the tab' },
   { id: 'new-window', re: /^(?:(?:open|make|start|create|give me|pull up)(?: up)?(?: me)? )?(?:a |an )?(?:new|another|fresh) (?:browser )?window$/, mac: 'cmd+n', other: 'ctrl+n', startsBrowser: true, done: 'Opened a new window' },
   { id: 'reload', re: /^(?:refresh|reload)(?: the| this| my)?(?: web)?(?: page| tab| site)?$/, mac: 'cmd+r', other: 'ctrl+r', startsBrowser: false, done: 'Reloaded the page' },

@@ -3,6 +3,7 @@
 // PURE MODULE (unit-tested with node --test).
 
 import { isSmallChore, plainRequest, quickChore } from './chores.ts';
+import { pageToOpen } from './openNow.ts';
 import { normalize, parseIntent as parseMobileIntent } from '../../../mobile/src/lib/intents.ts';
 import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -170,6 +171,8 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   // "open a new tab", "go back", "refresh": one browser shortcut, pressed by the app (shared/chores.ts). Before "open
   // X", which used to look for an app called "a new tab".
   if (quickChore(text, 'darwin')) return { kind: 'act', task: text };
+  // "open youtube in a new tab", "open google.com in chrome": one page, opened by the app straight away (openNow.ts).
+  if (pageToOpen(text)) return { kind: 'act', task: text };
 
   // "search up photosynthesis", "google the french revolution", "look up mitosis on youtube"
   // "open a new tab and search for X" is just the search: it opens in a new browser tab anyway.

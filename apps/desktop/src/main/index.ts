@@ -34,7 +34,8 @@ import { cleanPicks } from '../shared/geminiModels.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands, pressedByClassmate } from './hands/index.ts';
-import { openTarget, openUrl } from './launcher.ts';
+import { openPage, openTarget, openUrl } from './launcher.ts';
+import { pageOpenedLine, pageToOpen, type PageOpen } from '../shared/openNow.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
@@ -270,15 +271,28 @@ async function openAll(opens: OpenStep[]): Promise<string[]> {
 }
 
 /** "Open Classroom and Quizlet" with nothing else to do: no model, no screenshot, no key, no account. */
-async function runOpens(task: string, lane: OpenLane): Promise<string> {
+const runOpens = (task: string, lane: OpenLane) =>
+  runInstant(task, async () => {
+    await openAll(lane.opens);
+    return openedLine(lane.opens);
+  });
+
+/** "Open YouTube in a new tab", "open google.com in Chrome": one page, opened by the system (shared/openNow.ts). */
+const runPage = (task: string, page: PageOpen) =>
+  runInstant(task, async () => {
+    const note = await openPage(page);
+    return note ? note.replace(/\.$/, '') : pageOpenedLine(page);
+  });
+
+/** Something the app does itself in well under a second, kept in the run history like any other job. */
+async function runInstant(task: string, act: () => Promise<string>): Promise<string> {
   const run: Run = { id: id(), mode: 'act', task, status: 'running', startedAt: Date.now(), steps: [] };
   update((s) => {
     s.runs.unshift(run);
     s.runs = s.runs.slice(0, 50);
   });
   try {
-    await openAll(lane.opens);
-    const done = openedLine(lane.opens);
+    const done = await act();
     patchRun(run.id, (r) => {
       r.status = 'done';
       r.summary = `${done}.`;
@@ -404,6 +418,10 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
   // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
   const chore = quickChore(task, process.platform);
+  // "Open YouTube in a new tab", "open google.com in Chrome": one page, opened by the system with no model at all.
+  // These used to reach the model (and on Auto, a screenshot loop that could take minutes for one tab).
+  const page = chore ? null : pageToOpen(task, getState().links);
+  if (page) return runPage(task, page);
   // A saved routine ("homework time") replays its steps with no model at all.
   const routine = chore ? null : routineFor(task, getState().routines ?? []);
   if (routine) return runRoutine(task, routine);

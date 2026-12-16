@@ -1,6 +1,8 @@
 // "Open X": saved quick links first, then apps Classmate knows (installed → app, else the website), then any other
 // installed app by name (installedApps.ts), then a web address.
 import { shell } from 'electron';
+import { execFile } from 'node:child_process';
+import { macOpenArgs, type PageOpen } from '../shared/openNow.ts';
 import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
 import { asUrl, bareTarget, findDesktopApp, matchInstalledApp, planOpen } from '../shared/apps.ts';
 import { installedApps } from './installedApps.ts';
@@ -84,4 +86,20 @@ export async function openUrl(url: string): Promise<void> {
   const u = asUrl(url);
   if (!u) throw new Error('Not a web address');
   await shell.openExternal(u);
+}
+
+/**
+ * One page, straight away (shared/openNow.ts). macOS: the system opener, `open <url>` or `open -a "<Browser>" <url>`,
+ * which puts it in a new tab of that browser and brings it forward. One process, no model, no keystrokes, so it needs
+ * no Accessibility either. Elsewhere, and if the named browser isn't installed, the default browser opens it.
+ */
+export async function openPage(p: PageOpen): Promise<string> {
+  if (process.platform === 'darwin' && p.browser) {
+    const ok = await new Promise<boolean>((res) => execFile('open', macOpenArgs(p), { timeout: 8000 }, (err) => res(!err)));
+    if (ok) return '';
+    await shell.openExternal(p.url);
+    return `${p.browser} didn’t open, so I used your usual browser.`;
+  }
+  await shell.openExternal(p.url);
+  return '';
 }
