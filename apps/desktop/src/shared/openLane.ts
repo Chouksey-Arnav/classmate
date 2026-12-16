@@ -62,11 +62,17 @@ export function resolveTarget(raw: string, links: LinkLike[], isInstalledApp: (n
   return null;
 }
 
-/** The opens at the start of a request and what's left for the model, or null when it doesn't start with an open. */
-export function openLane(text: string, links: LinkLike[], isInstalledApp: (name: string) => boolean = () => false): OpenLane | null {
-  // Web addresses are case-sensitive and full of dots, which plainRequest would flatten: hold them aside first.
+/** Web addresses are case-sensitive and full of dots, which plainRequest would flatten: hold them aside first, as
+ *  "urlslot0", "urlslot1"… (resolveTarget reads them back). */
+export function holdUrls(text: string): { held: string; urls: string[] } {
   const urls: string[] = [];
   const held = String(text ?? '').replace(/\b(?:https?:\/\/\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?)/gi, (u) => `urlslot${urls.push(u.replace(/[.,;:!?)]+$/, '')) - 1}`);
+  return { held, urls };
+}
+
+/** The opens at the start of a request and what's left for the model, or null when it doesn't start with an open. */
+export function openLane(text: string, links: LinkLike[], isInstalledApp: (name: string) => boolean = () => false): OpenLane | null {
+  const { held, urls } = holdUrls(text);
   const t = plainRequest(held);
   if (!t || t.length > 300 || !VERB.test(t)) return null;
   // A browser chosen by name ("in Safari") or something to do inside the page ("open X and click Y") is fine; a
