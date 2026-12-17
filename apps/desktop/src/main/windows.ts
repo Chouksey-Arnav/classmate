@@ -145,11 +145,31 @@ function sendInset(win: BrowserWindow) {
 
 /** Clicks on the strip above the awake pill go to the menu bar under it (Mac). `forward` keeps mouse moves coming,
  *  so the pill can take clicks back the moment the pointer leaves the strip. */
+/** Auto is working (handsBusy): every window lets clicks through to the work. */
+let handsOn = false;
+/** The Stop strip has the clicks right now (presenceGrab). */
+let grabbed = false;
 export function presencePassThrough(on: boolean) {
   const win = wins.get('presence');
   if (!win || win.isDestroyed()) return;
+  if (handsOn) {
+    // While Auto works, only presenceGrab decides: clicks go through to the work unless the Stop strip has them.
+    if (!grabbed) win.setIgnoreMouseEvents(true, { forward: true });
+    return;
+  }
   if (on) win.setIgnoreMouseEvents(true, { forward: true });
   else win.setIgnoreMouseEvents(false);
+}
+
+/** While Auto works, the hub lets every click through to the work (handsBusy). Resting the pointer on its Stop/Pause
+ *  strip takes clicks back for the hub (on), and leaving gives them back (off). */
+export function presenceGrab(on: boolean): boolean {
+  const win = wins.get('presence');
+  if (!win || win.isDestroyed() || !handsOn) return false;
+  grabbed = on;
+  if (on) win.setIgnoreMouseEvents(false);
+  else win.setIgnoreMouseEvents(true, { forward: true });
+  return on;
 }
 
 /** Resize to the content, keeping it anchored at the bottom. */
@@ -338,6 +358,8 @@ export const sendTo = (surface: Surface, channel: string, payload?: unknown) => 
  * on them. The hub hides; the tasks panel, sketch layer and pins let clicks pass straight through.
  */
 export function handsBusy(on: boolean) {
+  handsOn = on;
+  grabbed = false;
   for (const [name, w] of wins) {
     if (w.isDestroyed()) continue;
     if (name === 'app') {

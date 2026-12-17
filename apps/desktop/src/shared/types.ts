@@ -16,6 +16,9 @@ export type Settings = {
   fastReplies: boolean;
   wakeWord: boolean;
   speakReplies: boolean;
+  /** After answering a spoken question, keep the pill open and the mic on for the next one, until X or Esc Esc
+   *  (shared/conversation.ts). Unset = on. */
+  keepListening?: boolean;
   sounds: boolean;
   soundVolume: number;
   /** Category → chosen preset id from the Classmate sound library. */

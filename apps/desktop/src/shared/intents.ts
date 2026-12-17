@@ -149,6 +149,13 @@ export function splitTasks(text: string): string[] {
   return parts.slice(0, 12);
 }
 
+// "Stop", and the ways people say it out loud to a running Auto job: "okay stop", "stop it", "stop working", "stop the
+// run", "turn off auto mode". Anything else that merely starts with "stop" ("stop the music") is a question as before.
+const STOP_FILLER = String.raw`(?:ok(?:ay)?|hey|please|just|classmate|no|wait|alright|all right)`;
+const STOP =
+  new RegExp(String.raw`^(?:${STOP_FILLER}[\s,]+)*(?:stop|cancel|halt|never ?mind|nevermind|shut up|be quiet|quiet|that'?s enough|enough)(?:[\s,]+(?:it|that|this|everything|all|now|right now|working|doing (?:it|that|this)|the (?:run|job|task)|auto(?: mode)?|clicking|please|classmate|immediately))*$`);
+const STOP_AUTO = /^(?:(?:ok(?:ay)?|please|hey)[\s,]+)?(?:turn off|exit|quit|end|cancel|close|leave|stop|pause) (?:the )?auto(?: mode)?(?: please| now)?$/;
+
 const REMIND_QUESTION = /^(?:can you |could you |please )?remind me (?:what|how|who|why|which|whether|if|of the (?:difference|formula|definition|rule|steps)|the (?:difference|formula|definition|rule|steps|meaning|name|order|parts))\b/;
 
 export function parseDesktopIntent(raw: string): DesktopIntent {
@@ -161,7 +168,7 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (TIMER_RESUME.test(lower)) return { kind: 'timerControl', action: 'resume' };
   if (TIMER_LEFT.test(lower)) return { kind: 'timerControl', action: 'left' };
   if (TIMER_BARE.test(lower)) return { kind: 'timerSetup' };
-  if (/^(stop|cancel|never ?mind|nevermind|shut up|be quiet|quiet|pause auto|stop auto(?: mode)?)$/.test(lower)) return { kind: 'stop' };
+  if (STOP.test(lower) || STOP_AUTO.test(lower)) return { kind: 'stop' };
   if (/^(done|did it|i did it|finished|checked? (?:it )?off|check (?:it|that) off|mark (?:it|that) (?:as )?done|complete)$/.test(lower)) return { kind: 'done' };
 
   // Short answers to whatever Classmate just asked ("Want me to run this on Auto?").
