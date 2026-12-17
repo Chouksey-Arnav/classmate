@@ -1,6 +1,6 @@
 // Runs Classmate's real macOS hands (src/main/hands/mac.ts) outside Electron and checks the pointer actually moves.
 // Used by .github/workflows/desktop-hands.yml on a macOS runner. Exit 1 on any failure, with the script's own error.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { FOCUS, macHands } from '../src/main/hands/mac.ts';
 import { PAGE, PAGE_BROWSERS } from '../src/main/hands/page.ts';
@@ -55,9 +55,11 @@ writeFileSync('/tmp/cm-first.html', html('First page', '<h1>Unit 3</h1><p>Cells 
 for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Google Chrome', '/Applications/Google Chrome.app']] as const) {
   if (!existsSync(bundle)) { console.log(`skip ${browser}: not installed`); continue; }
   if (!probe?.trusted) { console.log(`skip ${browser} page read: no Accessibility for this runner (expected on CI)`); continue; }
-  const args = browser === 'Google Chrome' ? ['-a', browser, 'file:///tmp/cm-first.html', '--args', '--no-first-run', '--no-default-browser-check'] : ['-a', browser, 'file:///tmp/cm-first.html'];
   console.log(`  … opening ${browser}`);
-  await new Promise((r) => execFile('open', args, { timeout: 15_000 }, () => r(null)));
+  if (browser === 'Google Chrome') {
+    // A fresh profile and no first-run screens: `open -a` on a new CI runner left Chrome running with no window.
+    spawn(`${bundle}/Contents/MacOS/Google Chrome`, ['--no-first-run', '--no-default-browser-check', '--user-data-dir=/tmp/cm-chrome', 'file:///tmp/cm-first.html'], { detached: true, stdio: 'ignore' }).unref();
+  } else await new Promise((r) => execFile('open', ['-a', browser, 'file:///tmp/cm-first.html'], { timeout: 15_000 }, () => r(null)));
   await sleep(browser === 'Google Chrome' ? 8000 : 4000);
   const t0 = Date.now();
   const first = (await step(`${browser}: read the page`, async () => {
@@ -75,7 +77,7 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
     // Does the browser have a window on screen at all? (On CI Chrome sometimes starts with none.) Ask the window server.
     const wins = await new Promise<string>((r) => execFile('osascript', ['-l', 'JavaScript', '-e', `ObjC.import('CoreGraphics'); ObjC.import('Foundation');
       function run() { var l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
-      return JSON.stringify(l.filter(function (w) { return /Chrome/.test(w.kCGWindowOwnerName || ''); }).map(function (w) { return [w.kCGWindowOwnerPID, w.kCGWindowName || '', w.kCGWindowLayer, Math.round((w.kCGWindowBounds || {}).Width || 0)]; })); }`], { timeout: 10_000 }, (e, o, eo) => r(String(o || eo || e).trim().slice(0, 300))));
+      return JSON.stringify(l.filter(function (w) { return w.kCGWindowLayer === 0; }).map(function (w) { return [w.kCGWindowOwnerName, w.kCGWindowOwnerPID, w.kCGWindowName || '', w.kCGWindowLayer, Math.round((w.kCGWindowBounds || {}).Width || 0)]; })); }`], { timeout: 10_000 }, (e, o, eo) => r(String(o || eo || e).trim().slice(0, 300))));
     console.log(`  ${browser} windows on screen: ${wins}`);
   }
   if (snap && !snap.text.some((t) => /basic unit of life/.test(t))) fail(`${browser}: the page text wasn't read: ${String(JSON.stringify(snap.text)).slice(0, 200)}`);
