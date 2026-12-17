@@ -8,6 +8,10 @@ let hands: Hands | null = null;
  * mode pressing Esc in a web page never stops itself or folds Classmate away. */
 let syntheticKeyAt = 0;
 export const pressedByClassmate = (withinMs = 600) => Date.now() - syntheticKeyAt < withinMs;
+/** When Classmate's own hands last moved or clicked the pointer. The hub's Stop strip won't take clicks right after
+ *  one, so Auto clicking near the top of the screen can't press Stop by accident. */
+let syntheticPointerAt = 0;
+export const pointerByClassmate = (withinMs = 900) => Date.now() - syntheticPointerAt < withinMs;
 
 export function getHands(): Hands {
   if (hands) return hands;
@@ -20,7 +24,26 @@ export function getHands(): Hands {
       syntheticKeyAt = Date.now();
     }
   };
-  hands = { ...h, key: mark(h.key.bind(h)), holdKey: mark(h.holdKey.bind(h)), type: mark(h.type.bind(h)) };
+  const point = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => {
+    syntheticPointerAt = Date.now();
+    try {
+      await fn(...a);
+    } finally {
+      syntheticPointerAt = Date.now();
+    }
+  };
+  hands = {
+    ...h,
+    key: mark(h.key.bind(h)),
+    holdKey: mark(h.holdKey.bind(h)),
+    type: mark(h.type.bind(h)),
+    move: point(h.move.bind(h)),
+    click: point(h.click.bind(h)),
+    drag: point(h.drag.bind(h)),
+    scroll: point(h.scroll.bind(h)),
+    mouseDown: point(h.mouseDown.bind(h)),
+    mouseUp: point(h.mouseUp.bind(h)),
+  };
   return hands;
 }
 export type { Hands, Point, Button } from './types.ts';

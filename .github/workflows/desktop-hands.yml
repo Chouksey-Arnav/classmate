@@ -1,9 +1,9 @@
 # Auto mode's hands on a real Mac: runs src/main/hands/mac.ts (the exact JXA/CoreGraphics scripts the app uses) and
-# checks the pointer really moves. Also runs the Classmate Voice double-tap watcher (main/modTaps.ts). A script error (a missing bridge, a bad constant) fails here, not on a student's Mac.
+# checks the pointer really moves, and reads a real page in Safari and Chrome and presses a link (main/hands/page.ts). Also runs the Classmate Voice double-tap watcher (main/modTaps.ts). A script error (a missing bridge, a bad constant) fails here, not on a student's Mac.
 name: Desktop hands (macOS)
 on:
   push:
-    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/shared/keys.ts', 'apps/desktop/scripts/hands-smoke.mts', 'apps/desktop/src/main/modTaps.ts', 'apps/desktop/src/shared/accelerator.ts', 'apps/desktop/scripts/taps-smoke.mts', '.github/workflows/desktop-hands.yml']
+    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/src/shared/keys.ts', 'apps/desktop/scripts/hands-smoke.mts', 'apps/desktop/src/main/modTaps.ts', 'apps/desktop/src/shared/accelerator.ts', 'apps/desktop/scripts/taps-smoke.mts', '.github/workflows/desktop-hands.yml']
   workflow_dispatch:
 jobs:
   hands:
@@ -19,5 +19,6 @@ jobs:
           node-version: 22
       - run: sw_vers
       - run: node --experimental-strip-types scripts/hands-smoke.mts
+        timeout-minutes: 4
       - name: Classmate Voice double-tap watcher
         run: node --experimental-strip-types scripts/taps-smoke.mts

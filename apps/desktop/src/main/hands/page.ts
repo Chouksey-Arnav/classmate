@@ -1,0 +1,259 @@
+// Auto mode's fast hands on a web page (macOS): read the open tab and press a link or button by its number, straight
+// through the browser's accessibility tree, the structure a screen reader uses. No screenshot, no model look, and the
+// pointer never moves, so the student can keep using the mouse while it works. Same idea as the Jarvis app's
+// read-the-window / click-by-words helper; this is Classmate's own code (JXA, like hands/mac.ts), none of Jarvis's.
+//
+// Needs only Accessibility, which Auto mode already requires. Chrome, Edge, Brave, Arc and the other Chromium browsers
+// build their tree only when asked, so the script sets AXManualAccessibility on them first (once per launch). Safari's
+// is always there. Windows and Linux: not built yet (every call answers "unsupported" and Auto uses the screen).
+//
+// Rules that live in shared/pageRead.ts (pure, tested): checking the answer, numbering, matching words, which clicks
+// need the student's yes, and what to copy. This file only talks to the browser.
+
+import { cleanSnapshot, type PageSnapshot } from '../../shared/pageRead.ts';
+import { run } from './run.ts';
+
+/** Browsers whose page this can read, by the app name macOS reports. */
+export const PAGE_BROWSERS = ['Google Chrome', 'Safari', 'Arc', 'Microsoft Edge', 'Brave Browser', 'Chromium', 'Vivaldi', 'Opera', 'Google Chrome Canary', 'Safari Technology Preview', 'Dia', 'Orion'];
+
+/**
+ * One JXA program; the command comes in as JSON in argv[0]:
+ *  {op:'read'}                         → {ok, app, title, url, controls:[{n, role, label, url?, value?}], text:[…], truncated, ms}
+ *  {op:'press', n, expect}             → {ok, pressed:{n, role, label, url}} or {ok:false, error:'moved'|'press-failed'|…}
+ *  {op:'probe'}                        → {ok, trusted, app} (the smoke test: bridges load, no page needed)
+ * Errors are answers, not throws: {ok:false, error:'no-accessibility'|'no-browser'|'no-page', app?}.
+ * Exported for scripts/hands-smoke.mts, which runs it on a real Mac.
+ */
+export const PAGE = `
+ObjC.import('AppKit');
+ObjC.import('ApplicationServices');
+// The AX functions declared with ObjC types: without this, JXA hands back untyped references it can't read or pass
+// on ("Ref has no type" / "incompatible type", checked on a real Mac by scripts/hands-smoke.mts).
+ObjC.bindFunction('AXUIElementCreateApplication', ['id', ['int']]);
+ObjC.bindFunction('AXUIElementCopyAttributeValue', ['int', ['id', 'id', 'id*']]);
+ObjC.bindFunction('AXUIElementSetAttributeValue', ['int', ['id', 'id', 'id']]);
+ObjC.bindFunction('AXUIElementPerformAction', ['int', ['id', 'id']]);
+try { ObjC.bindFunction('AXUIElementSetMessagingTimeout', ['int', ['id', 'float']]); } catch (e) {}
+function run(argv) {
+  var c = JSON.parse(argv[0] || '{}');
+  var t0 = Date.now();
+  var budget = c.budgetMs || 5000;
+  var maxNodes = c.maxNodes || 7000;
+  var BROWSERS = c.browsers || [];
+  function out(o) { o.ms = Date.now() - t0; return JSON.stringify(o); }
+  function nameOf(a) { try { return a ? String(ObjC.unwrap(a.localizedName) || '') : ''; } catch (e) { return ''; } }
+  var trusted = !!$.AXIsProcessTrusted();
+  function raw(el, name) {
+    var r = Ref();
+    try { if ($.AXUIElementCopyAttributeValue(el, name, r) !== 0) return null; } catch (e) { return null; }
+    return r[0] || null;
+  }
+  function count(v) { try { return v ? v.count : 0; } catch (e) { return 0; } }
+  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, name, $.NSNumber.numberWithBool(true)); } catch (e) {} }
+  // The browser: the front app if it's one, else a running one (the one asked for, if any). An app can run more than
+  // one process under the same name (an app shim, a second profile): take the first that has a window.
+  var ws = $.NSWorkspace.sharedWorkspace;
+  var front = ws.frontmostApplication;
+  var cands = [];
+  var fits = function (a) { var n = nameOf(a); return BROWSERS.indexOf(n) >= 0 && (!c.browser || n === c.browser); };
+  if (front && fits(front)) cands.push(front);
+  var list = ws.runningApplications;
+  for (var i = 0; i < list.count; i++) { var a = list.objectAtIndex(i); if (fits(a) && (!front || a.processIdentifier !== front.processIdentifier)) cands.push(a); }
+  var pick = null, ax = null, seen = [];
+  if (trusted) {
+    for (var ci = 0; ci < cands.length && ci < 6; ci++) {
+      var cax = $.AXUIElementCreateApplication(cands[ci].processIdentifier);
+      // Chromium builds its accessibility tree (windows included) only once someone asks for it.
+      on(cax, 'AXManualAccessibility');
+      var nw = count(raw(cax, 'AXWindows'));
+      if (!nw) { delay(0.3); nw = count(raw(cax, 'AXWindows')); }
+      seen.push(nameOf(cands[ci]) + ':' + cands[ci].processIdentifier + ':' + nw);
+      if (nw) { pick = cands[ci]; ax = cax; break; }
+    }
+  }
+  if (!pick && cands.length) { pick = cands[0]; ax = trusted ? $.AXUIElementCreateApplication(pick.processIdentifier) : null; }
+  if (!trusted && c.op !== 'probe') return out({ ok: false, error: 'no-accessibility' });
+  if (!pick && c.op !== 'probe') return out({ ok: false, error: 'no-browser' });
+  var appName = pick ? nameOf(pick) : '';
+  // A browser that's busy (or showing a dialog) answers slowly: give up on any one question after a second and a half
+  // instead of the system's six, so a read never hangs the job.
+  if (ax) { try { $.AXUIElementSetMessagingTimeout(ax, 1.5); } catch (e) {} }
+
+  function str(el, name) {
+    var v = raw(el, name);
+    if (!v) return '';
+    try {
+      var u = ObjC.unwrap(v);
+      if (typeof u === 'string') return u;
+      if (typeof u === 'number') return String(u);
+    } catch (e) {}
+    try { return String(ObjC.unwrap(v.absoluteString) || ''); } catch (e) {} // a link's address is an NSURL
+    return '';
+  }
+  function kids(el) {
+    var v = raw(el, 'AXChildren');
+    if (!v) return [];
+    var res = [];
+    try { var n = v.count; for (var i = 0; i < n; i++) res.push(v.objectAtIndex(i)); } catch (e) {}
+    return res;
+  }
+  function press(el) { try { return $.AXUIElementPerformAction(el, 'AXPress') === 0; } catch (e) { return false; } }
+
+  if (c.op === 'probe') {
+    // The smoke test: the bridges load, and walking an app's window works (the frontmost app's, any app will do).
+    var roles = [];
+    if (trusted && front) {
+      var fax = $.AXUIElementCreateApplication(front.processIdentifier);
+      var fw = raw(fax, 'AXFocusedWindow') || raw(fax, 'AXMainWindow');
+      var q = fw ? [fw] : [];
+      while (q.length && roles.length < 25) { var e = q.shift(); roles.push(str(e, 'AXRole')); var ks = kids(e); for (var x = 0; x < ks.length; x++) q.push(ks[x]); }
+    }
+    return out({ ok: true, trusted: trusted, app: appName || null, front: nameOf(front), walked: roles.length, roles: roles.slice(0, 8) });
+  }
+  // The page: a window's web area (the toolbar, tabs and bookmarks bar are left out). The focused window first, then
+  // the browser's other windows. Chromium builds its tree only once someone asks for it, so ask first (Safari says
+  // the attribute doesn't apply, which is fine) and give it a moment the first time.
+  on(ax, 'AXManualAccessibility');
+  var looked = [];
+  function areaIn(win) {
+    var stack = [win], seen = 0;
+    while (stack.length && seen < 600 && Date.now() - t0 < budget) {
+      var el = stack.shift(); seen++;
+      var r0 = str(el, 'AXRole');
+      if (seen <= 6) looked.push(r0);
+      if (r0 === 'AXWebArea') return el;
+      var k = kids(el);
+      for (var i = 0; i < k.length; i++) stack.push(k[i]);
+    }
+    return null;
+  }
+  function webArea() {
+    var f = raw(ax, 'AXFocusedWindow') || raw(ax, 'AXMainWindow');
+    if (f) { var a0 = areaIn(f); if (a0) return a0; }
+    var wins = raw(ax, 'AXWindows');
+    var n = 0;
+    try { n = wins ? wins.count : 0; } catch (e) {}
+    for (var i = 0; i < n && i < 6; i++) { var w = wins.objectAtIndex(i); var a1 = areaIn(w); if (a1) return a1; }
+    return null;
+  }
+  var area = webArea();
+  for (var tries = 0; !area && tries < 4 && Date.now() - t0 < budget; tries++) {
+    if (tries === 2) on(ax, 'AXEnhancedUserInterface');
+    delay(0.4);
+    area = webArea();
+  }
+  if (!area) return out({ ok: false, error: 'no-page', app: appName, looked: looked.slice(0, 12), seen: seen });
+
+  var CONTROL = { AXLink: 'link', AXButton: 'button', AXPopUpButton: 'menu', AXMenuButton: 'menu', AXCheckBox: 'checkbox', AXRadioButton: 'checkbox', AXTab: 'tab',
+    AXTextField: 'field', AXTextArea: 'field', AXSearchField: 'field', AXComboBox: 'field', AXSecureTextField: 'field' };
+  var BLOCK = { AXHeading: 1, AXGroup: 1, AXList: 1, AXListItem: 1, AXParagraph: 1, AXCell: 1, AXRow: 1, AXTable: 1, AXBlockquote: 1, AXArticle: 1, AXSection: 1, AXLandmarkMain: 1 };
+  var controls = [], text = [], cur = [], heading = false, visited = 0, total = 0, truncated = false;
+  var want = c.op === 'press' ? Number(c.n) : 0;
+  function flush() {
+    var s = cur.join(' ').replace(/\\s+/g, ' ').trim();
+    cur = [];
+    if (s.length >= 2 && total < 60000) { text.push((heading ? '# ' : '') + s); total += s.length; }
+    heading = false;
+  }
+  // Depth first, in page order. Each stack entry: element, and the control it sits inside (whose label its words fill).
+  var stack = [{ el: area, ctl: null, depth: 0 }];
+  while (stack.length) {
+    if (visited >= maxNodes || Date.now() - t0 > budget) { truncated = true; break; }
+    var item = stack.pop();
+    if (item === 'flush') { flush(); continue; }
+    var el = item.el; visited++;
+    var role = str(el, 'AXRole');
+    var ctl = item.ctl;
+    if (BLOCK[role]) { flush(); if (role === 'AXHeading') heading = true; }
+    var kind = CONTROL[role];
+    if (kind && !ctl) {
+      var label = str(el, 'AXTitle') || str(el, 'AXDescription') || (kind === 'field' ? str(el, 'AXPlaceholderValue') : '');
+      var entry = { n: controls.length + 1, role: kind, label: label, named: !!label };
+      if (kind === 'link') { var u = str(el, 'AXURL'); if (u) entry.url = u; }
+      if (kind === 'field' && role !== 'AXSecureTextField') { var v = str(el, 'AXValue'); if (v) entry.value = v.slice(0, 140); }
+      if (kind === 'field' && role === 'AXSecureTextField') entry.label = (label || 'password') + ' (password field)';
+      controls.push(entry);
+      if (want && entry.n === want) {
+        // The number names this one: check it's still the same thing (the page may have changed), then press it.
+        var exp = String(c.expect || '').toLowerCase().replace(/\\s+/g, ' ').trim().slice(0, 40);
+        var have = entry.label.toLowerCase().replace(/\\s+/g, ' ').trim();
+        if (exp && have && have.indexOf(exp) < 0 && exp.indexOf(have.slice(0, 40)) < 0) return out({ ok: false, error: 'moved', found: entry.label });
+        if (kind === 'field') { on(el, 'AXFocused'); return out({ ok: true, pressed: entry }); }
+        var pressed = press(el);
+        if (!pressed) {
+          // Some pages put the click on the text inside the link: press its first child that takes AXPress.
+          var ks = kids(el);
+          for (var j = 0; j < ks.length && !pressed; j++) pressed = press(ks[j]);
+        }
+        return out(pressed ? { ok: true, pressed: entry } : { ok: false, error: 'press-failed', found: entry.label, url: entry.url || '' });
+      }
+      ctl = entry;
+      // A link's words are part of the sentence around it, so it doesn't end the paragraph.
+    }
+    if (role === 'AXStaticText') {
+      var t = str(el, 'AXValue') || str(el, 'AXTitle');
+      if (t) {
+        cur.push(t);
+        if (ctl && !ctl.named && ctl.label.length < 120 && ctl.role !== 'field') ctl.label = (ctl.label ? ctl.label + ' ' : '') + t;
+      }
+    } else if (role === 'AXImage' && ctl && !ctl.label) {
+      ctl.label = str(el, 'AXDescription') || str(el, 'AXTitle');
+    }
+    if (role === 'AXSecureTextField') continue; // never look inside a password field
+    var k = kids(el);
+    if (BLOCK[role]) stack.push('flush');
+    for (var i = k.length - 1; i >= 0; i--) stack.push({ el: k[i], ctl: ctl, depth: item.depth + 1 });
+  }
+  flush();
+  if (want) return out({ ok: false, error: 'moved', found: '' });
+  return out({ ok: true, app: appName, title: str(area, 'AXTitle') || str(area, 'AXDescription'), url: str(area, 'AXURL'), controls: controls, text: text, truncated: truncated, visited: visited });
+}`;
+
+export type PageError = 'unsupported' | 'no-accessibility' | 'no-browser' | 'no-page' | 'failed';
+export type PressResult = { ok: true; label: string; role: string; url?: string } | { ok: false; error: 'moved' | 'press-failed' | PageError; found?: string; url?: string };
+
+const call = async (cmd: object, timeoutMs: number): Promise<Record<string, unknown>> => {
+  const outText = await run('osascript', ['-l', 'JavaScript', '-e', PAGE, JSON.stringify({ browsers: PAGE_BROWSERS, ...cmd })], timeoutMs);
+  return JSON.parse(outText) as Record<string, unknown>;
+};
+
+/** The open tab, read from the browser itself, or why it couldn't be. */
+export async function readBrowserPage(browser?: string): Promise<{ page: PageSnapshot } | { error: PageError }> {
+  if (process.platform !== 'darwin') return { error: 'unsupported' };
+  try {
+    const r = await call({ op: 'read', ...(browser ? { browser } : {}) }, 12_000);
+    const page = cleanSnapshot(r);
+    if (page) return { page };
+    const e = String(r.error ?? '');
+    return { error: (['no-accessibility', 'no-browser', 'no-page'].includes(e) ? e : 'failed') as PageError };
+  } catch {
+    return { error: 'failed' };
+  }
+}
+
+/** Press control n on the open tab (no pointer). `expect` is its label from the read, so a changed page isn't pressed blind. */
+export async function pressOnPage(n: number, expect: string, browser?: string): Promise<PressResult> {
+  if (process.platform !== 'darwin') return { ok: false, error: 'unsupported' };
+  try {
+    const r = await call({ op: 'press', n, expect, ...(browser ? { browser } : {}) }, 12_000);
+    if (r.ok === true && r.pressed && typeof r.pressed === 'object') {
+      const p = r.pressed as Record<string, unknown>;
+      return { ok: true, label: String(p.label ?? ''), role: String(p.role ?? ''), ...(typeof p.url === 'string' && p.url ? { url: p.url } : {}) };
+    }
+    const e = String(r.error ?? 'failed');
+    const known = ['moved', 'press-failed', 'no-accessibility', 'no-browser', 'no-page'] as const;
+    const error = (known as readonly string[]).includes(e) ? (e as (typeof known)[number]) : 'failed';
+    return { ok: false, error, ...(typeof r.found === 'string' ? { found: r.found } : {}), ...(typeof r.url === 'string' && r.url ? { url: r.url } : {}) };
+  } catch {
+    return { ok: false, error: 'failed' };
+  }
+}
+
+/** What to tell the model when the page couldn't be read, so it falls back to the screen instead of retrying. */
+export const pageErrorText: Record<PageError, string> = {
+  unsupported: 'Reading the page straight from the browser works on a Mac for now. Use the screen.',
+  'no-accessibility': 'Classmate needs Accessibility permission to read the page. Use the screen.',
+  'no-browser': 'No browser is open. Open the page first (open, with its address).',
+  'no-page': 'The browser has no web page open in front (or it isn’t one Classmate can read, like Firefox). Use the screen.',
+  failed: 'Couldn’t read the page from the browser this time. Use the screen.',
+};

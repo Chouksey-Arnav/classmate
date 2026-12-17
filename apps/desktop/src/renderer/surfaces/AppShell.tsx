@@ -612,7 +612,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
           </Section>
         )}
       </div>
-      <div className="mt-10 text-[12px] text-ink-faint">To stop anything Classmate is doing on screen, press <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd> or move your mouse.</div>
+      <div className="mt-10 text-[12px] text-ink-faint">To stop anything Classmate is doing on screen, press <Kbd>{mac ? '⌥ ⇧ Esc' : 'Ctrl + Alt + Esc'}</Kbd>, press Esc twice, or say “Hey Classmate, stop”.</div>
     </div>
   );
 }
@@ -823,7 +823,7 @@ function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) =
   return (
     <>
       {film}
-      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and pauses the moment you touch the mouse." actions={<>{!film && <button className={ghost} onClick={() => setReplay(true)}><Play size={13} />Watch the intro</button>}<button className={ghost} onClick={() => setEditing(true)}><NotebookPen size={13} />Your sheet and sign-ins</button></>} />
+      <PageHeader title="Auto mode" sub="Hand Classmate a job and walk away. It moves the cursor, types, searches and opens pages like you would, stops before anything is submitted, sent, bought or deleted, and keeps going while you use the mouse until you say “Hey Classmate, stop”, press Stop or press Esc twice." actions={<>{!film && <button className={ghost} onClick={() => setReplay(true)}><Play size={13} />Watch the intro</button>}<button className={ghost} onClick={() => setEditing(true)}><NotebookPen size={13} />Your sheet and sign-ins</button></>} />
       <div className="mb-5 grid grid-cols-4 gap-2 text-[12px] text-ink-muted">
         {[
           [<MousePointer2 key="m" size={14} />, 'Moves your cursor', 'Clicks, scrolls and drags on your screen. Needs Accessibility permission on a Mac.'],
@@ -885,7 +885,7 @@ function HandsGate({ missing, refresh }: { missing: Missing; refresh: () => void
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-semibold">Auto mode is off until you allow it</div>
         <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
-          {needsOk ? 'Classmate needs your OK to move the cursor, click, switch tabs and type for you. It only does that while a job you asked for is running, and pauses the moment you touch the mouse.' : 'You said yes.'}
+          {needsOk ? 'Classmate needs your OK to move the cursor, click, switch tabs and type for you. It only does that while a job you asked for is running, and stops when you say “Hey Classmate, stop”, press Stop or press Esc twice.' : 'You said yes.'}
           {os.length > 0 && ` macOS also needs ${os.join(' and ')}: switch Classmate on in System Settings when it opens.`}
         </div>
       </div>
@@ -1713,6 +1713,9 @@ function VoiceSettings({ state }: { state: State }) {
             {asrPct !== null && asrPct < 100 ? <span className="tabular-nums">{Math.round(asrPct)}%</span> : <button className={ghost} onClick={async () => { setAsrErr(''); setAsrPct(0); try { await invoke('voice:download'); } catch (e) { setAsrErr(errorText(e)); } setAsrPct(100); }}>Get it now</button>}
           </div>
         )}
+        <Row title="Keep listening after an answer" desc="When you ask out loud, Classmate stays open and the mic comes back on for your next question, no “Hey Classmate” needed. Press X, press Esc twice or say “bye” to end it. After about a minute and a half of quiet the mic rests and the wake word takes over.">
+          <Toggle on={s.keepListening !== false} set={(v) => void setSettings({ keepListening: v })} label="Keep listening after an answer" />
+        </Row>
         <Row title="Speak typed answers too" desc="When you talk to Classmate it always answers out loud. This makes typed questions spoken as well.">
           <Toggle on={s.speakReplies} set={(v) => void setSettings({ speakReplies: v })} label="Speak answers" />
         </Row>

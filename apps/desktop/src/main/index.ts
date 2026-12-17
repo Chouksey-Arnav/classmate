@@ -33,7 +33,7 @@ import { ClassmateError, complete, geminiCatalog, geminiLimits, streamAnswer, va
 import { cleanPicks } from '../shared/geminiModels.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
-import { getHands, pressedByClassmate } from './hands/index.ts';
+import { getHands, pointerByClassmate, pressedByClassmate } from './hands/index.ts';
 import { openPage, openTarget, openUrl } from './launcher.ts';
 import { pageOpenedLine, pageToOpen, type PageOpen } from '../shared/openNow.ts';
 import { installedApps } from './installedApps.ts';
@@ -56,7 +56,7 @@ import { clashes, doubleTapMod, isDoubleTap, shortcutHowTo, SHORTCUTS, validAcce
 import { tapsSupported, tapStatus, watchTaps } from './modTaps.ts';
 import { cleanDictation } from '../shared/dictation.ts';
 import { rmSync } from 'node:fs';
-import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, presencePassThrough, reassertFloating, sendTo, setPlacement, surfaces, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
+import { appWindow, broadcast, closeQuizWindow, closeTimerWindow, quizWindow, earsWindow, handsBusy, pinWindow, placePresence, presence, presenceGrab, presencePassThrough, reassertFloating, sendTo, setPlacement, surfaces, sizePresence, sketchWindow, tasksWindow, timerWindow, copyChipWindow } from './windows.ts';
 import { typingFocus } from '../shared/typingFocus.ts';
 import { mmss, pause as pausePomo, phaseAt, resume as resumePomo } from '../../../mobile/src/lib/plan/pomodoro.ts';
 import { CLASSMATE_VOICE_PAUSED } from '../shared/features.ts';
@@ -1305,6 +1305,8 @@ function registerIpc() {
   });
   handle('presence:size', ({ width, height }: { width: number; height: number }) => sizePresence(width, height));
   handle('presence:passThrough', ({ on }: { on?: boolean } = {}) => presencePassThrough(!!on));
+  // The Stop strip while Auto works: never right after Classmate's own pointer move (that's Auto, not the student).
+  handle('presence:grab', ({ on }: { on?: boolean } = {}) => (on && pointerByClassmate() ? false : presenceGrab(!!on)));
   handle('presence:focus', ({ focus }: { focus?: boolean } = {}) => {
     const w = presence();
     if (!w.isVisible()) placePresence();

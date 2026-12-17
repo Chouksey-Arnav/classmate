@@ -32,6 +32,7 @@ import type { WakeState } from '../lib/wake.ts';
 import { Answer } from '../components/Answer.tsx';
 import { VoiceFlow } from '../components/VoiceFlow.tsx';
 import { CLOSE_CAMERA_WORDS, isSnapWord, SNAP_WORDS } from '../../shared/keywords.ts';
+import { convoResting, RELISTEN_DELAY_MS, saysGoodbye, shouldRelisten } from '../../shared/conversation.ts';
 
 type Card =
   | { type: 'reminder'; taskId: string; title: string }
@@ -158,6 +159,17 @@ export function Presence() {
   openRef.current = open;
   const [platform, setPlatform] = useState('darwin');
   const voiceTurn = useRef(false);
+  // ----- keep talking (shared/conversation.ts): after a spoken question, the mic comes back on after every answer -----
+  const [convo, setConvoState] = useState(false);
+  const convoRef = useRef(false);
+  const [quiet, setQuiet] = useState(0);
+  /** Bumped when a listen ends with nothing usable, so the next one opens even if nothing else changed. */
+  const [relistenTick, setRelistenTick] = useState(0);
+  const setConvo = useCallback((on: boolean) => {
+    convoRef.current = on;
+    setConvoState(on);
+    setQuiet(0);
+  }, []);
   /** Classmate just asked "What should I add?": the next thing said or typed is the task. */
   const awaitingTask = useRef(false);
   /** "Set a timer" … "How long?" … this is the answer. Same for "turn on Auto mode" … "What should I do?". */
@@ -297,6 +309,10 @@ export function Presence() {
             } else if ((e as { missed?: boolean }).missed) {
               cue('retry');
               flash('I didn’t catch that. Try again, a little closer to the mic.');
+              if (convoRef.current) setRelistenTick((n) => n + 1);
+            } else if (convoRef.current) {
+              // Keep talking: nobody spoke this time. Listen again (until the quiet limit), never fold away.
+              setQuiet((q) => q + 1);
             } else if (afterCheckIn) {
               // "Hey Classmate." and then nothing: fold away instead of sitting open on "I'm listening."
               dismissRef.current();
@@ -524,6 +540,16 @@ export function Presence() {
       const photo = picRef.current;
       if (!text && !photo) return;
       voiceTurn.current = voice;
+      if (voice && convoRef.current && saysGoodbye(text)) {
+        setConvo(false);
+        setInput('');
+        return reply(text, 'Talk soon.');
+      }
+      // A spoken question starts (or carries on) a conversation: the mic comes back on after the answer.
+      if (voice && settingsRef.current?.keepListening !== false) {
+        if (!convoRef.current) setConvo(true);
+        else setQuiet(0);
+      }
       setInput('');
       setTyping(false);
       setOpen(true);
@@ -581,6 +607,7 @@ export function Presence() {
       }
       switch (intent.kind) {
         case 'stop':
+          setConvo(false);
           chat.cancel();
           hush();
           await invoke('agent:stop');
@@ -743,11 +770,13 @@ export function Presence() {
   const runShown = !!activeRun && foldedRun !== activeRun.id;
   const pomodoroOn = !!state?.pomodoro && phaseAt(state.pomodoro, Date.now()).phase !== 'done';
   const capturing = wake === 'capturing';
-  const busyish = capturing || chat.busy || speaking || !!card || !!cam || typing || detail || hover || runShown;
+  const busyish = capturing || chat.busy || speaking || !!card || !!cam || typing || detail || hover || runShown || convo;
+  const resting = convoResting(convo, quiet);
   // X / Esc Esc / the shortcut: fold away for real. Before, the pill stayed open whenever it was listening, thinking
   // or running Auto (each of those kept it "expanded"), so X looked broken. Now X stops listening and the answer,
   // closes the camera properly, and folds an Auto run's strip away (the run keeps going; the stop key ends it).
   function collapse() {
+    setConvo(false);
     if (capturing) ears('cancel');
     if (chat.busy) chat.cancel();
     if (cam) void invoke('ears:command', { type: 'keywords', words: null });
@@ -772,6 +801,20 @@ export function Presence() {
     }, LINGER_MS);
     return () => window.clearTimeout(t);
   }, [open, busyish]);
+
+  // Keep talking: once the answer has been said, open the mic for the next question (no wake word needed).
+  useEffect(() => {
+    const view = { on: convo, quiet, speaking, busy: chat.busy, capturing, transcribing, wake, blocked: !!card || !!cam || typing || dictatingRef.current };
+    if (!shouldRelisten(view)) return;
+    const t = window.setTimeout(() => {
+      if (convoRef.current && !isSpeaking()) ears('capture');
+    }, RELISTEN_DELAY_MS);
+    return () => window.clearTimeout(t);
+  }, [convo, quiet, speaking, chat.busy, capturing, transcribing, wake, card, cam, typing, relistenTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Classmate started talking while the mic was open for the next question: close it, so it never hears itself.
+  useEffect(() => {
+    if (convo && speaking && capturing) ears('cancel');
+  }, [convo, speaking, capturing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // If the exit animation never reports back (interrupted), still shrink the window and hide on time.
   useEffect(() => {
@@ -809,8 +852,10 @@ export function Presence() {
     if (chat.busy || isSpeaking()) {
       chat.cancel();
       hush();
-    } else if (capturing) ears('cancel');
-    else if (cam) closeCamera();
+    } else if (capturing) {
+      setConvo(false); // Esc while it listens for the next question: stop listening (the pill folds as usual)
+      ears('cancel');
+    } else if (cam) closeCamera();
     else if (card) setCard(null);
     else flash(activeRun ? 'Press Esc again to stop Auto mode' : 'Press Esc again to fold me away');
   };
@@ -821,13 +866,17 @@ export function Presence() {
     return () => (window.removeEventListener('keydown', k), off());
   }, []);
   // Ask main to hold Esc system-wide only while there's something to stop or fold.
-  const escActive = capturing || chat.busy || speaking || !!card || !!cam || typing || open || !!activeRun;
+  // A conversation that has gone quiet stays open but lets go of Esc, so Esc works in their other apps again.
+  const escActive = capturing || chat.busy || speaking || !!card || !!cam || typing || (open && !resting) || !!activeRun;
   useEffect(() => {
     void invoke('presence:escape', { active: escActive }).catch(() => {});
   }, [escActive]);
 
   const mic = () => {
-    if (capturing) return ears('cancel');
+    if (capturing) {
+      setConvo(false); // pressing the mic while it listens means "stop listening"
+      return ears('cancel');
+    }
     hush();
     setOpen(true);
     ears('capture'); // answers "unavailable" if the voice model isn't set up
@@ -872,7 +921,7 @@ export function Presence() {
 
   // ----- false wake: nothing was asked, so nothing is said; fold back unless something else is on screen -----
   dismissRef.current = () => {
-    if (chat.busy || speaking || card || cam || typing) return;
+    if (chat.busy || speaking || card || cam || typing || convoRef.current) return;
     setOpen(false);
     if (!settingsRef.current?.showOrb) void invoke('window:hide');
   };
@@ -920,10 +969,11 @@ export function Presence() {
     if (activeRun && hands) return { text: `${activeRun.mode === 'auto' ? 'Auto' : 'Working'} · ${lastStep(activeRun)}`, tone: 'quiet' as const };
     if (toast) return { text: toast, tone: 'quiet' as const };
     if (waitingId) return { text: waitLine, tone: 'quiet' as const };
+    if (resting && !speaking) return { text: 'Still here. Say “Hey Classmate” to keep going, or X to close.', tone: 'quiet' as const };
     if (lastAnswer) return { text: lastAnswer.error ? lastAnswer.text : plainText(extractRich(lastAnswer.text).visible).replace(/\s+/g, ' '), tone: lastAnswer.error ? ('error' as const) : ('live' as const) };
     if (wake === 'error' && wakeNote) return { text: wakeNote, tone: 'error' as const };
     return { text: wake === 'armed' ? 'Say “Hey Classmate” or click to type' : wake === 'ready' ? 'Click the mic to talk, or here to type' : 'Click here to type a question', tone: 'quiet' as const };
-  }, [activeRun, cam, capturing, hands, hint, lastAnswer, toast, waitingId, waitLine, wake, wakeNote]);
+  }, [activeRun, cam, capturing, hands, hint, lastAnswer, resting, speaking, toast, waitingId, waitLine, wake, wakeNote]);
 
   if (!settings) return null;
   const expanded = open || capturing || chat.busy || speaking || !!card || !!cam || typing || runShown;
@@ -1069,10 +1119,12 @@ export function Presence() {
         </motion.div>
       )}
 
-      {expanded && (pomodoroOn || (activeRun && !hands)) && (
+      {expanded && (pomodoroOn || activeRun) && (
         <div style={{ width: PILL_W }} className={`hub overflow-hidden rounded-[16px] text-ink ${atTop ? 'order-2' : ''}`}>
           <PomodoroStrip state={state} />
-          {activeRun && !hands && <RunStrip run={activeRun} />}
+          {/* While Auto works the window lets clicks through to the work. Resting the pointer on this strip takes them
+              back, so Pause and Stop work mid-run (moving the mouse no longer pauses Auto). */}
+          {activeRun && <RunStrip run={activeRun} working={hands} />}
         </div>
       )}
     </div>
@@ -1160,19 +1212,43 @@ function PomodoroStrip({ state }: { state: State | null }) {
   );
 }
 
-function RunStrip({ run }: { run: Run }) {
+/** How long the pointer rests on the run strip before it takes clicks (while Auto works). Auto's own clicks move the
+ *  pointer and click at once, so they never rest this long and can't press Stop by accident. */
+const GRAB_DWELL_MS = 250;
+
+function RunStrip({ run, working }: { run: Run; working: boolean }) {
+  const dwell = useRef<number | null>(null);
+  const grabbed = useRef(false);
+  const release = () => {
+    if (dwell.current) window.clearTimeout(dwell.current);
+    dwell.current = null;
+    if (grabbed.current) void invoke('presence:grab', { on: false }).catch(() => {});
+    grabbed.current = false;
+  };
+  useEffect(() => release, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!working) release();
+  }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
+  const enter = () => {
+    if (!working || grabbed.current || dwell.current) return;
+    dwell.current = window.setTimeout(() => {
+      dwell.current = null;
+      // Refused right after one of Auto's own pointer moves: the next real move over the strip tries again.
+      void invoke<boolean>('presence:grab', { on: true }).then((ok) => void (grabbed.current = !!ok)).catch(() => {});
+    }, GRAB_DWELL_MS);
+  };
   return (
-    <div className="no-drag flex items-center gap-2 border-t border-line px-4 py-2 text-[12.5px] first:border-t-0">
+    <div onMouseEnter={enter} onMouseMove={enter} onMouseLeave={release} className="no-drag flex items-center gap-2 border-t border-line px-4 py-2 text-[12.5px] first:border-t-0">
       <span className={`h-2 w-2 shrink-0 rounded-full ${run.status === 'running' ? 'bg-[#E86A42]' : 'bg-ink-faint'}`} />
       <span className="shrink-0 font-medium">{run.mode === 'auto' ? 'Auto' : 'On screen'}</span>
-      <span className="truncate text-ink-muted">{lastStep(run)}</span>
+      <span className="truncate text-ink-muted">{working ? 'Stop any time' : lastStep(run)}</span>
       <div className="flex-1" />
       {run.status === 'paused' ? (
         <button title="Let Classmate carry on" onClick={() => void invoke('agent:resume', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-ink/[0.06]"><Play size={12} /> Resume</button>
       ) : (
-        <button title="Pause Classmate’s hands" onClick={() => void invoke('agent:pause', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-ink-muted hover:bg-ink/[0.06]"><Pause size={12} /> Pause</button>
+        <button title="Pause Classmate’s hands" onClick={() => (release(), void invoke('agent:pause', run.id))} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-ink-muted hover:bg-ink/[0.06]"><Pause size={12} /> Pause</button>
       )}
-      <button title="Stop this run" onClick={() => void invoke('agent:stop', run.id)} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-danger hover:bg-ink/[0.06]"><Square size={11} /> Stop</button>
+      <button title="Stop this run" onClick={() => (release(), void invoke('agent:stop', run.id))} className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-danger hover:bg-ink/[0.06]"><Square size={11} /> Stop</button>
     </div>
   );
 }
@@ -1375,7 +1451,7 @@ function CardView(p: CardProps) {
         'Run this on Auto?',
         <>
           <div className="text-[14px]">{card.task}</div>
-          <div className="mt-1 text-[12.5px] leading-snug text-ink-muted">I’ll use your screen while you’re away and ping you when it’s done. I stop and ask before anything is submitted, sent, bought or deleted. Moving the mouse pauses me.</div>
+          <div className="mt-1 text-[12.5px] leading-snug text-ink-muted">I’ll use your screen while you’re away and ping you when it’s done. I stop and ask before anything is submitted, sent, bought or deleted. I keep going if you use the mouse; say “Hey Classmate, stop”, press Stop, or press Esc twice to stop me.</div>
           <div className={row}>
             <button className={primary} onClick={() => void p.runAgent('auto', card.task)}>Run on Auto</button>
             <button className={ghost} onClick={() => { close(); p.ask(card.task, { mode: 'learn' }); }}>Help me do it instead</button>
@@ -1402,7 +1478,7 @@ function CardView(p: CardProps) {
       return wrap(
         'Auto is paused',
         <>
-          <div className="text-[13px] text-ink-muted">You moved the mouse, so I stopped touching anything.</div>
+          <div className="text-[13px] text-ink-muted">I’m not touching anything until you say keep going.</div>
           <div className={row}>
             <button className={primary} onClick={() => { void invoke('agent:resume', card.runId); close(); }}>Keep going</button>
             <button className={ghost} onClick={() => { void invoke('agent:stop', card.runId); close(); }}>Stop</button>

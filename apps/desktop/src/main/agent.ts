@@ -6,11 +6,13 @@
 //  - typed text can never contain a saved password or a key;
 //  - logins are filled by the app, only on the exact site they were saved for (shared/vault.ts), and the model
 //    never sees usernames or passwords;
-//  - if the student touches the mouse, the run pauses; the stop shortcut or saying "stop" ends it at once.
+//  - in a quick "act" chore, touching the mouse pauses it; Auto keeps going through mouse moves and ends only on the
+//    student's word: Stop, Esc Esc, the stop shortcut, or "Hey Classmate, stop".
 
 import type Anthropic from '@anthropic-ai/sdk';
-import { net } from 'electron';
+import { clipboard, net } from 'electron';
 import { readableText, readableUrl } from '../shared/readable.ts';
+import { copiedLine, findControl, pageForModel, passageFor, riskyClick, type PageSnapshot } from '../shared/pageRead.ts';
 import { POLICY } from '../shared/agentPolicy.ts';
 import { KEEP_WORKING, textOnlyTurn } from '../shared/agentTurn.ts';
 import { parseCombo } from '../shared/keys.ts';
@@ -20,7 +22,9 @@ import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
 import type { Run, RunStep } from '../shared/types.ts';
 import { claude, explainClaude } from './ai.ts';
 import { getHands, type Point } from './hands/index.ts';
+import { pageErrorText, pressOnPage, readBrowserPage } from './hands/page.ts';
 import { openTarget, openUrl } from './launcher.ts';
+import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
 import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
 import { allVaultPasswords, getSecret, unlockVault } from './secrets.ts';
 import { getState } from './store.ts';
@@ -99,8 +103,22 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: 'read_page',
     description:
-      'Read a web page’s text in one step: an article, a reading, a source, instructions. Much faster than scrolling and screenshotting. Give the URL, or leave it out to read the tab open in the browser now. Works for public pages; for pages behind a login (Classroom, Canvas) it may only get the sign-in page, so read those from the screen.',
-    input_schema: { type: 'object', properties: { url: { type: 'string', description: 'Optional. Leave out to read the browser tab that is open now.' } }, required: [], additionalProperties: false },
+      'Read a web page in one step instead of screenshots and scrolling. Leave url out to read the tab open in the browser right now, straight from the browser, including pages behind a login (Classroom, Canvas, a school portal): you get its text and a numbered list of its links, buttons and fields for click_on_page. Give a url to fetch a different public page without opening it.',
+    input_schema: { type: 'object', properties: { url: { type: 'string', description: 'Optional. Leave out to read the browser tab that is open now (the usual case).' } }, required: [], additionalProperties: false },
+  },
+  {
+    name: 'click_on_page',
+    description:
+      'Click a link or button on the web page open in the browser, by its number from read_page or by its words ("Unit 3 notes", "Next"). Faster and surer than clicking on the screen, and it never moves the student’s mouse. Returns the page after the click (its text and new numbers), so you rarely need a screenshot. A click that would submit, send, buy, delete or sign out asks the student first.',
+    input_schema: { type: 'object', properties: { target: { type: 'string', description: 'The number from read_page (e.g. "7"), or the link or button’s words.' } }, required: ['target'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'copy_from_page',
+    description:
+      'Copy text from the web page open in the browser onto the clipboard (and into this job’s notes): give a few words from the paragraph, a heading to copy its whole section, or "all". Then paste it where it goes with cmd+v (ctrl+v on Windows). Use it instead of dragging to select text.',
+    input_schema: { type: 'object', properties: { what: { type: 'string', description: 'Words from the passage, a heading, or "all".' } }, required: ['what'], additionalProperties: false },
+    strict: true,
   },
   {
     name: 'take_photo',
@@ -213,11 +231,17 @@ export class Agent {
   private resumeFn: (() => void) | null = null;
   protected lastPointer: Point | null = null;
   protected shot: Shot | null = null;
+  /** The last page read straight from the browser (hands/page.ts), so click_on_page can press "7" without reading again. */
+  protected page: { snap: PageSnapshot; at: number } | null = null;
   /** What this run read and wrote down (see Run.material). */
   readonly material: { title: string; text: string }[] = [];
   protected keep(title: string, text: string) {
     if (!text.trim()) return;
-    this.material.push({ title: title.slice(0, 120), text: text.slice(0, 6000) });
+    const t = title.slice(0, 120);
+    // The same page read twice (before and after a click) is one entry, the newest.
+    const at = this.material.findIndex((m) => m.title === t);
+    if (at >= 0) this.material.splice(at, 1);
+    this.material.push({ title: t, text: text.slice(0, 6000) });
     while (this.material.length > 8) this.material.shift();
   }
 
@@ -435,28 +459,62 @@ export class Agent {
           out = this.hooks.remember(String(input.fact ?? ''));
           if (!out.startsWith('Not')) this.hooks.step({ kind: 'action', text: `Remembered: ${String(input.fact ?? '').slice(0, 120)}` });
           break;
-        case 'open':
-          out = await openTarget(String(input.target ?? ''));
+        case 'open': {
+          const target = String(input.target ?? '');
+          out = await openTarget(target);
           this.hooks.step({ kind: 'action', text: out });
-          // Give the app or page a moment to come to the front, then look again instead of acting on the old screen.
-          await new Promise((r) => setTimeout(r, 1200));
           this.shot = null;
-          out += ' Take a screenshot to see it before you act.';
+          this.page = null;
+          // A web page: read it as soon as it has loaded, straight from the browser, so the next step needs no
+          // screenshot. An app (or a browser Classmate can't read): look at the screen as before.
+          const web = /^https?:\/\//i.test(target.trim()) ? target.trim() : findQuickLink(target, getState().links)?.url;
+          const host = web ? hostOf(web) : '';
+          const landed = host ? await this.settleRead({ host }) : null;
+          if (landed) out += `\n\n${pageForModel(landed, { textCap: 6000 })}`;
+          else {
+            await sleep(host ? 0 : 900);
+            out += ' Take a screenshot to see it before you act (or read_page if it’s a web page).';
+          }
           break;
+        }
         case 'search_web': {
           const q = encodeURIComponent(String(input.query ?? '').slice(0, 300));
-          await openUrl(input.site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
-          out = 'Opened the search in the browser. Take a screenshot to read the results.';
-          this.hooks.step({ kind: 'action', text: `Searched ${input.site === 'youtube' ? 'YouTube' : 'Google'} for “${input.query}”` });
+          const yt = input.site === 'youtube';
+          await openUrl(yt ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`);
+          this.hooks.step({ kind: 'action', text: `Searched ${yt ? 'YouTube' : 'Google'} for “${input.query}”` });
           this.shot = null;
+          this.page = null;
+          const results = await this.settleRead({ host: yt ? 'youtube.com' : 'google.' });
+          out = results ? `Opened the search. The results page:\n\n${pageForModel(results, { textCap: 5000 })}` : 'Opened the search in the browser. Take a screenshot (or read_page) to read the results.';
           break;
         }
         case 'read_page': {
-          out = await readPage(typeof input.url === 'string' && input.url.trim() ? input.url : null);
+          const url = typeof input.url === 'string' && input.url.trim() ? input.url.trim() : null;
+          // No address, or the address of the tab that's open: read the tab itself (works behind a login, and gives
+          // numbers for click_on_page). Otherwise fetch the public page as before.
+          if (!url || (this.page && sameUrl(this.page.snap.url, url))) {
+            const r = await this.livePage();
+            if ('page' in r) {
+              out = pageForModel(r.page);
+              this.hooks.step({ kind: 'action', text: `Read ${r.page.title || hostOf(r.page.url) || 'the page'}` });
+              break;
+            }
+            if (r.error === 'no-accessibility' || r.error === 'no-browser') {
+              out = pageErrorText[r.error];
+              break;
+            }
+          }
+          out = await readPage(url);
           if (out.startsWith('Title: ')) this.keep(out.split('\n')[0].slice(7), out);
           this.hooks.step({ kind: 'action', text: out.startsWith('Couldn’t') ? out : `Read ${out.split('\n')[0].replace(/^Title: /, '')}` });
           break;
         }
+        case 'click_on_page':
+          out = await this.clickOnPage(String(input.target ?? ''));
+          break;
+        case 'copy_from_page':
+          out = await this.copyFromPage(String(input.what ?? ''));
+          break;
         case 'take_photo': {
           this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
           this.hooks.setStatus('waiting');
@@ -528,6 +586,104 @@ export class Agent {
     return { text: out, ...(isError ? { isError: true } : {}) };
   }
 
+  /** Read the open tab from the browser (hands/page.ts) and remember it for click_on_page and the run's notes. */
+  protected async livePage(): Promise<{ page: PageSnapshot } | { error: keyof typeof pageErrorText }> {
+    const r = await readBrowserPage();
+    if ('page' in r) {
+      this.page = { snap: r.page, at: Date.now() };
+      console.log(`[page] read ${r.page.controls.length} controls, ${r.page.text.length} paragraphs in ${r.page.ms} ms`);
+      if (r.page.text.length) this.keep(r.page.title || hostOf(r.page.url) || 'A page', `${r.page.url}\n\n${r.page.text.join('\n')}`);
+    }
+    return r;
+  }
+
+  /** After opening or clicking: read again once the page has had a moment, until it's the page we expect (a new
+   *  address, or the site asked for) or about 3 seconds have passed. Null if it can't be read from the browser. */
+  protected async settleRead(want: { from?: string; host?: string } = {}): Promise<PageSnapshot | null> {
+    let last: PageSnapshot | null = null;
+    for (let i = 0; i < 4 && !this.stopped; i++) {
+      await sleep(i === 0 ? 450 : 650);
+      const r = await this.livePage();
+      if ('error' in r) return last;
+      last = r.page;
+      const moved = want.from === undefined || !sameUrl(r.page.url, want.from);
+      const there = !want.host || hostOf(r.page.url).includes(want.host);
+      if (moved && there && r.page.text.length) return last;
+      if (want.from === undefined && !want.host) return last;
+    }
+    return last;
+  }
+
+  /** click_on_page: find it on the page (by number or words), ask first if it's final, press it without the pointer,
+   *  then read the page that opens. */
+  private async clickOnPage(target: string): Promise<string> {
+    let snap = this.page && Date.now() - this.page.at < 30_000 ? this.page.snap : null;
+    if (!snap) {
+      const r = await this.livePage();
+      if ('error' in r) return pageErrorText[r.error];
+      snap = r.page;
+    }
+    let found = findControl(snap, target);
+    if ('error' in found && Date.now() - (this.page?.at ?? 0) > 1500) {
+      // An older read: the page may have moved on. Read it fresh and look once more.
+      const r = await this.livePage();
+      if ('page' in r) ((snap = r.page), (found = findControl(snap, target)));
+    }
+    if ('error' in found) return found.error;
+    let c = found.control;
+    const name = () => c.label || c.url || `[${c.n}]`;
+    if (riskyClick(c.label)) {
+      this.hooks.setStatus('waiting');
+      const q = `Click “${name().slice(0, 120)}” on ${hostOf(snap.url) || 'this page'}? That looks final (submitting, sending, buying, deleting or signing out).`;
+      this.hooks.step({ kind: 'ask', text: q });
+      const ok = await this.hooks.confirm(q);
+      this.hooks.setStatus('running');
+      if (!ok) return 'The student said no to that click. Don’t do it. Leave it for them, note it with save_note, and carry on with anything else or finish.';
+    }
+    const t0 = Date.now();
+    let r = await pressOnPage(c.n, c.label, snap.app);
+    if (!r.ok && r.error === 'moved') {
+      // The page changed since the read: read it again and press the same thing by its words.
+      const fresh = await this.livePage();
+      if ('error' in fresh) return pageErrorText[fresh.error];
+      snap = fresh.page;
+      const again = findControl(snap, c.label || target);
+      if ('error' in again) return again.error;
+      c = again.control;
+      if (riskyClick(c.label)) return `The page changed and “${name()}” now looks final. Call click_on_page again so the student can say yes first.`;
+      r = await pressOnPage(c.n, c.label, snap.app);
+    }
+    let note = '';
+    if (!r.ok && r.error === 'press-failed' && c.url) {
+      // The page wouldn't take the press: open the link's address instead (lands in a new tab).
+      await openUrl(c.url);
+      note = ' (the page didn’t take the click, so I opened its address in a new tab)';
+    } else if (!r.ok) {
+      return r.error === 'press-failed' ? `“${name()}” didn’t take the click. Click it on the screen instead.` : pageErrorText[r.error === 'moved' ? 'failed' : r.error];
+    }
+    this.hooks.step({ kind: 'action', text: `Clicked “${name().slice(0, 80)}”` });
+    this.shot = null;
+    // A link to another address: wait for that page. A button: one fresh read is enough.
+    const goes = c.url && !sameUrl(c.url, snap.url);
+    const after = await this.settleRead(goes ? { from: snap.url } : {});
+    console.log(`[page] click "${name().slice(0, 40)}" → read in ${Date.now() - t0} ms`);
+    if (!after) return `Clicked “${name()}”${note}. Take a screenshot to see what opened.`;
+    return `Clicked “${name()}”${note}.\n\n${pageForModel(after, { textCap: 6000 })}`;
+  }
+
+  /** copy_from_page: the passage onto the clipboard, into this run's notes, and back to the model. */
+  private async copyFromPage(what: string): Promise<string> {
+    const r = await this.livePage();
+    if ('error' in r) return pageErrorText[r.error];
+    const passage = passageFor(r.page.text, what);
+    if (!passage) return `Couldn’t find “${what.slice(0, 80)}” in the page’s text. Call read_page to see what’s there.`;
+    clipboard.writeText(passage);
+    this.keep(`Copied from ${r.page.title || hostOf(r.page.url) || 'a page'}`, passage);
+    const line = copiedLine(passage);
+    this.hooks.step({ kind: 'action', text: line });
+    return `${line} It’s on the clipboard now: paste it with cmd+v (ctrl+v on Windows) where it goes.\n\nThe text:\n${passage.slice(0, 5000)}`;
+  }
+
   /** One computer-toolset action. Returns the tool_result content. */
   protected async computer(u: { name: string; input?: unknown }): Promise<{ content: Result['content'] }> {
     if (this.paused) await this.paused;
@@ -546,8 +702,10 @@ export class Agent {
     if (!this.shot) this.shot = await captureScreen(POLICY[this.run.mode].screenshotLongEdge);
     const at = (c: unknown) => (Array.isArray(c) ? shotToPointer([Number(c[0]), Number(c[1])], this.shot!) : undefined);
 
-    // Did the student grab the mouse? Then they're back: pause instead of fighting them.
-    if (this.lastPointer) {
+    // A quick "act" chore pauses when the student grabs the mouse (they're right there). Auto keeps going: the student
+    // asked for it to carry on through mouse moves, so only Stop, Esc Esc, the stop shortcut or "Hey Classmate, stop"
+    // end it.
+    if (this.run.mode === 'act' && this.lastPointer) {
       const now = await hands.cursor().catch(() => null);
       if (now && Math.hypot(now.x - this.lastPointer.x, now.y - this.lastPointer.y) > 24) {
         this.pause('You moved the mouse, so I paused. Say “keep going” or press Resume.');
@@ -686,3 +844,13 @@ function describe(name: string, input: Record<string, unknown>): string {
       return name.replace(/_/g, ' ');
   }
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+const sameUrl = (a: string, b: string) => a.replace(/#.*$/, '').replace(/\/$/, '') === b.replace(/#.*$/, '').replace(/\/$/, '');

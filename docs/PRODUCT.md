@@ -99,7 +99,7 @@ Your own launch animation says "Guided steps, never shortcuts." An agent that lo
 ## Desktop app (built Dec 12, 2026; not released)
 `apps/desktop` is an Electron app for macOS and Windows. Run and package instructions are in the README.
 
-**What it does:** "Hey Classmate" wake word, recognized on-device with Vosk. Nothing leaves the computer until a question is asked, and it's off by default. It also has a floating presence bar with Learn/Quick modes, plus camera ("I'm working on paper" opens it, "click the picture" snaps it) and screen look. It can open saved quick links, then an installed app, then the website. It types, clicks and navigates on command. Auto mode runs on the screen while the student is away and pauses the moment the mouse moves. When it finishes, a notification-bar card offers a briefing, and a 1–10 importance slider sets how deep the notes go. Briefings land in **Notes**, not email. Other parts: a minimal tasks panel (top right, "open my tasks"), reminders with a chime and "Do it now", Pomodoro that asks for work and rest lengths once and can save them as the default, diagrams anywhere (pinnable to the screen), a quick-sketch overlay, tone-aware answers, and the bring-your-own Claude key (stored with the OS keychain).
+**What it does:** "Hey Classmate" wake word, recognized on-device with Vosk. Nothing leaves the computer until a question is asked, and it's off by default. It also has a floating presence bar with Learn/Quick modes, plus camera ("I'm working on paper" opens it, "click the picture" snaps it) and screen look. It can open saved quick links, then an installed app, then the website. It types, clicks and navigates on command. Auto mode runs on the screen while the student is away. Since Dec 17, 2026 it keeps going when the mouse moves (the student asked for that); it stops on "Hey Classmate, stop", the Stop button on the hub, Esc twice, or the stop shortcut. Quick on-screen chores (act) still pause when the mouse moves. When it finishes, a notification-bar card offers a briefing, and a 1–10 importance slider sets how deep the notes go. Briefings land in **Notes**, not email. Other parts: a minimal tasks panel (top right, "open my tasks"), reminders with a chime and "Do it now", Pomodoro that asks for work and rest lengths once and can save them as the default, diagrams anywhere (pinnable to the screen), a quick-sketch overlay, tone-aware answers, and the bring-your-own Claude key (stored with the OS keychain).
 
 **Built from scratch, not from Roamies.** The earlier proposal in this doc said "fork Roamies". Roamies/Jarvis is **AGPL-3.0**: forking it would force Classmate's desktop source to be AGPL, including over the network. Jarvis was used only as a visual reference, and no code was copied. **Action for you:** the Voice section below says the mobile speech pipeline was "ported from Roamies' `speech.mjs`/`fish.mjs`". If that means code was copied rather than re-implemented from the idea, the iPhone app has the same licence problem. Check it and rewrite those files before launch if needed.
 
@@ -299,7 +299,7 @@ off in Classmate never hands anything in; the task says "Turn in on Classroom". 
 ### Auto mode on Gemini
 Settings → AI → "Who runs Auto mode": Claude (default) or Gemini (own key, 18+). `GeminiAgent` extends `Agent`: each
 Gemini call (0-999 grid) becomes the same computer action Claude would send, so the hands-off apps, the "never type a
-saved password" check, the mouse-moved pause and the "that looks final, should I?" gate all apply unchanged.
+saved password" check, the mouse-moved pause (act chores only since Dec 17, 2026) and the "that looks final, should I?" gate all apply unchanged.
 
 ### Logins in Auto mode
 When a page needs a login no saved one fits, Auto calls `request_login`: Classmate shows its own sign-in card for the
@@ -504,3 +504,23 @@ behaves (watched, not copied: it's AGPL).
 Windows: one unsigned NSIS installer per chip, per-user (no admin), offered by the landing page on a PC. CI installs,
 opens, updates and uninstalls it on a real Windows runner before it's released; the same update feed carries it.
 Copy says "test build" and tells the student how to get past SmartScreen until there's a signing certificate.
+
+## Auto works pages like Jarvis, keeps going, and Classmate keeps listening (Dec 17, 2026)
+The student asked for four things, matching the Jarvis app they have installed.
+- **Auto keeps going when the mouse moves.** It used to pause on any mouse move over 24 px. Now only quick `act` chores
+  pause (the student is right there); Auto stops on "Hey Classmate, stop" (and "stop it", "okay stop", "turn off auto
+  mode"…), the Stop button on the hub, Esc twice, or the stop shortcut. The hub lets clicks through to the work while
+  Auto runs, so its Stop/Pause strip takes clicks back once the pointer rests on it for 250 ms; Auto's own clicks never
+  rest that long, and main refuses the grab right after Classmate's own pointer moves.
+- **Tabs open fast from Auto too.** PR 33's system `open` path already ran before any Auto job; inside a run, `open` and
+  `search_web` now read the page as soon as it loads instead of asking the model for a screenshot.
+- **Clicking links, reading and copying, without screenshots (macOS).** Jarvis reads the window's accessibility tree and
+  presses controls by their words. Classmate does the same with its own JXA (`main/hands/page.ts`): `read_page` with no
+  URL reads the open tab (text + numbered links, even behind a login), `click_on_page` presses one by number or words
+  and returns the next page, `copy_from_page` puts a passage on the clipboard and in the run's notes. A click that looks
+  final (submit, send, buy, delete, start a quiz, sign out) asks the student first, in code. Screenshot clicking stays
+  as the fallback (apps, PDFs, Firefox, Windows for now). No Jarvis code is used.
+- **Keep talking.** After a spoken question the pill stays open and the mic comes back on after each answer, no wake word
+  needed, until X, Esc, or "bye". Unlike Jarvis, silence doesn't end it: after ~1.5 min of quiet the mic rests (the wake
+  word still works) and the pill stays open. Setting: Voice → "Keep listening after an answer" (on by default).
+
