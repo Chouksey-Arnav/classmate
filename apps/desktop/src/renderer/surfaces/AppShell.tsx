@@ -2107,7 +2107,7 @@ const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.R
   microphone: { label: 'Microphone', why: 'To hear “Hey Classmate” and your questions.', icon: <Mic size={15} /> },
   camera: { label: 'Camera', why: 'To look at your paper when you mention it or show it.', icon: <Camera size={15} /> },
   screen: { label: 'Screen & System Audio Recording', why: 'To see your screen when you ask, and during Auto mode. Classmate never records your computer’s audio.', icon: <Monitor size={15} /> },
-  accessibility: { label: 'Accessibility', why: 'To move the cursor, click and type for you in Auto mode.', icon: <MousePointer2 size={15} /> },
+  accessibility: { label: 'Accessibility', why: 'To click links and buttons, move the cursor and type for you, on Auto and off it. Without it macOS quietly ignores every click.', icon: <MousePointer2 size={15} /> },
   browsers: { label: 'Read the page address', why: 'So Auto mode can check it’s really your school’s site before it signs you in. macOS asks once for each browser that’s open.', icon: <Link2 size={15} /> },
 };
 /** Which rows this computer has: reading the browser's address needs its own switch only on macOS. */
@@ -2118,6 +2118,12 @@ function PermissionSettings({ platform }: { platform: string }) {
   const [all, setAll] = useState(false);
   const [fix, setFix] = useState<Partial<Record<keyof Perms, 'busy' | 'done' | 'manual'>>>({});
   const [restart, setRestart] = useState(false);
+  const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; line?: string; fix?: 'accessibility' | 'accessibility-stale' }>({});
+  const runTest = async () => {
+    setTest({ busy: true });
+    const r = await invoke<{ ok: boolean; line: string; fix?: 'accessibility' | 'accessibility-stale' }>('permissions:testPage').catch((e) => ({ ok: false, line: String((e as Error).message || e) }));
+    setTest(r);
+  };
   const refresh = useCallback(() => {
     void invoke<Perms>('permissions:status').then(setP);
     void invoke<boolean>('permissions:screenRestart').then(setRestart).catch(() => {});
@@ -2171,6 +2177,20 @@ function PermissionSettings({ platform }: { platform: string }) {
           {fix[k] !== 'done' && fix[k] !== 'manual' && <button className={ghost} disabled={fix[k] === 'busy'} onClick={() => void repair(k)}>{fix[k] === 'busy' ? 'Fixing…' : 'Fix it'}</button>}
         </div>
       ))}
+      {mac && (
+        <div className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
+          <MousePointer2 size={14} className={`mt-0.5 shrink-0 ${test.ok === false ? 'text-ember' : 'text-ink'}`} />
+          <div className="flex-1">
+            <b className="font-medium text-ink">Test clicking on a web page.</b>{' '}
+            {test.line ?? 'Open Chrome or Safari on any page, then click Test. Classmate reads the page the way it does before a click and tells you if anything is in the way.'}
+          </div>
+          <span className="flex shrink-0 items-center gap-2">
+            {test.fix === 'accessibility-stale' && <button className={ghost} disabled={fix.accessibility === 'busy'} onClick={() => void repair('accessibility')}>{fix.accessibility === 'busy' ? 'Fixing…' : 'Fix it'}</button>}
+            {test.fix === 'accessibility' && <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add('accessibility')), void invoke('permissions:request', 'accessibility').then(refresh))}>Turn on</button>}
+            <button className={ghost} disabled={test.busy} onClick={() => void runTest()}>{test.busy ? 'Testing…' : test.line ? 'Test again' : 'Test'}</button>
+          </span>
+        </div>
+      )}
       {mac && (
         <div className={`mt-4 flex items-start gap-3 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed ${needsRestart ? 'bg-ember-soft text-ink' : 'bg-paper text-ink-muted'}`}>
           <RotateCw size={14} className="mt-0.5 shrink-0" />

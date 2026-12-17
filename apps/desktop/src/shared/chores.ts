@@ -9,7 +9,7 @@
 
 import type { Combo } from './keys.ts';
 
-export type ChoreId = 'new-tab' | 'close-tab' | 'reopen-tab' | 'new-window' | 'reload' | 'back' | 'forward' | 'next-tab' | 'prev-tab' | 'tab-n';
+export type ChoreId = 'new-tab' | 'close-tab' | 'reopen-tab' | 'new-window' | 'reload' | 'back' | 'forward' | 'next-tab' | 'prev-tab' | 'tab-n' | 'scroll-down' | 'scroll-up' | 'scroll-top' | 'scroll-bottom';
 export type Chore = {
   id: ChoreId;
   combo: Combo;
@@ -59,6 +59,11 @@ const RULES: Rule[] = [
   { id: 'forward', re: /^(?:go |navigate )?forward(?: a page| one page)?$/, mac: 'cmd+]', other: 'alt+right', startsBrowser: false, done: 'Went forward a page' },
   { id: 'next-tab', re: new RegExp(`^(?:go to |switch to |move to )?(?:the )?next ${TAB}$`), mac: 'ctrl+tab', other: 'ctrl+tab', startsBrowser: false, done: 'Switched to the next tab' },
   { id: 'prev-tab', re: new RegExp(`^(?:go to |switch to |move to )?(?:the )?(?:previous|last|prior) ${TAB}$`), mac: 'ctrl+shift+tab', other: 'ctrl+shift+tab', startsBrowser: false, done: 'Switched to the previous tab' },
+  // Scrolling the page in front: one key, no screenshot ("scroll down" used to start a whole model run to press it).
+  { id: 'scroll-down', re: /^scroll(?: the page| this page| the site| it)? down(?: a bit| a little| some| more| the page| a page| one page)?$|^(?:go |move )?down a page$|^next page down$/, mac: 'pagedown', other: 'pagedown', startsBrowser: false, done: 'Scrolled down' },
+  { id: 'scroll-up', re: /^scroll(?: the page| this page| the site| it)? up(?: a bit| a little| some| more| the page| a page| one page)?$|^(?:go |move )?up a page$/, mac: 'pageup', other: 'pageup', startsBrowser: false, done: 'Scrolled up' },
+  { id: 'scroll-top', re: /^(?:scroll|go|jump|move)(?: back)?(?: up)? to the (?:very )?top(?: of (?:the|this) page)?$|^scroll all the way up$/, mac: 'cmd+up', other: 'ctrl+home', startsBrowser: false, done: 'Scrolled to the top' },
+  { id: 'scroll-bottom', re: /^(?:scroll|go|jump|move)(?: down)? to the (?:very )?bottom(?: of (?:the|this) page)?$|^scroll all the way down$/, mac: 'cmd+down', other: 'ctrl+end', startsBrowser: false, done: 'Scrolled to the bottom' },
 ];
 
 function combo(text: string): Combo {

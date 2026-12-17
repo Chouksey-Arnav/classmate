@@ -238,8 +238,14 @@ export class Agent {
   protected keep(title: string, text: string) {
     if (!text.trim()) return;
     const t = title.slice(0, 120);
-    // The same page read twice (before and after a click) is one entry, the newest.
-    const at = this.material.findIndex((m) => m.title === t);
+    // The same page read twice (before and after a click) is one entry, the newest. "The same page" is its address
+    // (the first line of a live read), not its title: two pages called "Assignment" are two pages.
+    const key = (m: { title: string; text: string }) => {
+      const first = m.text.split('\n', 1)[0].trim();
+      return /^https?:\/\//i.test(first) ? first.replace(/#.*$/, '') : `title:${m.title}`;
+    };
+    const k = key({ title: t, text });
+    const at = this.material.findIndex((m) => key(m) === k);
     if (at >= 0) this.material.splice(at, 1);
     this.material.push({ title: t, text: text.slice(0, 6000) });
     while (this.material.length > 8) this.material.shift();
@@ -617,10 +623,16 @@ export class Agent {
   /** click_on_page: find it on the page (by number or words), ask first if it's final, press it without the pointer,
    *  then read the page that opens. */
   private async clickOnPage(target: string): Promise<string> {
+    await this.pauseIfStudentMoved();
+    const fail = (why: string) => {
+      // Said on the run's own list, not only to the model, so a click that didn't happen is never silent.
+      this.hooks.step({ kind: 'blocked', text: `Couldn’t click “${target.slice(0, 60)}” on the page: ${why.split('. ')[0].replace(/\.$/, '')}` });
+      return why;
+    };
     let snap = this.page && Date.now() - this.page.at < 30_000 ? this.page.snap : null;
     if (!snap) {
       const r = await this.livePage();
-      if ('error' in r) return pageErrorText[r.error];
+      if ('error' in r) return fail(pageErrorText[r.error]);
       snap = r.page;
     }
     let found = findControl(snap, target);
@@ -629,12 +641,16 @@ export class Agent {
       const r = await this.livePage();
       if ('page' in r) ((snap = r.page), (found = findControl(snap, target)));
     }
-    if ('error' in found) return found.error;
+    if ('error' in found) return fail(found.error);
     let c = found.control;
     const name = () => c.label || c.url || `[${c.n}]`;
-    if (riskyClick(c.label)) {
+    // A final-looking click, or one with no words at all (an icon-only button could be Submit or Delete): the student's.
+    const unnamed = !c.label.trim();
+    if (unnamed || riskyClick(c.label)) {
       this.hooks.setStatus('waiting');
-      const q = `Click “${name().slice(0, 120)}” on ${hostOf(snap.url) || 'this page'}? That looks final (submitting, sending, buying, deleting or signing out).`;
+      const q = unnamed
+        ? `Click a ${c.role} with no name on ${hostOf(snap.url) || 'this page'}${c.url ? ` (it goes to ${c.url.slice(0, 120)})` : ''}? It’s only an icon, so I can’t tell what it does.`
+        : `Click “${name().slice(0, 120)}” on ${hostOf(snap.url) || 'this page'}? That looks final (submitting, sending, buying, deleting or signing out).`;
       this.hooks.step({ kind: 'ask', text: q });
       const ok = await this.hooks.confirm(q);
       this.hooks.setStatus('running');
@@ -645,12 +661,12 @@ export class Agent {
     if (!r.ok && r.error === 'moved') {
       // The page changed since the read: read it again and press the same thing by its words.
       const fresh = await this.livePage();
-      if ('error' in fresh) return pageErrorText[fresh.error];
+      if ('error' in fresh) return fail(pageErrorText[fresh.error]);
       snap = fresh.page;
       const again = findControl(snap, c.label || target);
-      if ('error' in again) return again.error;
+      if ('error' in again) return fail(again.error);
       c = again.control;
-      if (riskyClick(c.label)) return `The page changed and “${name()}” now looks final. Call click_on_page again so the student can say yes first.`;
+      if (!c.label.trim() || riskyClick(c.label)) return `The page changed and “${name()}” now looks final. Call click_on_page again so the student can say yes first.`;
       r = await pressOnPage(c.n, c.label, snap.app);
     }
     let note = '';
@@ -659,7 +675,7 @@ export class Agent {
       await openUrl(c.url);
       note = ' (the page didn’t take the click, so I opened its address in a new tab)';
     } else if (!r.ok) {
-      return r.error === 'press-failed' ? `“${name()}” didn’t take the click. Click it on the screen instead.` : pageErrorText[r.error === 'moved' ? 'failed' : r.error];
+      return fail(r.error === 'press-failed' ? `“${name()}” didn’t take the click. Click it on the screen instead.` : pageErrorText[r.error === 'moved' ? 'failed' : r.error]);
     }
     this.hooks.step({ kind: 'action', text: `Clicked “${name().slice(0, 80)}”` });
     this.shot = null;
@@ -684,6 +700,29 @@ export class Agent {
     return `${line} It’s on the clipboard now: paste it with cmd+v (ctrl+v on Windows) where it goes.\n\nThe text:\n${passage.slice(0, 5000)}`;
   }
 
+  /**
+   * A quick "act" chore pauses when the student grabs the mouse (they're right there). Auto keeps going: the student
+   * asked for it to carry on through mouse moves, so only Stop, Esc Esc, the stop shortcut or "Hey Classmate, stop"
+   * end it. Page clicks (click_on_page) never move the pointer, so before the first one the pointer's place is noted
+   * and any move after that counts too.
+   */
+  protected async pauseIfStudentMoved(): Promise<void> {
+    if (this.paused) await this.paused;
+    if (this.run.mode !== 'act') return;
+    const now = await getHands().cursor().catch(() => null);
+    if (!now) return;
+    if (!this.lastPointer) {
+      this.lastPointer = now;
+      return;
+    }
+    if (Math.hypot(now.x - this.lastPointer.x, now.y - this.lastPointer.y) > 24) {
+      this.pause('You moved the mouse, so I paused. Say “keep going” or press Resume.');
+      await this.paused;
+      if (this.stopped) throw new Error('Stopped by the student.');
+      this.lastPointer = await getHands().cursor().catch(() => null);
+    }
+  }
+
   /** One computer-toolset action. Returns the tool_result content. */
   protected async computer(u: { name: string; input?: unknown }): Promise<{ content: Result['content'] }> {
     if (this.paused) await this.paused;
@@ -702,17 +741,7 @@ export class Agent {
     if (!this.shot) this.shot = await captureScreen(POLICY[this.run.mode].screenshotLongEdge);
     const at = (c: unknown) => (Array.isArray(c) ? shotToPointer([Number(c[0]), Number(c[1])], this.shot!) : undefined);
 
-    // A quick "act" chore pauses when the student grabs the mouse (they're right there). Auto keeps going: the student
-    // asked for it to carry on through mouse moves, so only Stop, Esc Esc, the stop shortcut or "Hey Classmate, stop"
-    // end it.
-    if (this.run.mode === 'act' && this.lastPointer) {
-      const now = await hands.cursor().catch(() => null);
-      if (now && Math.hypot(now.x - this.lastPointer.x, now.y - this.lastPointer.y) > 24) {
-        this.pause('You moved the mouse, so I paused. Say “keep going” or press Resume.');
-        await this.paused;
-        if (this.stopped) throw new Error('Stopped by the student.');
-      }
-    }
+    await this.pauseIfStudentMoved();
 
     const front = await this.hooks.yieldFocus(await hands.frontApp().catch(() => null));
     if (this.credentials().length) await unlockVault(); // saved passwords are checked against what's typed

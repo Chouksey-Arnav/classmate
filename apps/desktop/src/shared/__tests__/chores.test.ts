@@ -112,3 +112,11 @@ test('quickChore: jump to a tab by its number ("go to tab 3", "the second tab", 
   // "previous" / "last" stay the previous tab, as before.
   assert.equal(c('go to the last tab')?.id, 'prev-tab');
 });
+
+test('quickChore: scrolling the page is one key, no model', () => {
+  assert.deepEqual(quickChore('scroll down', 'darwin')?.combo, { mods: [], key: 'pagedown' });
+  assert.deepEqual(quickChore('can you scroll up a bit', 'darwin')?.combo, { mods: [], key: 'pageup' });
+  assert.deepEqual(quickChore('scroll to the top of the page', 'darwin')?.combo, { mods: ['super'], key: 'up' });
+  assert.deepEqual(quickChore('scroll to the bottom', 'win32')?.combo, { mods: ['ctrl'], key: 'end' });
+  assert.equal(quickChore('scroll down to the homework section', 'darwin'), null, 'finding a section is a job');
+});

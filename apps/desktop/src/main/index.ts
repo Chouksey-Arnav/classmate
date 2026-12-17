@@ -4,7 +4,7 @@ import { connectGmail, startGmailSync, stopGmail, syncGmail } from './gmail.ts';
 import { factsFrom } from '../shared/learn.ts';
 import { cleanRoutine, findMemory, findTask, firstWeekday, focusPlan, nextRepeat, repeatFrom, routineFor, routineLine, splitRepeat, taskLines, type Repeat, type Routine } from '../shared/assist.ts';
 import { randomInt } from 'node:crypto';
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences, Tray } from 'electron';
 import { join } from 'node:path';
 import { looksSensitive, redact } from '../../../mobile/src/lib/guardrails.ts';
 import { sortPastedLinks } from '../shared/pasteLinks.ts';
@@ -36,10 +36,13 @@ import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disco
 import { getHands, pointerByClassmate, pressedByClassmate } from './hands/index.ts';
 import { openPage, openTarget, openUrl } from './launcher.ts';
 import { pageOpenedLine, pageToOpen, type PageOpen } from '../shared/openNow.ts';
+import { pageAsk, type PageAsk } from '../shared/pageAsk.ts';
+import { ACCESSIBILITY_OFF, pageLane } from './pageLane.ts';
+import { pageLastProblem, readBrowserPage } from './hands/page.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
-import { handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
+import { CONTROL_DECLINED, helpWithAccessibility, pageHandsMissing, handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
@@ -414,6 +417,36 @@ async function runRoutine(task: string, r: Routine): Promise<string> {
   return run.id;
 }
 
+/** A page click or copy with no model. Returns the run's id, or null to hand the request to the model. */
+async function runPageLane(task: string, ask: PageAsk): Promise<string | null> {
+  if (process.platform !== 'darwin') return null;
+  const missing = await pageHandsMissing();
+  if (missing === 'control') throw new ClassmateError(CONTROL_DECLINED);
+  const retry = () => {
+    // The student just switched Accessibility on for this: do what they asked, once, without asking them again.
+    osNotify('Classmate can click now', 'Accessibility is on. Doing what you asked.', () => undefined);
+    void startRun('act', task).catch((e) => osNotify('Classmate couldn’t do that', (e as Error).message, () => undefined));
+  };
+  if (missing === 'accessibility') {
+    void helpWithAccessibility(retry);
+    throw new ClassmateError(ACCESSIBILITY_OFF);
+  }
+  for (const a of agents.values()) a.stop(); // one pair of hands at a time
+  const front = await getHands().frontApp().catch(() => null);
+  const r = await pageLane(ask, front);
+  if ('fallback' in r) {
+    console.log(`[page-lane] handing “${task.slice(0, 80)}” to the model: ${r.fallback}`);
+    return null;
+  }
+  if ('problem' in r) {
+    console.warn(`[page-lane] ${r.fix}: ${r.problem}`);
+    if (r.fix === 'accessibility') void helpWithAccessibility(retry);
+    else openAppTab('settings:permissions');
+    throw new ClassmateError(r.problem);
+  }
+  return runInstant(task, async () => r.done);
+}
+
 async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // "Open a new tab" is one shortcut: no model, no screenshot, no key and no account needed (shared/chores.ts). The
   // account check used to come first, so a guest saying "open a new tab" got a sign-up card instead of a tab.
@@ -425,6 +458,15 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // A saved routine ("homework time") replays its steps with no model at all.
   const routine = chore ? null : routineFor(task, getState().routines ?? []);
   if (routine) return runRoutine(task, routine);
+  // "Click the Unit 3 link", "open the second link", "copy the paragraph about mitosis": the app reads the page in
+  // front and does it, no model (main/pageLane.ts). Only when the words don't pick out one thing does it go on to the
+  // model below. Works the same on Auto and off it.
+  // A saved link or app by that name ("open TED Talk link") is the launcher's, below, not something on the page.
+  const onPage = chore || page || openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()))?.opens.length ? null : pageAsk(task);
+  if (onPage) {
+    const done = await runPageLane(task, onPage);
+    if (done) return done;
+  }
   // "Open Classroom and Quizlet, then …": the opens need no model (shared/openLane.ts). With nothing after them it's
   // done here, like a chore; otherwise the rest goes to the model once the gates below pass, on the page it needs.
   const lane = chore ? null : openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()));
@@ -1322,6 +1364,22 @@ function registerIpc() {
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
   handle('permissions:reset', (kind: PermissionKind) => resetPermission(kind));
+  // Settings → Permissions → Test: read the page in the browser the way a click does, and say in plain words what
+  // happened. On a real install this is how "clicking does nothing" turns into a cause the student can fix.
+  handle('permissions:testPage', async (): Promise<{ ok: boolean; line: string; fix?: 'accessibility' | 'accessibility-stale' }> => {
+    if (process.platform !== 'darwin') return { ok: true, line: 'Clicking on web pages without the mouse is Mac only for now; Auto mode uses the screen here.' };
+    if (!systemPreferences.isTrustedAccessibilityClient(false)) return { ok: false, fix: 'accessibility', line: 'Accessibility is off for Classmate, so macOS ignores its clicks. Click Turn on next to Accessibility above.' };
+    const r = await readBrowserPage();
+    if ('page' in r) {
+      const n = r.page.controls.filter((c) => c.role === 'link' || c.role === 'button').length;
+      return { ok: true, line: `Works. Read “${(r.page.title || r.page.url).slice(0, 70)}” in ${r.page.app}: ${n} links and buttons in ${(r.page.ms / 1000).toFixed(1)} s. Saying “click …” will press them.` };
+    }
+    console.warn(`[permissions] page test: ${r.error} ${pageLastProblem}`);
+    if (r.error === 'no-accessibility') return { ok: false, fix: 'accessibility-stale', line: 'Accessibility shows on, but macOS is holding it for an older copy of Classmate, so clicks are ignored. Click Fix it to clear the old switch, then switch Classmate on again in the window that opens.' };
+    if (r.error === 'no-browser') return { ok: false, line: 'No browser is open. Open Chrome or Safari on any web page, then test again.' };
+    if (r.error === 'no-page') return { ok: false, line: `Couldn’t find a web page in the browser. Click once inside the page (not the address bar), then test again.${pageLastProblem ? ` Details: ${pageLastProblem}.` : ''}` };
+    return { ok: false, line: `Reading the page failed${pageLastProblem ? `: ${pageLastProblem}` : ''}. Try again with the browser in front.` };
+  });
   handle('permissions:revokeControl', () => {
     for (const a of agents.values()) a.stop(); // turned off mid-run: let go of the mouse now
     revokeControl();
