@@ -43,31 +43,42 @@ function run(argv) {
   function out(o) { o.ms = Date.now() - t0; return JSON.stringify(o); }
   function nameOf(a) { try { return a ? String(ObjC.unwrap(a.localizedName) || '') : ''; } catch (e) { return ''; } }
   var trusted = !!$.AXIsProcessTrusted();
-  var ws = $.NSWorkspace.sharedWorkspace;
-  var pick = null;
-  var front = ws.frontmostApplication;
-  if (front && BROWSERS.indexOf(nameOf(front)) >= 0 && (!c.browser || nameOf(front) === c.browser)) pick = front;
-  if (!pick) {
-    var list = ws.runningApplications;
-    for (var i = 0; i < list.count; i++) {
-      var a = list.objectAtIndex(i);
-      var n = nameOf(a);
-      if (BROWSERS.indexOf(n) >= 0 && (!c.browser || n === c.browser)) { pick = a; break; }
-    }
-  }
-  if (!trusted && c.op !== 'probe') return out({ ok: false, error: 'no-accessibility' });
-  if (!pick && c.op !== 'probe') return out({ ok: false, error: 'no-browser' });
-  var appName = pick ? nameOf(pick) : '';
-  var ax = pick ? $.AXUIElementCreateApplication(pick.processIdentifier) : null;
-  // A browser that's busy (or showing a dialog) answers slowly: give up on any one question after a second instead
-  // of the system's six, so a read never hangs the job.
-  if (ax) { try { $.AXUIElementSetMessagingTimeout(ax, 1.0); } catch (e) {} }
-
   function raw(el, name) {
     var r = Ref();
     try { if ($.AXUIElementCopyAttributeValue(el, name, r) !== 0) return null; } catch (e) { return null; }
     return r[0] || null;
   }
+  function count(v) { try { return v ? v.count : 0; } catch (e) { return 0; } }
+  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, name, $.NSNumber.numberWithBool(true)); } catch (e) {} }
+  // The browser: the front app if it's one, else a running one (the one asked for, if any). An app can run more than
+  // one process under the same name (an app shim, a second profile): take the first that has a window.
+  var ws = $.NSWorkspace.sharedWorkspace;
+  var front = ws.frontmostApplication;
+  var cands = [];
+  var fits = function (a) { var n = nameOf(a); return BROWSERS.indexOf(n) >= 0 && (!c.browser || n === c.browser); };
+  if (front && fits(front)) cands.push(front);
+  var list = ws.runningApplications;
+  for (var i = 0; i < list.count; i++) { var a = list.objectAtIndex(i); if (fits(a) && (!front || a.processIdentifier !== front.processIdentifier)) cands.push(a); }
+  var pick = null, ax = null, seen = [];
+  if (trusted) {
+    for (var ci = 0; ci < cands.length && ci < 6; ci++) {
+      var cax = $.AXUIElementCreateApplication(cands[ci].processIdentifier);
+      // Chromium builds its accessibility tree (windows included) only once someone asks for it.
+      on(cax, 'AXManualAccessibility');
+      var nw = count(raw(cax, 'AXWindows'));
+      if (!nw) { delay(0.3); nw = count(raw(cax, 'AXWindows')); }
+      seen.push(nameOf(cands[ci]) + ':' + cands[ci].processIdentifier + ':' + nw);
+      if (nw) { pick = cands[ci]; ax = cax; break; }
+    }
+  }
+  if (!pick && cands.length) { pick = cands[0]; ax = trusted ? $.AXUIElementCreateApplication(pick.processIdentifier) : null; }
+  if (!trusted && c.op !== 'probe') return out({ ok: false, error: 'no-accessibility' });
+  if (!pick && c.op !== 'probe') return out({ ok: false, error: 'no-browser' });
+  var appName = pick ? nameOf(pick) : '';
+  // A browser that's busy (or showing a dialog) answers slowly: give up on any one question after a second and a half
+  // instead of the system's six, so a read never hangs the job.
+  if (ax) { try { $.AXUIElementSetMessagingTimeout(ax, 1.5); } catch (e) {} }
+
   function str(el, name) {
     var v = raw(el, name);
     if (!v) return '';
@@ -86,7 +97,6 @@ function run(argv) {
     try { var n = v.count; for (var i = 0; i < n; i++) res.push(v.objectAtIndex(i)); } catch (e) {}
     return res;
   }
-  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, name, $.NSNumber.numberWithBool(true)); } catch (e) {} }
   function press(el) { try { return $.AXUIElementPerformAction(el, 'AXPress') === 0; } catch (e) { return false; } }
 
   if (c.op === 'probe') {
@@ -132,7 +142,7 @@ function run(argv) {
     delay(0.4);
     area = webArea();
   }
-  if (!area) return out({ ok: false, error: 'no-page', app: appName, looked: looked.slice(0, 12) });
+  if (!area) return out({ ok: false, error: 'no-page', app: appName, looked: looked.slice(0, 12), seen: seen });
 
   var CONTROL = { AXLink: 'link', AXButton: 'button', AXPopUpButton: 'menu', AXMenuButton: 'menu', AXCheckBox: 'checkbox', AXRadioButton: 'checkbox', AXTab: 'tab',
     AXTextField: 'field', AXTextArea: 'field', AXSearchField: 'field', AXComboBox: 'field', AXSecureTextField: 'field' };
