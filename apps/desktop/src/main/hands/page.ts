@@ -33,6 +33,7 @@ ObjC.bindFunction('AXUIElementCreateApplication', ['id', ['int']]);
 ObjC.bindFunction('AXUIElementCopyAttributeValue', ['int', ['id', 'id', 'id*']]);
 ObjC.bindFunction('AXUIElementSetAttributeValue', ['int', ['id', 'id', 'id']]);
 ObjC.bindFunction('AXUIElementPerformAction', ['int', ['id', 'id']]);
+try { ObjC.bindFunction('AXUIElementSetMessagingTimeout', ['int', ['id', 'float']]); } catch (e) {}
 function run(argv) {
   var c = JSON.parse(argv[0] || '{}');
   var t0 = Date.now();
@@ -58,6 +59,9 @@ function run(argv) {
   if (!pick && c.op !== 'probe') return out({ ok: false, error: 'no-browser' });
   var appName = pick ? nameOf(pick) : '';
   var ax = pick ? $.AXUIElementCreateApplication(pick.processIdentifier) : null;
+  // A browser that's busy (or showing a dialog) answers slowly: give up on any one question after a second instead
+  // of the system's six, so a read never hangs the job.
+  if (ax) { try { $.AXUIElementSetMessagingTimeout(ax, 1.0); } catch (e) {} }
 
   function raw(el, name) {
     var r = Ref();
@@ -105,7 +109,7 @@ function run(argv) {
     }
     if (!win) return null;
     var stack = [win], seen = 0;
-    while (stack.length && seen < 400) {
+    while (stack.length && seen < 400 && Date.now() - t0 < budget) {
       var el = stack.shift(); seen++;
       if (str(el, 'AXRole') === 'AXWebArea') return el;
       var k = kids(el);

@@ -39,7 +39,8 @@ await step('focus script compiles', () => new Promise<string>((resolve, reject) 
 // A script error (a missing bridge, a typo) fails here. If macOS refuses Accessibility on this runner, the page steps
 // are reported as skipped, not failed, because the app has the permission on a student's Mac.
 const page = (cmd: object) => new Promise<Record<string, unknown>>((resolve, reject) => {
-  execFile('osascript', ['-l', 'JavaScript', '-e', PAGE, JSON.stringify({ browsers: PAGE_BROWSERS, ...cmd })], { timeout: 20_000 }, (err, out, errOut) => {
+  console.log(`  … page ${JSON.stringify(cmd)}`);
+  execFile('osascript', ['-l', 'JavaScript', '-e', PAGE, JSON.stringify({ browsers: PAGE_BROWSERS, ...cmd })], { timeout: 20_000, killSignal: 'SIGKILL' }, (err, out, errOut) => {
     const said = `${errOut}`;
     if (/syntax error|-2741|-2740|SyntaxError|ReferenceError|TypeError|Error:/i.test(said)) return reject(new Error(said.trim()));
     if (err) return reject(new Error(said.trim() || err.message));
@@ -55,8 +56,9 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
   if (!existsSync(bundle)) { console.log(`skip ${browser}: not installed`); continue; }
   if (!probe?.trusted) { console.log(`skip ${browser} page read: no Accessibility for this runner (expected on CI)`); continue; }
   const args = browser === 'Google Chrome' ? ['-a', browser, 'file:///tmp/cm-first.html', '--args', '--no-first-run', '--no-default-browser-check'] : ['-a', browser, 'file:///tmp/cm-first.html'];
-  await new Promise((r) => execFile('open', args, () => r(null)));
-  await sleep(4000);
+  console.log(`  … opening ${browser}`);
+  await new Promise((r) => execFile('open', args, { timeout: 15_000 }, () => r(null)));
+  await sleep(browser === 'Google Chrome' ? 8000 : 4000);
   const t0 = Date.now();
   const first = (await step(`${browser}: read the page`, async () => {
     let r = await page({ op: 'read', browser });
