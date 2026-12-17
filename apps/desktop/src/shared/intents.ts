@@ -4,6 +4,7 @@
 
 import { isSmallChore, plainRequest, quickChore } from './chores.ts';
 import { pageToOpen } from './openNow.ts';
+import { pageAsk } from './pageAsk.ts';
 import { normalize, parseIntent as parseMobileIntent } from '../../../mobile/src/lib/intents.ts';
 import { parsePomodoro } from '../../../mobile/src/lib/plan/pomodoro.ts';
 
@@ -180,6 +181,10 @@ export function parseDesktopIntent(raw: string): DesktopIntent {
   if (quickChore(text, 'darwin')) return { kind: 'act', task: text };
   // "open youtube in a new tab", "open google.com in chrome": one page, opened by the app straight away (openNow.ts).
   if (pageToOpen(text)) return { kind: 'act', task: text };
+  // "Click the Unit 3 link", "open the second link", "copy the paragraph about mitosis": done on the page in front by
+  // the app itself, no model (shared/pageAsk.ts, main/pageLane.ts). "Open the X link" used to look for an app called
+  // "the X link", and "can you click on X" reached the chat, which can only talk.
+  if (pageAsk(text)) return { kind: 'act', task: text };
 
   // "search up photosynthesis", "google the french revolution", "look up mitosis on youtube"
   // "open a new tab and search for X" is just the search: it opens in a new browser tab anyway.

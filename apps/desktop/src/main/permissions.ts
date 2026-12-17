@@ -242,3 +242,43 @@ export function askForControl(): Promise<boolean> {
   })().finally(() => (asking = null));
   return asking;
 }
+
+/**
+ * Accessibility is off (or stale): show macOS's own prompt, open the exact System Settings pane, and watch for the
+ * switch. `onOn` runs once it's on (checked every 1.5 s for up to 3 minutes), so the student flips it and the click
+ * they asked for happens without asking again. A second call while one is watching replaces the callback.
+ */
+let axWatch: { timer: ReturnType<typeof setInterval>; until: number; onOn: () => void } | null = null;
+export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  if (!systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+  await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => undefined);
+  if (!onOn) return;
+  if (axWatch) {
+    axWatch.onOn = onOn;
+    axWatch.until = Date.now() + 180_000;
+    return;
+  }
+  const w = { until: Date.now() + 180_000, onOn, timer: setInterval(() => {
+    if (systemPreferences.isTrustedAccessibilityClient(false)) {
+      clearInterval(w.timer);
+      axWatch = null;
+      try {
+        w.onOn();
+      } catch (e) {
+        console.warn('[permissions] after Accessibility came on:', (e as Error).message);
+      }
+    } else if (Date.now() > w.until) {
+      clearInterval(w.timer);
+      axWatch = null;
+    }
+  }, 1500) };
+  axWatch = w;
+}
+
+/** The yes to use the mouse and keyboard, and Accessibility: all a page click needs (no Screen Recording, no model). */
+export async function pageHandsMissing(): Promise<'control' | 'accessibility' | null> {
+  if (!(await askForControl())) return 'control';
+  if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) return 'accessibility';
+  return null;
+}

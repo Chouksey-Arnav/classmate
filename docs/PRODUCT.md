@@ -524,3 +524,21 @@ The student asked for four things, matching the Jarvis app they have installed.
   needed, until X, Esc, or "bye". Unlike Jarvis, silence doesn't end it: after ~1.5 min of quiet the mic rests (the wake
   word still works) and the pill stays open. Setting: Voice → "Keep listening after an answer" (on by default).
 
+## Clicking works when asked, with no model, and says why when it can't (Dec 17, 2026)
+On v0.1.150 the student said clicking links did nothing. Two causes in the code: "can you click on X", "open the X link"
+and "go to the second link" never reached the clicking code (the chat model, which can only talk, or the app launcher,
+looking for an app called "the X link", got them), and when reading the page failed the reason was dropped ("use the
+screen"), so a click quietly turned into a slow screenshot run or nothing.
+- **A page lane with no model.** "Click the Unit 3 link", "press Next", "open the second link", "click link 3", "copy the
+  paragraph about mitosis" (`shared/pageAsk.ts`): the app reads the tab from the browser, finds the one control the
+  words mean, and presses it (or copies the passage). No screenshot, no Gemini call, no account needed, same on Auto and
+  off it. Only when the words match nothing, match loosely, or match several different things does the request go to act
+  mode, which looks at the screen. "Scroll down/up/to the top/to the bottom" is one key.
+- **Asks first** for a control with no words (an icon-only button could be Submit or Delete) as well as anything that
+  looks final, in the page lane and in Auto's `click_on_page`. Act chores also pause on a mouse move before a page
+  click now, and the run's notes keep two pages with the same title (keyed by address).
+- **Permissions said plainly.** No Accessibility: macOS's prompt plus the exact System Settings pane, and the click
+  happens by itself once the switch is on (watched for 3 minutes). Switched on but held for an older build (Classmate
+  trusted, its page helper not): says so and points at Fix it. Settings → Permissions has **Test clicking on a web
+  page**, which reads the open tab and reports what's in the way. Reading the page needs only Accessibility: no
+  Automation switch, and no Chrome "Allow JavaScript from Apple Events".

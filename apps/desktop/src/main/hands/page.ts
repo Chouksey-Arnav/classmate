@@ -212,10 +212,47 @@ function run(argv) {
 export type PageError = 'unsupported' | 'no-accessibility' | 'no-browser' | 'no-page' | 'failed';
 export type PressResult = { ok: true; label: string; role: string; url?: string } | { ok: false; error: 'moved' | 'press-failed' | PageError; found?: string; url?: string };
 
+/** Why the last read or press didn't work, in the script's own words, for the logs and Settings → Permissions → Test.
+ *  A failure used to vanish into "Use the screen", so on a real Mac nobody could tell what went wrong. */
+export let pageLastProblem = '';
 const call = async (cmd: object, timeoutMs: number): Promise<Record<string, unknown>> => {
-  const outText = await run('osascript', ['-l', 'JavaScript', '-e', PAGE, JSON.stringify({ browsers: PAGE_BROWSERS, ...cmd })], timeoutMs);
-  return JSON.parse(outText) as Record<string, unknown>;
+  const op = (cmd as { op?: string }).op ?? '?';
+  let outText = '';
+  try {
+    outText = await run('osascript', ['-l', 'JavaScript', '-e', PAGE, JSON.stringify({ browsers: PAGE_BROWSERS, ...cmd })], timeoutMs);
+  } catch (e) {
+    const msg = String((e as Error).message || e).slice(0, 400);
+    pageLastProblem = /timed? ?out|ETIMEDOUT|killed|SIGTERM/i.test(msg) ? `the browser didn't answer within ${Math.round(timeoutMs / 1000)} s` : `osascript failed: ${msg}`;
+    console.warn(`[page] ${op} failed: ${msg}`);
+    throw e;
+  }
+  let r: Record<string, unknown>;
+  try {
+    r = JSON.parse(outText) as Record<string, unknown>;
+  } catch {
+    pageLastProblem = `the script answered something that isn't JSON: ${outText.slice(0, 160)}`;
+    console.warn(`[page] ${op}: not JSON: ${outText.slice(0, 300)}`);
+    throw new Error('not json');
+  }
+  if (r.ok !== true) {
+    const extra = [r.app && `app ${String(r.app)}`, Array.isArray(r.seen) && r.seen.length && `windows ${(r.seen as unknown[]).join(', ')}`, Array.isArray(r.looked) && r.looked.length && `roles ${(r.looked as unknown[]).slice(0, 6).join(' ')}`, r.found && `found “${String(r.found)}”`].filter(Boolean).join('; ');
+    pageLastProblem = `${String(r.error ?? 'failed')}${extra ? ` (${extra})` : ''}`;
+    console.warn(`[page] ${op}: ${pageLastProblem} in ${String(r.ms ?? '?')} ms`);
+  } else pageLastProblem = '';
+  return r;
 };
+
+/** The supported browsers running right now, by the names macOS shows (no browser is started to find out). */
+export async function runningPageBrowsers(): Promise<string[]> {
+  if (process.platform !== 'darwin') return [];
+  try {
+    const out = await run('/bin/ps', ['-axco', 'command'], 3000);
+    const names = new Set(out.split('\n').map((l) => l.trim()));
+    return PAGE_BROWSERS.filter((b) => names.has(b));
+  } catch {
+    return [];
+  }
+}
 
 /** The open tab, read from the browser itself, or why it couldn't be. */
 export async function readBrowserPage(browser?: string): Promise<{ page: PageSnapshot } | { error: PageError }> {
