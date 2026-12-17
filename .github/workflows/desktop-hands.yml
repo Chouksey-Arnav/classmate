@@ -3,7 +3,7 @@
 name: Desktop hands (macOS)
 on:
   push:
-    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/src/shared/keys.ts', 'apps/desktop/scripts/hands-smoke.mts', 'apps/desktop/src/main/modTaps.ts', 'apps/desktop/src/shared/accelerator.ts', 'apps/desktop/scripts/taps-smoke.mts', '.github/workflows/desktop-hands.yml', 'apps/desktop/scripts/page-diag.mts']
+    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/src/shared/keys.ts', 'apps/desktop/scripts/hands-smoke.mts', 'apps/desktop/src/main/modTaps.ts', 'apps/desktop/src/shared/accelerator.ts', 'apps/desktop/scripts/taps-smoke.mts', '.github/workflows/desktop-hands.yml']
   workflow_dispatch:
 jobs:
   hands:
@@ -18,8 +18,6 @@ jobs:
         with:
           node-version: 22
       - run: sw_vers
-      - name: Page hands bridge check (one-off)
-        run: open -a Safari about:blank; sleep 3; node --experimental-strip-types scripts/page-diag.mts
       - run: node --experimental-strip-types scripts/hands-smoke.mts
         timeout-minutes: 4
       - name: Classmate Voice double-tap watcher

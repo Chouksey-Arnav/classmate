@@ -27,6 +27,12 @@ export const PAGE_BROWSERS = ['Google Chrome', 'Safari', 'Arc', 'Microsoft Edge'
 export const PAGE = `
 ObjC.import('AppKit');
 ObjC.import('ApplicationServices');
+// The AX functions declared with ObjC types: without this, JXA hands back untyped references it can't read or pass
+// on ("Ref has no type" / "incompatible type", checked on a real Mac by scripts/hands-smoke.mts).
+ObjC.bindFunction('AXUIElementCreateApplication', ['id', ['int']]);
+ObjC.bindFunction('AXUIElementCopyAttributeValue', ['int', ['id', 'id', 'id*']]);
+ObjC.bindFunction('AXUIElementSetAttributeValue', ['int', ['id', 'id', 'id']]);
+ObjC.bindFunction('AXUIElementPerformAction', ['int', ['id', 'id']]);
 function run(argv) {
   var c = JSON.parse(argv[0] || '{}');
   var t0 = Date.now();
@@ -55,34 +61,29 @@ function run(argv) {
 
   function raw(el, name) {
     var r = Ref();
-    try { if ($.AXUIElementCopyAttributeValue(el, $(name), r) !== 0) return null; } catch (e) { return null; }
+    try { if ($.AXUIElementCopyAttributeValue(el, name, r) !== 0) return null; } catch (e) { return null; }
     return r[0] || null;
   }
-  // An element taken out of an NSArray is an ObjC object; the AX functions want it back as a reference.
-  function asEl(x) { try { return ObjC.castObjectToRef(x); } catch (e) { return x; } }
   function str(el, name) {
     var v = raw(el, name);
     if (!v) return '';
     try {
-      var o = ObjC.castRefToObject(v);
-      var u = ObjC.unwrap(o);
+      var u = ObjC.unwrap(v);
       if (typeof u === 'string') return u;
       if (typeof u === 'number') return String(u);
-      if (o && o.absoluteString) return String(ObjC.unwrap(o.absoluteString) || '');
     } catch (e) {}
+    try { return String(ObjC.unwrap(v.absoluteString) || ''); } catch (e) {} // a link's address is an NSURL
     return '';
   }
   function kids(el) {
     var v = raw(el, 'AXChildren');
     if (!v) return [];
-    var arr = ObjC.castRefToObject(v);
     var res = [];
-    var n = arr.count;
-    for (var i = 0; i < n; i++) res.push(asEl(arr.objectAtIndex(i)));
+    try { var n = v.count; for (var i = 0; i < n; i++) res.push(v.objectAtIndex(i)); } catch (e) {}
     return res;
   }
-  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, $(name), $.NSNumber.numberWithBool(true)); } catch (e) {} }
-  function press(el) { try { return $.AXUIElementPerformAction(el, $('AXPress')) === 0; } catch (e) { return false; } }
+  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, name, $.NSNumber.numberWithBool(true)); } catch (e) {} }
+  function press(el) { try { return $.AXUIElementPerformAction(el, 'AXPress') === 0; } catch (e) { return false; } }
 
   if (c.op === 'probe') {
     // The smoke test: the bridges load, and walking an app's window works (the frontmost app's, any app will do).
@@ -100,7 +101,7 @@ function run(argv) {
     var win = raw(ax, 'AXFocusedWindow') || raw(ax, 'AXMainWindow');
     if (!win) {
       var wins = raw(ax, 'AXWindows');
-      if (wins) { var wa = ObjC.castRefToObject(wins); if (wa.count) win = asEl(wa.objectAtIndex(0)); }
+      if (wins) { try { if (wins.count) win = wins.objectAtIndex(0); } catch (e) {} }
     }
     if (!win) return null;
     var stack = [win], seen = 0;

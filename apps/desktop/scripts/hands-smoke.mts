@@ -54,7 +54,8 @@ writeFileSync('/tmp/cm-first.html', html('First page', '<h1>Unit 3</h1><p>Cells 
 for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Google Chrome', '/Applications/Google Chrome.app']] as const) {
   if (!existsSync(bundle)) { console.log(`skip ${browser}: not installed`); continue; }
   if (!probe?.trusted) { console.log(`skip ${browser} page read: no Accessibility for this runner (expected on CI)`); continue; }
-  await new Promise((r) => execFile('open', ['-a', browser, 'file:///tmp/cm-first.html'], () => r(null)));
+  const args = browser === 'Google Chrome' ? ['-a', browser, 'file:///tmp/cm-first.html', '--args', '--no-first-run', '--no-default-browser-check'] : ['-a', browser, 'file:///tmp/cm-first.html'];
+  await new Promise((r) => execFile('open', args, () => r(null)));
   await sleep(4000);
   const t0 = Date.now();
   const first = (await step(`${browser}: read the page`, async () => {
