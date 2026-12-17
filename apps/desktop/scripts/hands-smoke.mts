@@ -71,6 +71,13 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
   if (again.ok !== true) console.log(`  read answer: ${JSON.stringify(again).slice(0, 300)}`);
   const snap = cleanSnapshot(again);
   if (first && !/First page/.test(String(first.title))) fail(`${browser}: wrong title ${first.title}`);
+  if (!snap) {
+    // Does the browser have a window on screen at all? (On CI Chrome sometimes starts with none.) Ask the window server.
+    const wins = await new Promise<string>((r) => execFile('osascript', ['-l', 'JavaScript', '-e', `ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+      function run() { var l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+      return JSON.stringify(l.filter(function (w) { return /Chrome/.test(w.kCGWindowOwnerName || ''); }).map(function (w) { return [w.kCGWindowOwnerPID, w.kCGWindowName || '', w.kCGWindowLayer, Math.round((w.kCGWindowBounds || {}).Width || 0)]; })); }`], { timeout: 10_000 }, (e, o, eo) => r(String(o || eo || e).trim().slice(0, 300))));
+    console.log(`  ${browser} windows on screen: ${wins}`);
+  }
   if (snap && !snap.text.some((t) => /basic unit of life/.test(t))) fail(`${browser}: the page text wasn't read: ${String(JSON.stringify(snap.text)).slice(0, 200)}`);
   const link = snap ? findControl(snap, 'second page') : null;
   if (!link || !('control' in link)) { fail(`${browser}: the link wasn't found: ${String(JSON.stringify(snap?.controls)).slice(0, 300)}`); continue; }
