@@ -5,8 +5,9 @@ const DIAG = `
 ObjC.import('AppKit'); ObjC.import('ApplicationServices'); ObjC.import('CoreFoundation');
 function run(argv) {
   var want = argv[0] || '';
+  var only = argv[1] || '';
   var res = {};
-  function tryit(name, f) { try { var v = f(); res[name] = v === undefined ? 'undefined' : v; } catch (e) { res[name] = 'THREW ' + e; } }
+  function tryit(name, f) { if (only && name !== only && ['winErr','roleErr','kidsErr'].indexOf(name) < 0) return; try { var v = f(); res[name] = v === undefined ? 'undefined' : v; } catch (e) { res[name] = 'THREW ' + e; } }
   var ws = $.NSWorkspace.sharedWorkspace;
   var app = ws.frontmostApplication;
   if (want) { var l = ws.runningApplications; for (var i = 0; i < l.count; i++) { var a = l.objectAtIndex(i); if (ObjC.unwrap(a.localizedName) === want) app = a; } }
@@ -39,9 +40,13 @@ function run(argv) {
   tryit('kid_values', function () { var v = Ref(); var e = $.AXUIElementCopyAttributeValues(win, $('AXChildren'), 0, 1, v); return e + ' ' + roleOf(ObjC.castRefToObject(v[0]).objectAtIndex(0)); });
   return JSON.stringify(res);
 }`;
-for (const app of ['', 'Safari']) {
-  await new Promise((resolve) => execFile('osascript', ['-l', 'JavaScript', '-e', DIAG, app], { timeout: 20_000 }, (err, out, errOut) => {
-    console.log(`diag ${app || 'front'}:`, String(out).trim() || String(errOut).trim() || String(err));
-    resolve(null);
-  }));
+const TESTS = ['setManual', 'setManualNum', 'winType', 'roleErrStr', 'roleA_castUnwrap', 'roleB_unwrap', 'roleC_deep', 'roleD_castRef', 'roleE_type', 'kidsCount_cast', 'kidsCount_cf', 'kid_obj', 'kid_objToRef', 'kid_cf', 'kid_js', 'kidcount_attr', 'kid_values'];
+for (const app of ['Finder', 'Safari']) {
+  for (const t of TESTS) {
+    await new Promise((resolve) => execFile('osascript', ['-l', 'JavaScript', '-e', DIAG, app, t], { timeout: 15_000 }, (err, out, errOut) => {
+      const e = err as (Error & { code?: number; signal?: string }) | null;
+      console.log(`diag ${app} ${t}: ${String(out).trim()} ${String(errOut).trim().slice(0, 200)} ${e ? `exit=${e.code} signal=${e.signal}` : ''}`);
+      resolve(null);
+    }));
+  }
 }

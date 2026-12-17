@@ -21,5 +21,6 @@ jobs:
       - name: Page hands bridge check (one-off)
         run: open -a Safari about:blank; sleep 3; node --experimental-strip-types scripts/page-diag.mts
       - run: node --experimental-strip-types scripts/hands-smoke.mts
+        timeout-minutes: 4
       - name: Classmate Voice double-tap watcher
         run: node --experimental-strip-types scripts/taps-smoke.mts
