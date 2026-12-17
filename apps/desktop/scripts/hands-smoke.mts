@@ -66,9 +66,9 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
   })) as { title?: string } | null;
   const snap = cleanSnapshot(await page({ op: 'read', browser }).catch(() => null));
   if (first && !/First page/.test(String(first.title))) fail(`${browser}: wrong title ${first.title}`);
-  if (snap && !snap.text.some((t) => /basic unit of life/.test(t))) fail(`${browser}: the page text wasn't read: ${JSON.stringify(snap.text).slice(0, 200)}`);
+  if (snap && !snap.text.some((t) => /basic unit of life/.test(t))) fail(`${browser}: the page text wasn't read: ${String(JSON.stringify(snap.text)).slice(0, 200)}`);
   const link = snap ? findControl(snap, 'second page') : null;
-  if (!link || !('control' in link)) { fail(`${browser}: the link wasn't found: ${JSON.stringify(snap?.controls).slice(0, 300)}`); continue; }
+  if (!link || !('control' in link)) { fail(`${browser}: the link wasn't found: ${String(JSON.stringify(snap?.controls)).slice(0, 300)}`); continue; }
   await step(`${browser}: press the link (no pointer)`, async () => {
     const r = await page({ op: 'press', browser, n: link.control.n, expect: link.control.label });
     if (r.ok !== true) throw new Error(JSON.stringify(r));

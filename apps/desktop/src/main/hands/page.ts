@@ -48,17 +48,18 @@ function run(argv) {
       if (BROWSERS.indexOf(n) >= 0 && (!c.browser || n === c.browser)) { pick = a; break; }
     }
   }
-  if (c.op === 'probe') return out({ ok: true, trusted: trusted, app: pick ? nameOf(pick) : null });
-  if (!trusted) return out({ ok: false, error: 'no-accessibility' });
-  if (!pick) return out({ ok: false, error: 'no-browser' });
-  var appName = nameOf(pick);
-  var ax = $.AXUIElementCreateApplication(pick.processIdentifier);
+  if (!trusted && c.op !== 'probe') return out({ ok: false, error: 'no-accessibility' });
+  if (!pick && c.op !== 'probe') return out({ ok: false, error: 'no-browser' });
+  var appName = pick ? nameOf(pick) : '';
+  var ax = pick ? $.AXUIElementCreateApplication(pick.processIdentifier) : null;
 
   function raw(el, name) {
     var r = Ref();
-    if ($.AXUIElementCopyAttributeValue(el, $(name), r) !== 0) return null;
+    try { if ($.AXUIElementCopyAttributeValue(el, $(name), r) !== 0) return null; } catch (e) { return null; }
     return r[0] || null;
   }
+  // An element taken out of an NSArray is an ObjC object; the AX functions want it back as a reference.
+  function asEl(x) { try { return ObjC.castObjectToRef(x); } catch (e) { return x; } }
   function str(el, name) {
     var v = raw(el, name);
     if (!v) return '';
@@ -77,17 +78,29 @@ function run(argv) {
     var arr = ObjC.castRefToObject(v);
     var res = [];
     var n = arr.count;
-    for (var i = 0; i < n; i++) res.push(arr.objectAtIndex(i));
+    for (var i = 0; i < n; i++) res.push(asEl(arr.objectAtIndex(i)));
     return res;
   }
-  function on(el, name) { $.AXUIElementSetAttributeValue(el, $(name), $.NSNumber.numberWithBool(true)); }
+  function on(el, name) { try { $.AXUIElementSetAttributeValue(el, $(name), $.NSNumber.numberWithBool(true)); } catch (e) {} }
+  function press(el) { try { return $.AXUIElementPerformAction(el, $('AXPress')) === 0; } catch (e) { return false; } }
 
+  if (c.op === 'probe') {
+    // The smoke test: the bridges load, and walking an app's window works (the frontmost app's, any app will do).
+    var roles = [];
+    if (trusted && front) {
+      var fax = $.AXUIElementCreateApplication(front.processIdentifier);
+      var fw = raw(fax, 'AXFocusedWindow') || raw(fax, 'AXMainWindow');
+      var q = fw ? [fw] : [];
+      while (q.length && roles.length < 25) { var e = q.shift(); roles.push(str(e, 'AXRole')); var ks = kids(e); for (var x = 0; x < ks.length; x++) q.push(ks[x]); }
+    }
+    return out({ ok: true, trusted: trusted, app: appName || null, front: nameOf(front), walked: roles.length, roles: roles.slice(0, 8) });
+  }
   // The page: the focused window's web area (the toolbar, tabs and bookmarks bar are left out).
   function webArea() {
     var win = raw(ax, 'AXFocusedWindow') || raw(ax, 'AXMainWindow');
     if (!win) {
       var wins = raw(ax, 'AXWindows');
-      if (wins) { var wa = ObjC.castRefToObject(wins); if (wa.count) win = wa.objectAtIndex(0); }
+      if (wins) { var wa = ObjC.castRefToObject(wins); if (wa.count) win = asEl(wa.objectAtIndex(0)); }
     }
     if (!win) return null;
     var stack = [win], seen = 0;
@@ -144,11 +157,11 @@ function run(argv) {
         var have = entry.label.toLowerCase().replace(/\\s+/g, ' ').trim();
         if (exp && have && have.indexOf(exp) < 0 && exp.indexOf(have.slice(0, 40)) < 0) return out({ ok: false, error: 'moved', found: entry.label });
         if (kind === 'field') { on(el, 'AXFocused'); return out({ ok: true, pressed: entry }); }
-        var pressed = $.AXUIElementPerformAction(el, $('AXPress')) === 0;
+        var pressed = press(el);
         if (!pressed) {
           // Some pages put the click on the text inside the link: press its first child that takes AXPress.
           var ks = kids(el);
-          for (var j = 0; j < ks.length && !pressed; j++) pressed = $.AXUIElementPerformAction(ks[j], $('AXPress')) === 0;
+          for (var j = 0; j < ks.length && !pressed; j++) pressed = press(ks[j]);
         }
         return out(pressed ? { ok: true, pressed: entry } : { ok: false, error: 'press-failed', found: entry.label, url: entry.url || '' });
       }
