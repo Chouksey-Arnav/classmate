@@ -242,6 +242,18 @@ const call = async (cmd: object, timeoutMs: number): Promise<Record<string, unkn
   return r;
 };
 
+/** The supported browsers running right now, by the names macOS shows (no browser is started to find out). */
+export async function runningPageBrowsers(): Promise<string[]> {
+  if (process.platform !== 'darwin') return [];
+  try {
+    const out = await run('/bin/ps', ['-axco', 'command'], 3000);
+    const names = new Set(out.split('\n').map((l) => l.trim()));
+    return PAGE_BROWSERS.filter((b) => names.has(b));
+  } catch {
+    return [];
+  }
+}
+
 /** The open tab, read from the browser itself, or why it couldn't be. */
 export async function readBrowserPage(browser?: string): Promise<{ page: PageSnapshot } | { error: PageError }> {
   if (process.platform !== 'darwin') return { error: 'unsupported' };
