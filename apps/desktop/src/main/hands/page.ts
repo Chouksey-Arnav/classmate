@@ -100,32 +100,39 @@ function run(argv) {
     }
     return out({ ok: true, trusted: trusted, app: appName || null, front: nameOf(front), walked: roles.length, roles: roles.slice(0, 8) });
   }
-  // The page: the focused window's web area (the toolbar, tabs and bookmarks bar are left out).
-  function webArea() {
-    var win = raw(ax, 'AXFocusedWindow') || raw(ax, 'AXMainWindow');
-    if (!win) {
-      var wins = raw(ax, 'AXWindows');
-      if (wins) { try { if (wins.count) win = wins.objectAtIndex(0); } catch (e) {} }
-    }
-    if (!win) return null;
+  // The page: a window's web area (the toolbar, tabs and bookmarks bar are left out). The focused window first, then
+  // the browser's other windows. Chromium builds its tree only once someone asks for it, so ask first (Safari says
+  // the attribute doesn't apply, which is fine) and give it a moment the first time.
+  on(ax, 'AXManualAccessibility');
+  var looked = [];
+  function areaIn(win) {
     var stack = [win], seen = 0;
-    while (stack.length && seen < 400 && Date.now() - t0 < budget) {
+    while (stack.length && seen < 600 && Date.now() - t0 < budget) {
       var el = stack.shift(); seen++;
-      if (str(el, 'AXRole') === 'AXWebArea') return el;
+      var r0 = str(el, 'AXRole');
+      if (seen <= 6) looked.push(r0);
+      if (r0 === 'AXWebArea') return el;
       var k = kids(el);
       for (var i = 0; i < k.length; i++) stack.push(k[i]);
     }
     return null;
   }
-  var area = webArea();
-  if (!area) {
-    // Chromium builds its tree only once someone asks: ask, give it a moment, look again.
-    on(ax, 'AXManualAccessibility');
-    delay(0.35);
-    area = webArea();
-    if (!area) { on(ax, 'AXEnhancedUserInterface'); delay(0.35); area = webArea(); }
+  function webArea() {
+    var f = raw(ax, 'AXFocusedWindow') || raw(ax, 'AXMainWindow');
+    if (f) { var a0 = areaIn(f); if (a0) return a0; }
+    var wins = raw(ax, 'AXWindows');
+    var n = 0;
+    try { n = wins ? wins.count : 0; } catch (e) {}
+    for (var i = 0; i < n && i < 6; i++) { var w = wins.objectAtIndex(i); var a1 = areaIn(w); if (a1) return a1; }
+    return null;
   }
-  if (!area) return out({ ok: false, error: 'no-page', app: appName });
+  var area = webArea();
+  for (var tries = 0; !area && tries < 4 && Date.now() - t0 < budget; tries++) {
+    if (tries === 2) on(ax, 'AXEnhancedUserInterface');
+    delay(0.4);
+    area = webArea();
+  }
+  if (!area) return out({ ok: false, error: 'no-page', app: appName, looked: looked.slice(0, 12) });
 
   var CONTROL = { AXLink: 'link', AXButton: 'button', AXPopUpButton: 'menu', AXMenuButton: 'menu', AXCheckBox: 'checkbox', AXRadioButton: 'checkbox', AXTab: 'tab',
     AXTextField: 'field', AXTextArea: 'field', AXSearchField: 'field', AXComboBox: 'field', AXSecureTextField: 'field' };
@@ -151,7 +158,7 @@ function run(argv) {
     var kind = CONTROL[role];
     if (kind && !ctl) {
       var label = str(el, 'AXTitle') || str(el, 'AXDescription') || (kind === 'field' ? str(el, 'AXPlaceholderValue') : '');
-      var entry = { n: controls.length + 1, role: kind, label: label };
+      var entry = { n: controls.length + 1, role: kind, label: label, named: !!label };
       if (kind === 'link') { var u = str(el, 'AXURL'); if (u) entry.url = u; }
       if (kind === 'field' && role !== 'AXSecureTextField') { var v = str(el, 'AXValue'); if (v) entry.value = v.slice(0, 140); }
       if (kind === 'field' && role === 'AXSecureTextField') entry.label = (label || 'password') + ' (password field)';
@@ -177,7 +184,7 @@ function run(argv) {
       var t = str(el, 'AXValue') || str(el, 'AXTitle');
       if (t) {
         cur.push(t);
-        if (ctl && ctl.label.length < 120 && ctl.role !== 'field') ctl.label = (ctl.label ? ctl.label + ' ' : '') + t;
+        if (ctl && !ctl.named && ctl.label.length < 120 && ctl.role !== 'field') ctl.label = (ctl.label ? ctl.label + ' ' : '') + t;
       }
     } else if (role === 'AXImage' && ctl && !ctl.label) {
       ctl.label = str(el, 'AXDescription') || str(el, 'AXTitle');

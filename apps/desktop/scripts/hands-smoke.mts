@@ -67,7 +67,9 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
     if (r.ok !== true) throw new Error(`read said ${JSON.stringify(r).slice(0, 200)}`);
     return { ms: r.ms, title: r.title, controls: (r.controls as unknown[]).length, text: (r.text as unknown[]).length };
   })) as { title?: string } | null;
-  const snap = cleanSnapshot(await page({ op: 'read', browser }).catch(() => null));
+  const again = await page({ op: 'read', browser }).catch((e) => ({ ok: false, error: String(e) }));
+  if (again.ok !== true) console.log(`  read answer: ${JSON.stringify(again).slice(0, 300)}`);
+  const snap = cleanSnapshot(again);
   if (first && !/First page/.test(String(first.title))) fail(`${browser}: wrong title ${first.title}`);
   if (snap && !snap.text.some((t) => /basic unit of life/.test(t))) fail(`${browser}: the page text wasn't read: ${String(JSON.stringify(snap.text)).slice(0, 200)}`);
   const link = snap ? findControl(snap, 'second page') : null;
