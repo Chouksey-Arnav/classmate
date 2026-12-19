@@ -706,7 +706,7 @@ export class Agent {
   /**
    * copy_selection: press copy in the front app and read what it put on the clipboard, so the model can work from the
    * real text (Docs, PDFs, Word, Windows) instead of reading it off screenshots. The same hands-off and safety check
-   * as any key press; the student's clipboard text is restored afterwards.
+   * as any key press; the student's clipboard is restored afterwards, every format (text, rich text, image, file).
    */
   private async copySelection(selectAll: boolean): Promise<string> {
     const hands = getHands();
@@ -714,7 +714,15 @@ export class Agent {
     const mod = process.platform === 'darwin' ? 'cmd' : 'ctrl';
     const check = checkAction({ kind: 'key', text: `${mod}+c`, frontApp: front, knownSecrets: [] });
     if (!check.ok) return check.reason;
-    const saved = await clipboard.readText();
+    // The "never hand a saved password to the model" check needs the passwords readable. Ad-hoc Mac builds keep them
+    // locked in the Keychain until asked, and a denied Keychain prompt leaves some locked: then refuse, never guess.
+    const ids = this.credentials().map((c) => c.id);
+    if (ids.length) await unlockVault();
+    const secrets = allVaultPasswords(ids);
+    if (secrets.length < ids.length) return 'I can’t read your saved passwords right now (the Keychain said no), so I can’t check the selection for them and won’t copy it. Allow Classmate in the Keychain prompt, or select the text and use read_page on a web page.';
+    // Every format the student had (text, rich text, an image, a copied file), put back exactly afterwards.
+    const saved = await clipboard.read().catch(() => null);
+    const savedText = saved ? '' : await clipboard.readText().catch(() => '');
     const marker = `\u2063classmate-${Date.now()}`; // invisible; tells "nothing was copied" apart from "same text again"
     await clipboard.writeText(marker);
     try {
@@ -730,14 +738,15 @@ export class Agent {
         if (got !== marker) break;
       }
       if (got === marker || !got.trim()) return 'Nothing was copied: nothing is selected there (or that app won’t copy). Select the text first, or use read_page on a web page.';
-      if (allVaultPasswords(this.credentials().map((c) => c.id)).some((p) => p && got.includes(p))) return 'That selection holds a saved password, so I won’t read it.';
+      if (secrets.some((p) => p && got.includes(p))) return 'That selection holds a saved password, so I won’t read it.';
       const where = front || 'the screen';
       this.keep(`Copied from ${where}`, got);
       this.hooks.step({ kind: 'action', text: `Copied ${got.length.toLocaleString()} characters from ${where}` });
       const cap = 12000;
       return `Copied from ${where} (${got.length} characters${got.length > cap ? `, first ${cap} shown` : ''}):\n\n${got.slice(0, cap)}`;
     } finally {
-      await clipboard.writeText(saved);
+      if (saved) await clipboard.write(saved).catch(() => clipboard.writeText(''));
+      else await clipboard.writeText(savedText);
     }
   }
 
