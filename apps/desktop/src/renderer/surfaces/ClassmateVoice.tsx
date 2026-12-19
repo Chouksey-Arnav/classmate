@@ -13,7 +13,7 @@ import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 import { FeatureFilm } from '../components/FeatureFilm.tsx';
 
 type Model = { id: 'parakeet-v2' | 'parakeet-v3'; name: string; languages: string; mb: number; ready: boolean; progress: number | null };
-type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null };
+type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null; /** Mac App Store copy: the model is inside the app (read-only), so no Remove. */ builtIn?: boolean };
 
 function useCvoice() {
   const [st, setSt] = useState<Status | null>(null);
@@ -145,7 +145,7 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
             <div className="flex items-center gap-2">
               {!m.ready && m.progress === null && <button className={ghost} disabled={!st.supported} onClick={() => void act(() => invoke('cvoice:download', m.id))}>Download</button>}
               {m.ready && m.id !== st.model && <button className={primary} onClick={() => void act(() => invoke('cvoice:use', m.id))}>Use this</button>}
-              {m.ready && <button className={ghost} title="Remove from this computer" onClick={() => void act(() => invoke('cvoice:remove', m.id))}><Trash2 size={13} /></button>}
+              {m.ready && !st.builtIn && <button className={ghost} title="Remove from this computer" onClick={() => void act(() => invoke('cvoice:remove', m.id))}><Trash2 size={13} /></button>}
             </div>
           </Row>
         ))}

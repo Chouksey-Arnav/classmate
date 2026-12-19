@@ -1440,7 +1440,7 @@ function registerIpc() {
   handle('cvoice:status', () => {
     const s = getState().settings;
     const models = (Object.keys(PARAKEET_MODELS) as ParakeetId[]).filter((id) => !isMas() || id === STORE_PARAKEET).map((id) => ({ id, name: PARAKEET_MODELS[id].name, languages: PARAKEET_MODELS[id].languages, mb: parakeetMegabytes(id), ready: parakeetReady(id), progress: parakeetProgress(id) }));
-    return { setting: s.classmateVoice, model: s.classmateVoiceModel, models, supported: nativeAsrAvailable(), active: !!classmateVoiceModel(), shortcut: s.voiceShortcut, error: cvoiceError };
+    return { setting: s.classmateVoice, model: s.classmateVoiceModel, models, supported: nativeAsrAvailable(), active: !!classmateVoiceModel(), shortcut: s.voiceShortcut, error: cvoiceError, builtIn: isMas() }; // builtIn: inside the app, read-only, nothing to remove
   });
   // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
   handle('cvoice:answer', (yes: boolean) => {

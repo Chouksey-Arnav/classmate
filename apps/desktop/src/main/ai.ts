@@ -10,7 +10,7 @@ import { backoffMs, createLimits, extraFallbacks, geminiLimitFrom, isDailyQuota,
 import { addUsage, budgetFor, gradeRequest, wantsDrawing, type Budget } from '../shared/effort.ts';
 import { getSecret } from './secrets.ts';
 import { getState, update } from './store.ts';
-import { askAiConsent, hasAiConsent } from './aiConsent.ts';
+import { askAiConsent, currentBackend, hasAiConsent } from './aiConsent.ts';
 import { declinedText } from '../shared/aiConsent.ts';
 import type { Provider } from '../shared/types.ts';
 
@@ -19,7 +19,7 @@ export class ClassmateError extends Error {}
 
 /** Mac App Store copy: nothing about the student goes to an AI service before they allow it (shared/aiConsent.ts). */
 async function consented(to: Provider): Promise<void> {
-  if (!(await askAiConsent(to))) throw new ClassmateError(declinedText(to));
+  if (!(await askAiConsent(to))) throw new ClassmateError(declinedText(to, to === 'classmate' ? (currentBackend() ?? undefined) : undefined));
 }
 
 export const BLOCKED_REPLY =

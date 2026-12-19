@@ -2202,7 +2202,7 @@ function PermissionSettings({ platform }: { platform: string }) {
           {k === 'control' && p[k] === 'granted' ? <span className="flex items-center gap-2"><Badge tone="success"><Check size={10} />On</Badge><button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => void invoke('permissions:revokeControl').then(refresh)}>Turn off</button></span> : p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
         </Row>
       ))}
-      {mac && (['screen', 'accessibility'] as const).filter((k) => p[k] !== 'granted').map((k) => (
+      {mac && (['screen', 'accessibility'] as const).filter((k) => p[k] !== 'granted' && p[k] !== 'restricted').map((k) => ( // App Store copy: Accessibility doesn't exist there, so nothing to repair
         <div key={`fix-${k}`} className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
           <CircleAlert size={14} className="mt-0.5 shrink-0 text-ember" />
           <div className="flex-1">

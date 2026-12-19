@@ -7,7 +7,13 @@
 import type { Channel } from './distribution.ts';
 import type { Provider } from './types.ts';
 
-export type Consents = Partial<Record<Provider, number>>;
+/** When each yes was given, by service. The Classmate server is keyed by its host ("classmate:host"), so pointing
+ *  Settings → AI at another server asks again. */
+export type Consents = Record<string, number>;
+/** The server "Classmate account" sends to: its host, and whether it's Classmate's own (the build's default). */
+export type Backend = { host: string; official: boolean };
+
+export const consentKey = (to: Provider, backend?: Backend) => (to === 'classmate' ? `classmate:${backend?.host ?? ''}` : to);
 
 const WHO: Record<Provider, { name: string; how: string }> = {
   gemini: { name: 'Google Gemini', how: 'It goes straight from this computer to Google with the key you added, and Google’s terms apply.' },
@@ -16,10 +22,17 @@ const WHO: Record<Provider, { name: string; how: string }> = {
 };
 
 /** The App Store copy asks once per service; the direct download is unchanged. */
-export const needsConsent = (channel: Channel, given: Consents | undefined, to: Provider) => channel === 'mas' && !given?.[to];
+export const needsConsent = (channel: Channel, given: Consents | undefined, to: Provider, backend?: Backend) => channel === 'mas' && !given?.[consentKey(to, backend)];
 
-export function consentText(to: Provider): { message: string; detail: string } {
-  const w = WHO[to];
+/** Who gets it. Only Classmate's own server is called Classmate's, and only it gets the "passes it to Gemini" line. */
+function who(to: Provider, backend?: Backend): { name: string; how: string } {
+  if (to !== 'classmate' || backend?.official) return WHO[to];
+  const host = backend?.host || 'another server';
+  return { name: `the server at ${host}`, how: `Classmate doesn’t run that server: whoever runs ${host} decides what happens to it.` };
+}
+
+export function consentText(to: Provider, backend?: Backend): { message: string; detail: string } {
+  const w = who(to, backend);
   return {
     message: `Send your questions to ${w.name}?`,
     detail:
@@ -29,4 +42,4 @@ export function consentText(to: Provider): { message: string; detail: string } {
   };
 }
 
-export const declinedText = (to: Provider) => `Nothing was sent. Classmate won’t send anything to ${WHO[to].name} until you allow it: ask again and choose Allow, or pick another AI in Settings → AI.`;
+export const declinedText = (to: Provider, backend?: Backend) => `Nothing was sent. Classmate won’t send anything to ${who(to, backend).name} until you allow it: ask again and choose Allow, or pick another AI in Settings → AI.`;

@@ -95,7 +95,7 @@ export type Settings = {
    *  the reply's <keys>/<type>). Every OS, on top of macOS Accessibility. Not synced: it's per computer. */
   handsControl: 'unasked' | 'allowed' | 'declined';
   /** Mac App Store copy: when the student allowed each AI service to get their questions (shared/aiConsent.ts). Not synced. */
-  aiConsent?: Partial<Record<Provider, number>>;
+  aiConsent?: Record<string, number>; // keys: 'gemini', 'claude', 'classmate:<server host>'
   /** Classmate Voice: on-device speech-to-text with Parakeet. 'off' until the student says yes. */
   classmateVoice: 'unasked' | 'off' | 'on';
   /** The Parakeet model Classmate Voice uses (picked for them on "Yes", changeable in Settings → Classmate Voice). */
