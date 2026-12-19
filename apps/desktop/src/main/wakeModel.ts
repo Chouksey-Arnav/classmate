@@ -8,17 +8,21 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { isWhisperId, WHISPER_MODELS, whisperDir } from './voiceModel.ts';
+import { VOSK } from '../shared/voicePins.ts';
+import { modelsRoot, storeModelsOnly } from './modelsRoot.ts';
+import { STORE_MODEL_MISSING } from '../shared/storeModels.ts';
 
-export const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
-// Pinned: the file comes from a third party's GitHub Pages, so a swapped file must fail, not load.
-const MODEL_SHA256 = 'f0b24bb92a48ca575b6a96500d6b543f0f079c573dfe85bbe16001fc0404e1d8';
-const dir = () => join(app.getPath('userData'), 'models');
-export const modelFile = () => join(dir(), 'vosk-model-small-en-us-0.15.tar.gz');
+export const MODEL_URL = VOSK.url;
+// Pinned (shared/voicePins.ts): the file comes from a third party's GitHub Pages, so a swapped file must fail, not load.
+const MODEL_SHA256 = VOSK.sha256;
+const dir = () => modelsRoot();
+export const modelFile = () => join(dir(), VOSK.file);
 export const modelReady = () => existsSync(modelFile()) && statSync(modelFile()).size > 30_000_000;
 
 let downloading: Promise<void> | null = null;
 export function downloadModel(onProgress: (pct: number) => void): Promise<void> {
   if (modelReady()) return Promise.resolve();
+  if (storeModelsOnly()) return Promise.reject(new Error(STORE_MODEL_MISSING));
   if (downloading) return downloading;
   downloading = (async () => {
     mkdirSync(dir(), { recursive: true });

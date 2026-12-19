@@ -1,11 +1,15 @@
 // macOS hands. Pointer and keyboard events go through CoreGraphics (JXA: CGEvent, Unicode typing in chunks), the
 // front app through NSWorkspace. Needs Accessibility (System Settings → Privacy & Security → Accessibility) for
 // Classmate, and Automation only for reading the browser tab's URL. Coordinates are in points (Electron's DIP on macOS).
+//
+// Never used by the Mac App Store copy: hands/index.ts gives it hands/store.ts (no hands, no osascript). The gates
+// below (browserTab, focusProbe, ~/Applications) stay as a second lock.
 import { existsSync } from 'node:fs';
 import { forMac } from '../../shared/keys.ts';
 import type { Combo } from '../../shared/keys.ts';
 import { run, sleep } from './run.ts';
 import type { Hands } from './types.ts';
+import { can, isMas } from '../distribution.ts';
 
 // One JXA program; the command comes in as JSON in argv[0].
 const POINTER = `
@@ -169,6 +173,9 @@ export function macHands(): Hands {
     cursor: async () => JSON.parse(await pointer({ op: 'cursor' })) as { x: number; y: number },
     frontApp: async () => (await keyboard({ op: 'front' }).catch(() => '')) || null,
     browserTab: async () => {
+      // App Store copy: Apple Events to the browser are blocked by the sandbox. Never try (fails closed: no address,
+      // so Auto mode's sign-in refuses to type a saved password).
+      if (!can('browserAddress')) return null;
       const app = await keyboard({ op: 'front' }).catch(() => '');
       const chromium = ['Google Chrome', 'Brave Browser', 'Microsoft Edge', 'Arc', 'Chromium', 'Vivaldi', 'Opera'];
       let script = '';
@@ -184,7 +191,9 @@ export function macHands(): Hands {
     },
     installed: async ({ mac }) => {
       for (const name of mac ?? []) {
-        for (const dir of ['/Applications', '/System/Applications', `${process.env.HOME}/Applications`, '/System/Applications/Utilities']) {
+        // In the sandbox HOME is the app's own container, so ~/Applications isn't the student's: skip it there.
+        const dirs = ['/Applications', '/System/Applications', ...(isMas() ? [] : [`${process.env.HOME}/Applications`]), '/System/Applications/Utilities'];
+        for (const dir of dirs) {
           if (existsSync(`${dir}/${name}.app`)) return name;
         }
       }
@@ -192,6 +201,7 @@ export function macHands(): Hands {
     },
     openApp: async (name) => void (await run('open', ['-a', name])),
     focusProbe: async () => {
+      if (!can('focusProbe')) return null; // App Store copy: "can't tell", so dictation pastes and shows the Copy chip
       try {
         const out = await run('osascript', ['-l', 'JavaScript', '-e', FOCUS], 1500);
         const j = JSON.parse(out);

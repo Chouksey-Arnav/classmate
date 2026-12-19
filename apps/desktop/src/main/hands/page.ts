@@ -7,11 +7,15 @@
 // build their tree only when asked, so the script sets AXManualAccessibility on them first (once per launch). Safari's
 // is always there. Windows and Linux: not built yet (every call answers "unsupported" and Auto uses the screen).
 //
+// Mac App Store copy: Apple's App Sandbox doesn't allow the Accessibility API on other apps, so every call answers
+// 'store' without running the script (shared/distribution.ts `pageAccessibility`), and callers say so in words.
+//
 // Rules that live in shared/pageRead.ts (pure, tested): checking the answer, numbering, matching words, which clicks
 // need the student's yes, and what to copy. This file only talks to the browser.
 
 import { cleanSnapshot, type PageSnapshot } from '../../shared/pageRead.ts';
 import { run } from './run.ts';
+import { can } from '../distribution.ts';
 
 /** Browsers whose page this can read, by the app name macOS reports. */
 export const PAGE_BROWSERS = ['Google Chrome', 'Safari', 'Arc', 'Microsoft Edge', 'Brave Browser', 'Chromium', 'Vivaldi', 'Opera', 'Google Chrome Canary', 'Safari Technology Preview', 'Dia', 'Orion'];
@@ -209,7 +213,7 @@ function run(argv) {
   return out({ ok: true, app: appName, title: str(area, 'AXTitle') || str(area, 'AXDescription'), url: str(area, 'AXURL'), controls: controls, text: text, truncated: truncated, visited: visited });
 }`;
 
-export type PageError = 'unsupported' | 'no-accessibility' | 'no-browser' | 'no-page' | 'failed';
+export type PageError = 'unsupported' | 'store' | 'no-accessibility' | 'no-browser' | 'no-page' | 'failed';
 export type PressResult = { ok: true; label: string; role: string; url?: string } | { ok: false; error: 'moved' | 'press-failed' | PageError; found?: string; url?: string };
 
 /** Why the last read or press didn't work, in the script's own words, for the logs and Settings → Permissions → Test.
@@ -257,6 +261,7 @@ export async function runningPageBrowsers(): Promise<string[]> {
 /** The open tab, read from the browser itself, or why it couldn't be. */
 export async function readBrowserPage(browser?: string): Promise<{ page: PageSnapshot } | { error: PageError }> {
   if (process.platform !== 'darwin') return { error: 'unsupported' };
+  if (!can('pageAccessibility')) return { error: 'store' };
   try {
     const r = await call({ op: 'read', ...(browser ? { browser } : {}) }, 12_000);
     const page = cleanSnapshot(r);
@@ -271,6 +276,7 @@ export async function readBrowserPage(browser?: string): Promise<{ page: PageSna
 /** Press control n on the open tab (no pointer). `expect` is its label from the read, so a changed page isn't pressed blind. */
 export async function pressOnPage(n: number, expect: string, browser?: string): Promise<PressResult> {
   if (process.platform !== 'darwin') return { ok: false, error: 'unsupported' };
+  if (!can('pageAccessibility')) return { ok: false, error: 'store' };
   try {
     const r = await call({ op: 'press', n, expect, ...(browser ? { browser } : {}) }, 12_000);
     if (r.ok === true && r.pressed && typeof r.pressed === 'object') {
@@ -289,6 +295,7 @@ export async function pressOnPage(n: number, expect: string, browser?: string): 
 /** What to tell the model when the page couldn't be read, so it falls back to the screen instead of retrying. */
 export const pageErrorText: Record<PageError, string> = {
   unsupported: 'Reading the page straight from the browser works on a Mac for now. Use the screen.',
+  store: 'This is the Mac App Store version of Classmate: macOS doesn’t let it read the browser’s page. Use the screen.',
   'no-accessibility': 'Classmate needs Accessibility permission to read the page. Use the screen.',
   'no-browser': 'No browser is open. Open the page first (open, with its address).',
   'no-page': 'The browser has no web page open in front (or it isn’t one Classmate can read, like Firefox). Use the screen.',

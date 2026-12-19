@@ -7,13 +7,13 @@ import { AudioLines, Check, Copy, Keyboard, Lock, RotateCw, Trash2, Zap, X } fro
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DOUBLE_TAP, isDoubleTap, modOfKey, recordShortcut, shortcutHowTo, shortcutLabel, SHORTCUTS, TapDetector, type Mod, type ShortcutName } from '../../shared/accelerator.ts';
 import type { State } from '../../shared/types.ts';
-import { errorText, invoke, on } from '../lib/api.ts';
+import { errorText, invoke, on, useNoHands } from '../lib/api.ts';
 import { Badge, Empty, Kbd, PageHeader, Panel, Row, Section, Toggle, accent, ghost, primary } from '../components/ui.tsx';
 import { CLASSMATE_VOICE_PAUSED } from '../../shared/features.ts';
 import { FeatureFilm } from '../components/FeatureFilm.tsx';
 
 type Model = { id: 'parakeet-v2' | 'parakeet-v3'; name: string; languages: string; mb: number; ready: boolean; progress: number | null };
-type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null };
+type Status = { setting: 'unasked' | 'off' | 'on'; model: Model['id']; models: Model[]; supported: boolean; active: boolean; shortcut: string; error: string | null; /** Mac App Store copy: the model is inside the app (read-only), so no Remove. */ builtIn?: boolean };
 
 function useCvoice() {
   const [st, setSt] = useState<Status | null>(null);
@@ -38,6 +38,7 @@ function VoiceIntroFilm({ compact, autoPlay = true }: { compact: boolean; autoPl
 
 /** The one question. No talk of downloads or sizes here: they say yes to the feature, Classmate handles the rest. */
 export function ClassmateVoiceAsk({ compact = false, seen = false, film = true }: { compact?: boolean; /** The film has played before: don't play it by itself again. */ seen?: boolean; film?: boolean }) {
+  const noHands = useNoHands(); // Mac App Store copy: built in (no download), and it copies instead of typing
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | 'yes' | 'no'>(null);
   const [err, setErr] = useState('');
@@ -62,10 +63,14 @@ export function ClassmateVoiceAsk({ compact = false, seen = false, film = true }
       <div className={`flex items-start gap-3.5 ${compact ? 'px-1 pb-1 pt-3.5' : 'px-5 py-5'}`}>
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ember text-white shadow-[0_6px_16px_-6px_rgba(216,89,52,0.6)]">{done === 'yes' ? <Check size={19} /> : <AudioLines size={19} />}</div>
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-semibold">{done === 'yes' ? 'Classmate Voice is on its way.' : 'Do you want Classmate Voice?'}</div>
+          <div className="text-[15px] font-semibold">{done === 'yes' ? (noHands ? 'Classmate Voice is on.' : 'Classmate Voice is on its way.') : 'Do you want Classmate Voice?'}</div>
           <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
-            {done === 'yes'
+            {done === 'yes' && noHands
+              ? 'Press the Classmate Voice shortcut in any app, talk, and press it again: what you said is copied, ready to paste with ⌘V.'
+              : done === 'yes'
               ? 'You’ll get a note when it’s ready. Then press the Classmate Voice shortcut in any app, talk, and press it again: your words appear where your cursor is.'
+              : noHands
+              ? 'Talk instead of type: say it, and it’s copied, ready to paste into your essay, email or notes. It runs entirely on your computer, so what you say is never sent anywhere.'
               : 'Talk instead of type, in any app: essays, emails, notes, search bars. Most people talk about 3× faster than they type. It runs entirely on your computer, so what you say is never sent anywhere.'}
           </p>
           {done !== 'yes' && (
@@ -82,6 +87,7 @@ export function ClassmateVoiceAsk({ compact = false, seen = false, film = true }
 }
 
 export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: boolean }) {
+  const noHands = useNoHands(); // Mac App Store copy: copies what you say instead of typing it
   const [st, refresh] = useCvoice();
   const [err, setErr] = useState('');
   if (!st) return null;
@@ -104,12 +110,12 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
         <div className="flex items-center gap-2 text-[12px] font-medium text-[#E86A42]"><AudioLines size={14} />Classmate Voice</div>
         <div className="mt-2 font-display text-[26px] leading-tight tracking-[-0.01em]">Say it. It’s written.</div>
         <p className="mt-2 max-w-[520px] text-[13.5px] leading-relaxed text-white/70">
-          {isDoubleTap(s.voiceShortcut) ? <>Tap <Kbd dark>{shortcutLabel(s.voiceShortcut, mac).split(' ')[0]}</Kbd> twice</> : <>Press <Kbd dark>{shortcutLabel(s.voiceShortcut, mac)}</Kbd></>} in any app, talk the way you’d explain it to a friend, then do it again. Your words land where your cursor is, punctuated, in under a second. The kind of speech-to-text that usually costs a subscription, built into Classmate.
+          {isDoubleTap(s.voiceShortcut) ? <>Tap <Kbd dark>{shortcutLabel(s.voiceShortcut, mac).split(' ')[0]}</Kbd> twice</> : <>Press <Kbd dark>{shortcutLabel(s.voiceShortcut, mac)}</Kbd></>} in any app, talk the way you’d explain it to a friend, then do it again. {noHands ? 'What you said is copied, punctuated, in under a second: press ⌘V to paste it.' : 'Your words land where your cursor is, punctuated, in under a second.'} The kind of speech-to-text that usually costs a subscription, built into Classmate.
         </p>
         <div className="mt-4 grid grid-cols-3 gap-3 text-[12px] text-white/75">
           <div className="flex items-start gap-2"><Lock size={13} className="mt-0.5 shrink-0 text-[#7fd1a8]" />Runs on this computer. Your voice is never collected or sent.</div>
           <div className="flex items-start gap-2"><Zap size={13} className="mt-0.5 shrink-0 text-[#E86A42]" />About 3× faster than typing. Works offline.</div>
-          <div className="flex items-start gap-2"><Keyboard size={13} className="mt-0.5 shrink-0 text-white/60" />Any app: Docs, Word, email, search, chat.</div>
+          <div className="flex items-start gap-2"><Keyboard size={13} className="mt-0.5 shrink-0 text-white/60" />{noHands ? 'Paste it anywhere: Docs, Word, email, search, chat.' : 'Any app: Docs, Word, email, search, chat.'}</div>
         </div>
       </div>
 
@@ -139,7 +145,7 @@ export function ClassmateVoiceSettings({ state, mac }: { state: State; mac: bool
             <div className="flex items-center gap-2">
               {!m.ready && m.progress === null && <button className={ghost} disabled={!st.supported} onClick={() => void act(() => invoke('cvoice:download', m.id))}>Download</button>}
               {m.ready && m.id !== st.model && <button className={primary} onClick={() => void act(() => invoke('cvoice:use', m.id))}>Use this</button>}
-              {m.ready && <button className={ghost} title="Remove from this computer" onClick={() => void act(() => invoke('cvoice:remove', m.id))}><Trash2 size={13} /></button>}
+              {m.ready && !st.builtIn && <button className={ghost} title="Remove from this computer" onClick={() => void act(() => invoke('cvoice:remove', m.id))}><Trash2 size={13} /></button>}
             </div>
           </Row>
         ))}
@@ -173,6 +179,7 @@ const ago = (at: number, now: number) => {
 
 /** The Classmate Voice tab: is it ready, how to use it, and the last 7 things you said (copy any of them). */
 export function ClassmateVoicePage({ state, mac, openSettings }: { state: State; mac: boolean; openSettings: () => void }) {
+  const noHands = useNoHands(); // Mac App Store copy: copies what you say instead of typing it
   const [st] = useCvoice();
   const [copied, setCopied] = useState<string | null>(null);
   const s = state.settings;
@@ -188,7 +195,7 @@ export function ClassmateVoicePage({ state, mac, openSettings }: { state: State;
   const off = s.classmateVoice !== 'on';
   return (
     <>
-      <PageHeader title="Classmate Voice" sub="Talk instead of type, in any app. Your words land where your cursor is." />
+      <PageHeader title="Classmate Voice" sub={noHands ? 'Talk instead of type. What you say is copied, ready to paste.' : 'Talk instead of type, in any app. Your words land where your cursor is.'} />
       {s.classmateVoice === 'unasked' && <ClassmateVoiceAsk seen={s.voiceIntroSeen} />}
       {s.classmateVoice !== 'unasked' && !s.voiceIntroSeen && (
         // Already answered (from Home or setup) but never saw the film: the first visit to this tab plays it once.
@@ -209,7 +216,7 @@ export function ClassmateVoicePage({ state, mac, openSettings }: { state: State;
           <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${ready ? 'bg-ember' : 'bg-white/10'}`}><AudioLines size={19} /></div>
           <div className="min-w-0 flex-1">
             <div className="text-[14.5px] font-semibold">{ready ? <>{how.replace(/ twice$/, '')}{isDoubleTap(s.voiceShortcut) ? ' twice' : ''} and start talking</> : st && !st.supported ? 'Needs an Apple Silicon Mac or a Windows PC' : 'Getting ready…'}</div>
-            <div className="mt-0.5 text-[12.5px] text-white/65">{ready ? 'Do it again (or stop talking for 3 seconds) and the words are typed for you.' : st?.models.find((m) => m.progress !== null) ? `Downloading the speech model… ${st.models.find((m) => m.progress !== null)!.progress}%` : st?.error ? `Couldn’t finish: ${st.error}` : 'It finishes in the background.'}</div>
+            <div className="mt-0.5 text-[12.5px] text-white/65">{ready && noHands ? 'Do it again (or stop talking for 3 seconds) and what you said is copied. Press ⌘V to paste.' : ready ? 'Do it again (or stop talking for 3 seconds) and the words are typed for you.' : st?.models.find((m) => m.progress !== null) ? `Downloading the speech model… ${st.models.find((m) => m.progress !== null)!.progress}%` : st?.error ? `Couldn’t finish: ${st.error}` : 'It finishes in the background.'}</div>
           </div>
           <button className="rounded-[10px] border border-white/15 px-3 py-1.5 text-[12.5px] text-white/80 hover:bg-white/10" onClick={openSettings}>Settings</button>
         </div>

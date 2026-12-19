@@ -16,7 +16,7 @@ const settings = {
   pomodoro: { work: 50, rest: 10, rounds: 3 }, briefingDefault: 'ask', onboarded: true, gemini18: true, onboardingStep: 0, introSeen: true, openAtLogin: true,
   showOrb: true, voice: 'system', speechRate: 1, autoLook: true, suggestAuto: true, orbPlacement: 'bottom-right', pomodoroFloat: 'ask', autoNotes: false,
   autoScope: 'finish', doneDays: 1, accurateVoice: true, launchAnimation: true, calendarTasks: true, classroomSync: true, geminiModels: {}, autoProvider: 'gemini', classmateVoice: 'unasked', classmateVoiceModel: 'parakeet-v2', voiceShortcut: 'Alt+Shift+D', stopShortcut: 'Alt+Shift+Escape', tasksShortcut: 'Alt+Shift+T',
-  layoutVersion: 4, browsersAsked: true,
+  layoutVersion: 4, browsersAsked: true, aiConsent: { gemini: 1 },
 } as unknown as Settings;
 
 test('account: no personal setting ever syncs (allow-list, not block-list)', () => {
@@ -29,7 +29,7 @@ test('account: no personal setting ever syncs (allow-list, not block-list)', () 
   }
   assert.deepEqual(up.pomodoro, { work: 50, rest: 10, rounds: 3 });
   // the age answer (gemini18), onboarding state and per-computer things stay local
-  for (const k of ['gemini18', 'onboarded', 'openAtLogin', 'showOrb', 'browsersAsked', 'classroomSync', 'geminiModels']) assert.equal(k in up, false, k);
+  for (const k of ['gemini18', 'onboarded', 'openAtLogin', 'showOrb', 'browsersAsked', 'classroomSync', 'geminiModels', 'aiConsent']) assert.equal(k in up, false, k);
 });
 
 test('account: a server copy can only change allowed keys, with valid values', () => {

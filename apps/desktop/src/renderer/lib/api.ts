@@ -47,3 +47,19 @@ export function useEvent(event: string, fn: (payload: any) => void) {
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+/** Which copy this is (shared/distribution.ts, IPC app:distribution). Asked once per window. */
+export type Distribution = { channel: 'direct' | 'mas'; capabilities: Record<string, { state: 'available' | 'unverified' | 'unavailable'; reason?: string; userFacing?: boolean }> };
+let distAsk: Promise<Distribution | null> | null = null;
+export function useDistribution(): Distribution | null {
+  const [d, setD] = useState<Distribution | null>(null);
+  useEffect(() => {
+    distAsk ??= invoke<Distribution>('app:distribution').catch(() => null);
+    let live = true;
+    void distAsk.then((v) => live && setD(v));
+    return () => void (live = false);
+  }, []);
+  return d;
+}
+/** The Mac App Store copy has no hands (no Auto, no typing into other apps). False until main has answered. */
+export const useNoHands = () => useDistribution()?.capabilities.pointerKeyboard?.state === 'unavailable';

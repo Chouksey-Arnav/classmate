@@ -10,9 +10,17 @@ import { backoffMs, createLimits, extraFallbacks, geminiLimitFrom, isDailyQuota,
 import { addUsage, budgetFor, gradeRequest, wantsDrawing, type Budget } from '../shared/effort.ts';
 import { getSecret } from './secrets.ts';
 import { getState, update } from './store.ts';
+import { askAiConsent, currentBackend, hasAiConsent } from './aiConsent.ts';
+import { declinedText } from '../shared/aiConsent.ts';
+import type { Provider } from '../shared/types.ts';
 
 export type Turn = { role: 'user' | 'assistant'; text: string; imageBase64?: string; imageType?: 'image/jpeg' | 'image/png' };
 export class ClassmateError extends Error {}
+
+/** Mac App Store copy: nothing about the student goes to an AI service before they allow it (shared/aiConsent.ts). */
+async function consented(to: Provider): Promise<void> {
+  if (!(await askAiConsent(to))) throw new ClassmateError(declinedText(to, to === 'classmate' ? (currentBackend() ?? undefined) : undefined));
+}
 
 export const BLOCKED_REPLY =
   'That’s something I can’t help with here. If you’re going through something hard, you don’t have to handle it alone: talk to a trusted adult, or call or text 988 (US).';
@@ -43,6 +51,7 @@ export async function* streamAnswer(opts: { mode: DesktopMode; history: Turn[]; 
   const onOuter = () => ac.abort();
   opts.signal?.addEventListener('abort', onOuter);
   let timedOut = false;
+  await consented(s.provider === 'claude' ? 'claude' : s.provider === 'gemini' ? 'gemini' : 'classmate');
   let timer = setTimeout(() => ((timedOut = true), ac.abort()), FIRST_WORDS_MS[budget.grade]);
   const gen =
     s.provider === 'claude' ? streamClaude(opts.mode, history, context, budget, ac.signal)
@@ -151,7 +160,7 @@ async function* streamClaude(mode: DesktopMode, history: Turn[], ctx: DesktopCon
 const warmed = new Map<string, number>();
 export function warmClaude(mode: 'ask' | 'learn', ctx: DesktopContext): void {
   const s = getState().settings;
-  if (s.provider !== 'claude' || !getSecret('anthropic')) return;
+  if (s.provider !== 'claude' || !getSecret('anthropic') || !hasAiConsent('claude')) return; // warming sends the prompt, memories included
   const fast = wantsFast(mode);
   const key = `${mode}:${fast}:${claudeModel(mode)}`;
   if (Date.now() - (warmed.get(key) ?? 0) < 4 * 60_000) return;
@@ -257,6 +266,7 @@ function nap(ms: number, signal?: AbortSignal): Promise<void> {
 export async function geminiFetch(job: GeminiJob, path: 'streamGenerateContent?alt=sse' | 'generateContent', body: unknown, signal?: AbortSignal, prefer?: string, patience?: Partial<Patience>): Promise<{ res: Response; model: string }> {
   const key = getSecret('gemini');
   if (!key || !getState().settings.gemini18) throw new ClassmateError('Add your Gemini key in Settings → AI (18+ only, per Google’s terms).');
+  await consented('gemini');
   const maxWait = patience?.maxWaitMs ?? PATIENCE[job];
   const started = Date.now();
   const post = (model: string, b: unknown) =>

@@ -34,6 +34,8 @@ import { cleanPicks } from '../shared/geminiModels.ts';
 import { buildContext } from './context.ts';
 import { addEvent, calendarConfigured, calendarConnected, connectCalendar, disconnectCalendar, setGoogleClient, upcomingEvents } from './calendar.ts';
 import { getHands, pointerByClassmate, pressedByClassmate } from './hands/index.ts';
+import { NO_HANDS_REASON } from './hands/store.ts';
+import { STORE_PARAKEET } from '../shared/storeModels.ts';
 import { openPage, openTarget, openUrl } from './launcher.ts';
 import { pageOpenedLine, pageToOpen, type PageOpen } from '../shared/openNow.ts';
 import { pageAsk, type PageAsk } from '../shared/pageAsk.ts';
@@ -47,6 +49,7 @@ import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { fadeOnQuit } from './fade.ts';
+import { can, capabilityOf, distributionInfo, isMas } from './distribution.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { setRemoteTaskHook } from './sync.ts';
@@ -234,7 +237,7 @@ async function quickHands({ keys = [], text = null }: { keys?: string[]; text?: 
   if (missing) {
     // Without Accessibility macOS drops every key silently. Leave the text on the clipboard so it isn't lost.
     if (words) await clipboard.writeText(words);
-    openAppTab('settings:permissions');
+    if (!isMas()) openAppTab('settings:permissions'); // App Store copy: nothing there to switch on
     throw new ClassmateError(words ? `${missing} I copied the text, so ⌘V pastes it.` : missing);
   }
   for (const a of agents.values()) a.stop(); // one pair of hands at a time
@@ -420,6 +423,12 @@ async function runRoutine(task: string, r: Routine): Promise<string> {
 /** A page click or copy with no model. Returns the run's id, or null to hand the request to the model. */
 async function runPageLane(task: string, ask: PageAsk): Promise<string | null> {
   if (process.platform !== 'darwin') return null;
+  if (!can('pageAccessibility')) {
+    // Mac App Store copy: the sandbox has no page tree, so this goes to act mode (which asks for the yes and the
+    // PostEvent privilege itself). Logged, and listed in Settings → Permissions; never a hidden switch.
+    console.log(`[page-lane] App Store copy, handing “${task.slice(0, 80)}” to act mode`);
+    return null;
+  }
   const missing = await pageHandsMissing();
   if (missing === 'control') throw new ClassmateError(CONTROL_DECLINED);
   const retry = () => {
@@ -471,6 +480,9 @@ async function startRun(mode: 'auto' | 'act', task: string): Promise<string> {
   // done here, like a chore; otherwise the rest goes to the model once the gates below pass, on the page it needs.
   const lane = chore ? null : openLane(task, getState().links, (n) => !!matchInstalledApp(n, installedApps()));
   if (lane && !lane.rest) return runOpens(task, lane);
+  // Mac App Store copy: everything past here takes the mouse and keyboard, which that copy never does. Refused here,
+  // before the account, setup and AI checks, so the reason is the real one (shared/distribution.ts pointerKeyboard).
+  if (isMas()) throw new ClassmateError(NO_HANDS_REASON);
   if (lane) {
     task = `${openedLine(lane.opens)} for the student already (it's on screen now; don't open it again). ${lane.rest}`;
     if (mode === 'auto' && isSmallChore(lane.rest)) mode = 'act';
@@ -1364,10 +1376,14 @@ function registerIpc() {
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
   handle('permissions:reset', (kind: PermissionKind) => resetPermission(kind));
+  // Direct download or Mac App Store, and what this copy can do (shared/distribution.ts), so pages say it plainly.
+  handle('app:distribution', () => distributionInfo());
   // Settings → Permissions → Test: read the page in the browser the way a click does, and say in plain words what
   // happened. On a real install this is how "clicking does nothing" turns into a cause the student can fix.
   handle('permissions:testPage', async (): Promise<{ ok: boolean; line: string; fix?: 'accessibility' | 'accessibility-stale' }> => {
     if (process.platform !== 'darwin') return { ok: true, line: 'Clicking on web pages without the mouse is Mac only for now; Auto mode uses the screen here.' };
+    const store = capabilityOf('pageAccessibility');
+    if (store.state === 'unavailable') return { ok: false, line: store.reason };
     if (!systemPreferences.isTrustedAccessibilityClient(false)) return { ok: false, fix: 'accessibility', line: 'Accessibility is off for Classmate, so macOS ignores its clicks. Click Turn on next to Accessibility above.' };
     const r = await readBrowserPage();
     if ('page' in r) {
@@ -1423,15 +1439,16 @@ function registerIpc() {
   // ----- Classmate Voice (Parakeet on this computer; nothing you say leaves it) -----
   handle('cvoice:status', () => {
     const s = getState().settings;
-    const models = (Object.keys(PARAKEET_MODELS) as ParakeetId[]).map((id) => ({ id, name: PARAKEET_MODELS[id].name, languages: PARAKEET_MODELS[id].languages, mb: parakeetMegabytes(id), ready: parakeetReady(id), progress: parakeetProgress(id) }));
-    return { setting: s.classmateVoice, model: s.classmateVoiceModel, models, supported: nativeAsrAvailable(), active: !!classmateVoiceModel(), shortcut: s.voiceShortcut, error: cvoiceError };
+    const models = (Object.keys(PARAKEET_MODELS) as ParakeetId[]).filter((id) => !isMas() || id === STORE_PARAKEET).map((id) => ({ id, name: PARAKEET_MODELS[id].name, languages: PARAKEET_MODELS[id].languages, mb: parakeetMegabytes(id), ready: parakeetReady(id), progress: parakeetProgress(id) }));
+    return { setting: s.classmateVoice, model: s.classmateVoiceModel, models, supported: nativeAsrAvailable(), active: !!classmateVoiceModel(), shortcut: s.voiceShortcut, error: cvoiceError, builtIn: isMas() }; // builtIn: inside the app, read-only, nothing to remove
   });
   // "Do you want Classmate Voice?" → Yes: pick the model for this computer's languages and get it in the background.
   handle('cvoice:answer', (yes: boolean) => {
     if (CLASSMATE_VOICE_PAUSED) return;
     if (!yes) return void update((s) => void (s.settings.classmateVoice = 'off'));
     requireAccount('Classmate Voice'); // saying no works for anyone; the download only for an account
-    const id = pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
+    // App Store copy: Parakeet V2 is the one built in (shared/storeModels.ts), whatever the system languages.
+    const id = isMas() ? STORE_PARAKEET : pickParakeet(app.getPreferredSystemLanguages?.() ?? [app.getLocale()]);
     update((s) => {
       s.settings.classmateVoice = 'on';
       s.settings.classmateVoiceModel = id;
@@ -1455,6 +1472,7 @@ function registerIpc() {
   handle('cvoice:use', (id: string) => {
     if (CLASSMATE_VOICE_PAUSED) return;
     if (!isParakeetId(id)) throw new Error('Unknown model.');
+    if (isMas() && id !== STORE_PARAKEET) throw new Error('The App Store version of Classmate Voice understands English only.');
     if (!parakeetReady(id)) requireAccount('Classmate Voice');
     update((s) => void (s.settings.classmateVoiceModel = id));
     if (!parakeetReady(id)) fetchClassmateVoice(id);
@@ -1462,6 +1480,7 @@ function registerIpc() {
   });
   handle('cvoice:remove', (id: string) => {
     if (!isParakeetId(id)) throw new Error('Unknown model.');
+    if (isMas()) throw new Error('The App Store version keeps Classmate Voice built in.'); // read-only, inside the app
     rmSync(parakeetDir(id), { recursive: true, force: true });
     sendTo('ears', 'ears:command', { type: 'recheck' });
   });
@@ -1560,6 +1579,14 @@ async function typeDictation(text: string) {
   if (!words) return;
   // The last 7, on this computer only (Classmate Voice tab: read them again, copy one). Never synced.
   update((s) => void (s.dictations = [{ id: id(), text: words, at: Date.now() }, ...(s.dictations ?? [])].slice(0, 7)));
+  // Mac App Store copy: never pastes into another app. The words go on the clipboard and the Copy chip shows them,
+  // as Settings → Permissions says ("Classmate Voice copies what you say instead of typing it").
+  if (!can('pointerKeyboard')) {
+    await clipboard.writeText(words);
+    showCopyChip(words);
+    sendTo('presence', 'presence:flash', 'Copied what you said. Press ⌘V to paste it.');
+    return;
+  }
   const hands = getHands();
   // Typing somewhere? Then the words are pasted there. Not typing (or can't tell): a Copy chip at the bottom of the
   // screen for 5 s, so the words are one click away instead of in the Classmate Voice tab (shared/typingFocus.ts).
@@ -1587,7 +1614,7 @@ function showCopyChip(words: string) {
 // ---------- shortcuts, tray ----------
 const SHORTCUT_DEFAULTS: Record<ShortcutName, string> = {
   summonShortcut: 'Alt+Shift+Space',
-  voiceShortcut: process.platform === 'linux' ? 'Alt+Shift+D' : 'DoubleTap:Shift',
+  voiceShortcut: process.platform === 'linux' || isMas() ? 'Alt+Shift+D' : 'DoubleTap:Shift', // App Store copy: no double-tap watcher (osascript)
   stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
   tasksShortcut: 'Alt+Shift+T',
 };

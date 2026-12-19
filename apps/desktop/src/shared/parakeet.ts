@@ -4,23 +4,26 @@
 //
 // Model files: the ONNX exports at istupakov/parakeet-tdt-0.6b-{v2,v3}-onnx (CC-BY-4.0, from NVIDIA's NeMo checkpoints),
 // int8 encoder + decoder/joint, the NeMo 128-bin mel preprocessor, and the vocab. Pinned revision, SHA-256 per file.
+// Re-pinned Dec 19, 2026: the earlier revisions (109a6cd… v2, 36f28a2… v3) are gone from the repos' history (both
+// re-uploaded Dec 12-17) and every download 404'd. The revisions below (Feb 17, 2026) serve byte-identical files:
+// same sizes, same SHA-256 (checked against Hugging Face's LFS oids and by hashing vocab.txt + nemo128.onnx).
 
 export type ParakeetId = 'parakeet-v2' | 'parakeet-v3';
 export type ParakeetFile = { path: string; size: number; sha256: string };
 export type ParakeetModel = { id: ParakeetId; name: string; repo: string; revision: string; languages: string; files: ParakeetFile[] };
 
 const PRE: ParakeetFile = { path: 'nemo128.onnx', size: 139764, sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f' };
-const CONFIG: ParakeetFile = { path: 'config.json', size: 131, sha256: '7bca5613d27a6afbd685bc7fed04a216e75370c5e62db1d14dbd97bbdc8b29cd' };
+// No config.json: the app never reads it (parakeetRun.ts loads the three .onnx files and vocab.txt), and the 131-byte
+// one pinned before no longer exists upstream. Installs that already have it keep it; nothing checks it.
 
 export const PARAKEET_MODELS: Record<ParakeetId, ParakeetModel> = {
   'parakeet-v2': {
     id: 'parakeet-v2',
     name: 'Parakeet V2',
     repo: 'istupakov/parakeet-tdt-0.6b-v2-onnx',
-    revision: '109a6cdeeff6c99d6d0e487ae24cffdef58c3d84',
+    revision: 'adf8a747f5575a5305f17542fba5c695b2adea18',
     languages: 'English',
     files: [
-      CONFIG,
       PRE,
       { path: 'vocab.txt', size: 9384, sha256: 'ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d' },
       { path: 'decoder_joint-model.int8.onnx', size: 8998286, sha256: 'a449f49acd68979d418651dd2dcb737cc0f1bf0225e009e29ee326354edbf7d3' },
@@ -31,10 +34,9 @@ export const PARAKEET_MODELS: Record<ParakeetId, ParakeetModel> = {
     id: 'parakeet-v3',
     name: 'Parakeet V3',
     repo: 'istupakov/parakeet-tdt-0.6b-v3-onnx',
-    revision: '36f28a2de19134f6ff12d6fe9da639041b92ae7f',
+    revision: '96a516af41686ac16739edcdf3f3292d8cab5789',
     languages: 'English and 24 European languages',
     files: [
-      CONFIG,
       PRE,
       { path: 'vocab.txt', size: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
       { path: 'decoder_joint-model.int8.onnx', size: 18202004, sha256: 'eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70' },

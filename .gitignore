@@ -2,3 +2,12 @@ node_modules/
 .DS_Store
 .env*
 !.env.example
+
+# Mac App Store signing (apps/desktop/build/mas.cjs): local paths and Apple profiles/certificates never go in git
+apps/desktop/build/mas.local.json
+# Mac App Store built-in speech models (scripts/fetch-store-models.mts): ~950 MB of downloads, never in git
+apps/desktop/build/models/
+*.provisionprofile
+*.mobileprovision
+*.p12
+*.cer

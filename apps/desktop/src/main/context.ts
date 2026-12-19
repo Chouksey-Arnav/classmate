@@ -7,6 +7,7 @@ import { sheetForModel } from '../shared/autoSetup.ts';
 import { cachedEventLines, calendarConnected } from './calendar.ts';
 import { schoolContext } from './classroom.ts';
 import { getState } from './store.ts';
+import { isMas } from './distribution.ts';
 
 export function buildContext(extra: Partial<DesktopContext> = {}, query = ''): DesktopContext {
   const s = getState();
@@ -32,6 +33,7 @@ export function buildContext(extra: Partial<DesktopContext> = {}, query = ''): D
     calendar: calendarConnected() ? cachedEventLines() : undefined,
     notes: notesForModel(s.notes, query),
     autoSheet: sheetForModel(s.autoProfile?.sheet),
+    noHands: isMas() || undefined,
     ...extra,
   };
 }
