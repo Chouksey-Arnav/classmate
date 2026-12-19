@@ -1,11 +1,16 @@
 // macOS hands. Pointer and keyboard events go through CoreGraphics (JXA: CGEvent, Unicode typing in chunks), the
 // front app through NSWorkspace. Needs Accessibility (System Settings → Privacy & Security → Accessibility) for
 // Classmate, and Automation only for reading the browser tab's URL. Coordinates are in points (Electron's DIP on macOS).
+//
+// Mac App Store copy (shared/distribution.ts): the App Sandbox blocks Apple Events to other apps and the Accessibility
+// API on other apps, so browserTab() and focusProbe() answer null without trying. Posting mouse and keyboard events
+// needs the PostEvent privilege instead of full Accessibility there: postEventAccess() checks and asks for it.
 import { existsSync } from 'node:fs';
 import { forMac } from '../../shared/keys.ts';
 import type { Combo } from '../../shared/keys.ts';
 import { run, sleep } from './run.ts';
 import type { Hands } from './types.ts';
+import { can, isMas } from '../distribution.ts';
 
 // One JXA program; the command comes in as JSON in argv[0].
 const POINTER = `
@@ -113,6 +118,23 @@ function run() {
   return JSON.stringify({ role: str('AXRole'), subrole: str('AXSubrole'), hasSelection: hasSel, valueSettable: settable });
 }`;
 
+// The PostEvent privilege (CGPreflightPostEventAccess / CGRequestPostEventAccess, macOS 10.15+): what CGEventPost
+// needs. A sandboxed app can hold it (Apple DTS, developer.apple.com/forums/thread/820594); System Settings lists it
+// under Privacy & Security → Accessibility. Asked from the same osascript child the events are posted from, which
+// macOS attributes to Classmate. Answers 'true' / 'false'.
+const POST_EVENT = `
+ObjC.import('CoreGraphics');
+function run(argv) { return String(argv[0] === 'ask' ? !!$.CGRequestPostEventAccess() : !!$.CGPreflightPostEventAccess()); }`;
+
+/** May Classmate post mouse and keyboard events? ask = show macOS's prompt (it opens System Settings). False on any error. */
+export async function postEventAccess(ask: boolean): Promise<boolean> {
+  try {
+    return (await run('osascript', ['-l', 'JavaScript', '-e', POST_EVENT, ask ? 'ask' : 'check'], 4000)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /** macOS virtual key codes (ANSI layout) for keys a shortcut can name. */
 export const MAC_KEYCODES: Record<string, number> = {
   return: 36, enter: 36, tab: 48, space: 49, backspace: 51, escape: 53, delete: 117, home: 115, end: 119, pageup: 116, pagedown: 121,
@@ -169,6 +191,9 @@ export function macHands(): Hands {
     cursor: async () => JSON.parse(await pointer({ op: 'cursor' })) as { x: number; y: number },
     frontApp: async () => (await keyboard({ op: 'front' }).catch(() => '')) || null,
     browserTab: async () => {
+      // App Store copy: Apple Events to the browser are blocked by the sandbox. Never try (fails closed: no address,
+      // so Auto mode's sign-in refuses to type a saved password).
+      if (!can('browserAddress')) return null;
       const app = await keyboard({ op: 'front' }).catch(() => '');
       const chromium = ['Google Chrome', 'Brave Browser', 'Microsoft Edge', 'Arc', 'Chromium', 'Vivaldi', 'Opera'];
       let script = '';
@@ -184,7 +209,9 @@ export function macHands(): Hands {
     },
     installed: async ({ mac }) => {
       for (const name of mac ?? []) {
-        for (const dir of ['/Applications', '/System/Applications', `${process.env.HOME}/Applications`, '/System/Applications/Utilities']) {
+        // In the sandbox HOME is the app's own container, so ~/Applications isn't the student's: skip it there.
+        const dirs = ['/Applications', '/System/Applications', ...(isMas() ? [] : [`${process.env.HOME}/Applications`]), '/System/Applications/Utilities'];
+        for (const dir of dirs) {
           if (existsSync(`${dir}/${name}.app`)) return name;
         }
       }
@@ -192,6 +219,7 @@ export function macHands(): Hands {
     },
     openApp: async (name) => void (await run('open', ['-a', name])),
     focusProbe: async () => {
+      if (!can('focusProbe')) return null; // App Store copy: "can't tell", so dictation pastes and shows the Copy chip
       try {
         const out = await run('osascript', ['-l', 'JavaScript', '-e', FOCUS], 1500);
         const j = JSON.parse(out);

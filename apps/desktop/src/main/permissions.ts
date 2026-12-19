@@ -1,9 +1,27 @@
 // Camera, microphone, screen, accessibility, (macOS) browser automation, and the student's own yes to Classmate using
 // the mouse and keyboard ("control", every OS). macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
+//
+// Mac App Store copy (shared/distribution.ts): the App Sandbox can't hold the full Accessibility privilege, but it
+// can hold PostEvent (posting mouse and keyboard events), which System Settings shows on the same Accessibility list.
+// So there "accessibility" means PostEvent (handsTrusted), "browsers" is 'restricted' (no Apple Events to browsers,
+// never asked), and the tccutil reset is off. The student's own yes ("control") is asked exactly as before.
 import { app, BrowserWindow, desktopCapturer, dialog, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { getState, update } from './store.ts';
+import { can, isMas } from './distribution.ts';
+import { postEventAccess } from './hands/mac.ts';
+
+/** Can Classmate's clicks and key presses reach other apps? Direct: Accessibility (AXIsProcessTrusted). App Store:
+ *  the PostEvent privilege, the one a sandboxed app can hold. ask = show macOS's own prompt when it's off. */
+let postEventCache = false;
+export async function handsTrusted(ask = false): Promise<boolean> {
+  if (process.platform !== 'darwin') return true;
+  if (!isMas()) return systemPreferences.isTrustedAccessibilityClient(ask);
+  postEventCache = await postEventAccess(false);
+  if (!postEventCache && ask) postEventCache = await postEventAccess(true);
+  return postEventCache;
+}
 
 export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers' | 'control';
 
@@ -23,6 +41,7 @@ const runningBrowsers = () =>
   new Promise<string[]>((resolve) => execFile('/bin/ps', ['-axco', 'command'], { timeout: 3000 }, (e, out) => resolve(e ? [] : BROWSERS.filter((b) => out.split('\n').some((l) => l.trim() === b)))));
 async function browsersNow(prompt: boolean): Promise<PermissionStatus> {
   if (process.platform !== 'darwin') return 'granted';
+  if (!can('browserAddress')) return 'restricted'; // App Store copy: never sends the Apple Event, never asks
   if (!prompt && !browsersAsked) return 'not-determined';
   if (!prompt && Date.now() - browsersCache.at < 5000) return browsersCache.status;
   const open = await runningBrowsers();
@@ -72,6 +91,7 @@ export async function permissionStatusLive(): Promise<Record<PermissionKind, Per
   if (process.platform === 'darwin') {
     s.screen = await screenNow();
     s.browsers = await browsersNow(false);
+    if (isMas()) s.accessibility = (await handsTrusted(false)) ? 'granted' : 'denied';
   }
   return s;
 }
@@ -83,8 +103,9 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       camera: systemPreferences.getMediaAccessStatus('camera') as PermissionStatus,
       screen: screenSeen ? 'granted' : (systemPreferences.getMediaAccessStatus('screen') as PermissionStatus),
       // Asked live every time (AXIsProcessTrusted is not cached), so flipping it on shows up straight away.
-      accessibility: systemPreferences.isTrustedAccessibilityClient(false) ? 'granted' : 'denied',
-      browsers: browsersAsked ? browsersCache.status : 'not-determined',
+      // App Store copy: the last PostEvent answer (permissionStatusLive asks live).
+      accessibility: (isMas() ? postEventCache : systemPreferences.isTrustedAccessibilityClient(false)) ? 'granted' : 'denied',
+      browsers: !can('browserAddress') ? 'restricted' : browsersAsked ? browsersCache.status : 'not-determined',
       control: controlStatus(),
     };
   }
@@ -106,16 +127,17 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
   // worthless without Accessibility (macOS drops every click and key), so ask for that straight after.
   if (kind === 'control') {
     setControl('allowed');
-    if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+    if (process.platform === 'darwin') void handsTrusted(true);
     return 'granted';
   }
   if (process.platform === 'darwin') {
     if (kind === 'microphone' || kind === 'camera') return (await systemPreferences.askForMediaAccess(kind)) ? 'granted' : 'denied';
     if (kind === 'accessibility') {
-      systemPreferences.isTrustedAccessibilityClient(true); // shows the system prompt with a button to Settings
-      return permissionStatus().accessibility;
+      // Shows the system prompt with a button to Settings (App Store copy: the PostEvent prompt).
+      return (await handsTrusted(true)) ? 'granted' : 'denied';
     }
     if (kind === 'browsers') {
+      if (!can('browserAddress')) return 'restricted';
       browsersAsked = true;
       setBrowsersAsked?.(true);
       const st = await browsersNow(true);
@@ -177,7 +199,8 @@ const TCC_SERVICE: Partial<Record<PermissionKind, string>> = { screen: 'ScreenCa
  */
 export async function resetPermission(kind: PermissionKind): Promise<boolean> {
   const service = TCC_SERVICE[kind];
-  if (process.platform !== 'darwin' || !service || !app.isPackaged) return false;
+  // App Store copy: a sandboxed app can't run tccutil; false makes the page show the manual steps instead.
+  if (process.platform !== 'darwin' || !service || !app.isPackaged || !can('permissionReset')) return false;
   const ok = await new Promise<boolean>((resolve) => execFile('/usr/bin/tccutil', ['reset', service, BUNDLE_ID], (err) => resolve(!err)));
   if (ok) await requestPermission(kind).catch(() => undefined);
   return ok;
@@ -238,7 +261,7 @@ export function askForControl(): Promise<boolean> {
     const yes = response === 0;
     setControl(yes ? 'allowed' : 'declined');
     // A Mac also needs Accessibility; ask for it now, while the student is here, instead of failing on the first click.
-    if (yes && process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+    if (yes && process.platform === 'darwin') void handsTrusted(true);
     return yes;
   })().finally(() => (asking = null));
   return asking;
@@ -252,7 +275,7 @@ export function askForControl(): Promise<boolean> {
 let axWatch: { timer: ReturnType<typeof setInterval>; until: number; onOn: () => void } | null = null;
 export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
   if (process.platform !== 'darwin') return;
-  if (!systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
+  await handsTrusted(true);
   await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => undefined);
   if (!onOn) return;
   if (axWatch) {
@@ -260,8 +283,13 @@ export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
     axWatch.until = Date.now() + 180_000;
     return;
   }
-  const w = { until: Date.now() + 180_000, onOn, timer: setInterval(() => {
-    if (systemPreferences.isTrustedAccessibilityClient(false)) {
+  let checking = false;
+  const w = { until: Date.now() + 180_000, onOn, timer: setInterval(async () => {
+    if (checking) return; // the App Store check runs a short helper; never stack them
+    checking = true;
+    const on = await handsTrusted(false).finally(() => (checking = false));
+    if (!axWatch) return; // already done or given up while we were checking
+    if (on) {
       clearInterval(w.timer);
       axWatch = null;
       try {
@@ -280,6 +308,6 @@ export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
 /** The yes to use the mouse and keyboard, and Accessibility: all a page click needs (no Screen Recording, no model). */
 export async function pageHandsMissing(): Promise<'control' | 'accessibility' | null> {
   if (!(await askForControl())) return 'control';
-  if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) return 'accessibility';
+  if (process.platform === 'darwin' && !(await handsTrusted(false))) return 'accessibility';
   return null;
 }

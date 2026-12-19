@@ -2110,10 +2110,17 @@ const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.R
   accessibility: { label: 'Accessibility', why: 'To click links and buttons, move the cursor and type for you, on Auto and off it. Without it macOS quietly ignores every click.', icon: <MousePointer2 size={15} /> },
   browsers: { label: 'Read the page address', why: 'So Auto mode can check it’s really your school’s site before it signs you in. macOS asks once for each browser that’s open.', icon: <Link2 size={15} /> },
 };
-/** Which rows this computer has: reading the browser's address needs its own switch only on macOS. */
-const permKeys = (mac: boolean) => (Object.keys(PERM_TEXT) as (keyof Perms)[]).filter((k) => mac || k !== 'browsers');
+/** Which rows this computer has: reading the browser's address needs its own switch only on macOS, and the Mac App
+ *  Store copy can't have it at all ('restricted': listed under "Not in the App Store version" instead). */
+const permKeys = (mac: boolean, p?: Perms | null) => (Object.keys(PERM_TEXT) as (keyof Perms)[]).filter((k) => (mac || k !== 'browsers') && p?.[k] !== 'restricted');
+/** shared/distribution.ts, as main sends it (IPC app:distribution). */
+type Distribution = { channel: 'direct' | 'mas'; capabilities: Record<string, { state: 'available' | 'unverified' | 'unavailable'; reason?: string; userFacing?: boolean }> };
 function PermissionSettings({ platform }: { platform: string }) {
   const [p, setP] = useState<Perms | null>(null);
+  const [dist, setDist] = useState<Distribution | null>(null);
+  useEffect(() => void invoke<Distribution>('app:distribution').then(setDist).catch(() => {}), []);
+  const storeLimits = dist?.channel === 'mas' ? Object.values(dist.capabilities).flatMap((c) => (c.state === 'unavailable' && c.userFacing && c.reason ? [c.reason] : [])) : [];
+  const pageTest = dist?.capabilities.pageAccessibility?.state !== 'unavailable';
   const [asked, setAsked] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
   const [fix, setFix] = useState<Partial<Record<keyof Perms, 'busy' | 'done' | 'manual'>>>({});
@@ -2151,13 +2158,19 @@ function PermissionSettings({ platform }: { platform: string }) {
     <Panel
       title="Permissions"
       sub={mac ? 'macOS asks once for each. Screen recording and Accessibility are switched on in System Settings → Privacy & Security; Classmate opens the right pages for you.' : platform === 'win32' ? 'Windows asks for the microphone and camera in Settings → Privacy.' : 'Nothing to grant on this system.'}
-      action={permKeys(mac).some((k) => p[k] !== 'granted' && p[k] !== 'unknown') ? <button className={accent} disabled={all} onClick={async () => { setAll(true); setAsked(new Set(Object.keys(PERM_TEXT))); try { await invoke('permissions:requestAll'); } finally { setAll(false); refresh(); } }}>{all ? 'Asking…' : 'Turn on all'}</button> : <Badge tone="success"><Check size={10} />All on</Badge>}
+      action={permKeys(mac, p).some((k) => p[k] !== 'granted' && p[k] !== 'unknown') ? <button className={accent} disabled={all} onClick={async () => { setAll(true); setAsked(new Set(Object.keys(PERM_TEXT))); try { await invoke('permissions:requestAll'); } finally { setAll(false); refresh(); } }}>{all ? 'Asking…' : 'Turn on all'}</button> : <Badge tone="success"><Check size={10} />All on</Badge>}
     >
       <div className="mb-3 flex items-start gap-2.5 rounded-xl bg-paper px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
         <Lock size={14} className="mt-0.5 shrink-0 text-ink" />
         <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask (or while Auto mode is doing a job you started). “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
       </div>
-      {permKeys(mac).map((k) => (
+      {storeLimits.length > 0 && (
+        <div className="mb-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
+          <b className="font-medium text-ink">Not in the App Store version.</b> Apple’s rules for App Store apps keep these off:
+          <ul className="mt-1.5 list-disc space-y-1 pl-4">{storeLimits.map((l) => <li key={l}>{l}</li>)}</ul>
+        </div>
+      )}
+      {permKeys(mac, p).map((k) => (
         <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={k === 'browsers' && p[k] === 'unknown' ? 'Open your browser (Chrome, Safari, Edge…), then click Check, and allow Classmate when macOS asks.' : PERM_TEXT[k].why}>
           {k === 'control' && p[k] === 'granted' ? <span className="flex items-center gap-2"><Badge tone="success"><Check size={10} />On</Badge><button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => void invoke('permissions:revokeControl').then(refresh)}>Turn off</button></span> : p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
         </Row>
@@ -2177,7 +2190,7 @@ function PermissionSettings({ platform }: { platform: string }) {
           {fix[k] !== 'done' && fix[k] !== 'manual' && <button className={ghost} disabled={fix[k] === 'busy'} onClick={() => void repair(k)}>{fix[k] === 'busy' ? 'Fixing…' : 'Fix it'}</button>}
         </div>
       ))}
-      {mac && (
+      {mac && pageTest && (
         <div className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
           <MousePointer2 size={14} className={`mt-0.5 shrink-0 ${test.ok === false ? 'text-ember' : 'text-ink'}`} />
           <div className="flex-1">

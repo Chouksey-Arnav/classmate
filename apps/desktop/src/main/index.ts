@@ -47,6 +47,7 @@ import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
 import { fadeOnQuit } from './fade.ts';
+import { can, capabilityOf, distributionInfo } from './distribution.ts';
 import { checkForUpdates, installNow, installOnQuit, nudgeUpdater, onUpdateState, startUpdater, updateNow, updateState } from './updater.ts';
 import { osNotify, reschedule, startPomodoro, startScheduler, stopPomodoro } from './scheduler.ts';
 import { setRemoteTaskHook } from './sync.ts';
@@ -420,6 +421,12 @@ async function runRoutine(task: string, r: Routine): Promise<string> {
 /** A page click or copy with no model. Returns the run's id, or null to hand the request to the model. */
 async function runPageLane(task: string, ask: PageAsk): Promise<string | null> {
   if (process.platform !== 'darwin') return null;
+  if (!can('pageAccessibility')) {
+    // Mac App Store copy: the sandbox has no page tree, so this goes to act mode (which asks for the yes and the
+    // PostEvent privilege itself). Logged, and listed in Settings → Permissions; never a hidden switch.
+    console.log(`[page-lane] App Store copy, handing “${task.slice(0, 80)}” to act mode`);
+    return null;
+  }
   const missing = await pageHandsMissing();
   if (missing === 'control') throw new ClassmateError(CONTROL_DECLINED);
   const retry = () => {
@@ -1364,10 +1371,14 @@ function registerIpc() {
   handle('permissions:missing', () => missingPermissions());
   handle('permissions:requestAll', () => requestAll());
   handle('permissions:reset', (kind: PermissionKind) => resetPermission(kind));
+  // Direct download or Mac App Store, and what this copy can do (shared/distribution.ts), so pages say it plainly.
+  handle('app:distribution', () => distributionInfo());
   // Settings → Permissions → Test: read the page in the browser the way a click does, and say in plain words what
   // happened. On a real install this is how "clicking does nothing" turns into a cause the student can fix.
   handle('permissions:testPage', async (): Promise<{ ok: boolean; line: string; fix?: 'accessibility' | 'accessibility-stale' }> => {
     if (process.platform !== 'darwin') return { ok: true, line: 'Clicking on web pages without the mouse is Mac only for now; Auto mode uses the screen here.' };
+    const store = capabilityOf('pageAccessibility');
+    if (store.state === 'unavailable') return { ok: false, line: store.reason };
     if (!systemPreferences.isTrustedAccessibilityClient(false)) return { ok: false, fix: 'accessibility', line: 'Accessibility is off for Classmate, so macOS ignores its clicks. Click Turn on next to Accessibility above.' };
     const r = await readBrowserPage();
     if ('page' in r) {

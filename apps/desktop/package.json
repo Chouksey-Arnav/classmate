@@ -15,6 +15,9 @@
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never && electron-builder --win --arm64 --publish never",
     "dist:mac:unsigned": "npm run build && electron-builder --mac --publish never --config build/unsigned.cjs",
+    "dist:mas:dev": "npm run build && electron-builder --mac mas-dev --publish never --config build/mas.cjs",
+    "dist:mas": "npm run build && electron-builder --mac mas --universal --publish never --config build/mas.cjs",
+    "pack:mas": "npm run build && CLASSMATE_MAS_UNSIGNED=1 electron-builder --mac mas --publish never --config build/mas.cjs",
     "ort": "node scripts/copy-ort.mjs"
   },
   "devDependencies": {

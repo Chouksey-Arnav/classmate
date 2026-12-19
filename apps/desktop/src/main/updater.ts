@@ -7,6 +7,8 @@
 // The old app is only removed after the new one is in place; any failure leaves the old one running.
 // Windows (unsigned NSIS build): same feed and checks, then the downloaded installer runs silently (/S) over the
 // installed copy as Classmate quits; NSIS keeps the folder the student picked and the data in %APPDATA%.
+// Mac App Store copy: never runs. Guideline 2.4.5(vii) says updates come from the App Store only, and a sandboxed app
+// can't replace its own root-owned bundle anyway. whyUnsupported() says so first, and handOff() checks again.
 import { app, net } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { assetFor, assetUrl, cannotUpdateFrom, isNewer, parseManifest, type UpdateArch } from '../shared/update.ts';
+import { capabilityOf, isMas } from './distribution.ts';
 
 const REPO = 'Chouksey-Arnav/classmate';
 const FEED = `https://github.com/${REPO}/releases/latest/download/classmate-update.json`;
@@ -55,6 +58,8 @@ const bundlePath = () => resolve(process.execPath, '../../..');
 const dir = () => join(app.getPath('userData'), 'updates');
 
 function whyUnsupported(): string | null {
+  const store = capabilityOf('selfUpdate');
+  if (store.state === 'unavailable') return store.reason; // Mac App Store copy: the App Store updates it
   if (process.platform !== 'darwin' && process.platform !== 'win32') return 'Automatic updates are for Mac and Windows.';
   if (!app.isPackaged) return 'Updates are off in development builds.';
   if (process.platform === 'win32') return null; // the installer finds the install folder itself
@@ -167,7 +172,8 @@ exit 0
 
 /** Hand off to the swap script. Call right before quitting. Returns false if there's nothing to install. */
 function handOff(relaunch: boolean): boolean {
-  if (installing || !readyDmg || !existsSync(readyDmg) || whyUnsupported()) return false;
+  // isMas() again on purpose: whatever else changes, a Mac App Store copy never swaps its own bundle.
+  if (isMas() || installing || !readyDmg || !existsSync(readyDmg) || whyUnsupported()) return false;
   installing = true;
   if (process.platform === 'win32') {
     // electron-builder's NSIS installer: /S = silent, --updated = it's an update, --force-run = open Classmate after.

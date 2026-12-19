@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac App Store build only (build/mas.cjs). The DMG build keeps entitlements.mac.plist, unchanged.
+  Every key here is the smallest grant a real feature needs; why each one is (or isn't) here: docs/MAC_APP_STORE.md.
+
+  Added at signing time by @electron/osx-sign (preAutoEntitlements), from the provisioning profile / signing identity,
+  so no Team ID is committed: com.apple.application-identifier, com.apple.developer.team-identifier, and
+  com.apple.security.application-groups = TEAMID.app.classmate.desktop (Electron needs it for its helper processes).
+
+  Deliberately NOT here:
+   - com.apple.security.cs.* (allow-jit, allow-unsigned-executable-memory): hardened-runtime entitlements. The MAS
+     build is signed without the hardened runtime (mas.hardenedRuntime false; notarization is for Developer ID), so
+     they do nothing; V8 and WebAssembly JIT run under the App Sandbox without them.
+   - com.apple.security.automation.apple-events and any temporary-exception.apple-events: the sandbox blocks Apple
+     Events to other apps; Classmate's App Store copy doesn't send them (shared/distribution.ts browserAddress).
+   - Any temporary exception (absolute paths, mach-lookup, Accessibility): App Review rarely grants them, and the
+     features that would need them are off in this copy and said so in the app.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key><true/>
+  <!-- The AI providers, Supabase account + sync, Google Calendar/Classroom/Gmail, model downloads (Hugging Face). -->
+  <key>com.apple.security.network.client</key><true/>
+  <!-- Google sign-in: the installed-app OAuth flow redirects to a one-shot server on 127.0.0.1 (main/calendar.ts). -->
+  <key>com.apple.security.network.server</key><true/>
+  <!-- "Hey Classmate", questions and Classmate Voice (NSMicrophoneUsageDescription). -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- Looking at the student's paper (NSCameraUsageDescription). -->
+  <key>com.apple.security.device.camera</key><true/>
+  <!-- Settings → Account → Export: the Save panel writes where the student picks (main/index.ts account:export). -->
+  <key>com.apple.security.files.user-selected.read-write</key><true/>
+</dict>
+</plist>

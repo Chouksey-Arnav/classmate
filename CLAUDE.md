@@ -14,6 +14,7 @@ things are so you don't have to grep the whole repo.
 | `docs/PRODUCT.md` | Every product decision and *why*. Check it before changing behaviour | — |
 | `docs/VOICE.md` | How the speech model was chosen and how to re-measure it (WER + speed) | — |
 | `docs/WINDOWS.md` | Plan and checklist for the Windows build | — |
+| `docs/MAC_APP_STORE.md` | Mac App Store build of the desktop app: verdict on Auto mode in the sandbox, compatibility matrix, signing, commands, test + review checklists | — |
 | `docs/APP_STORE.md` | How the iPhone app gets onto the App Store with someone else's developer account, step by step | — |
 | `.github/workflows/desktop-mac.yml` | Builds ad-hoc signed DMGs (arm64 + x64) and unsigned Windows installers (x64 + arm64, installed/updated/uninstalled on a Windows runner) on every push/PR touching `apps/desktop`; publishes one release with both on `main`. Don't rename it: the version comes from its run number | — |
 

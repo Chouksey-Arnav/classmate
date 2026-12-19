@@ -14,6 +14,7 @@ import { isBrowser } from '../shared/chores.ts';
 import { pickControl, type PageAsk } from '../shared/pageAsk.ts';
 import { copiedLine, passageFor, riskyClick, type PageControl, type PageSnapshot } from '../shared/pageRead.ts';
 import { pageLastProblem, pressOnPage, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
+import { capabilityOf } from './distribution.ts';
 
 export type LaneResult = { done: string } | { fallback: string } | { problem: string; fix: 'accessibility' | 'accessibility-stale' };
 
@@ -88,6 +89,10 @@ async function readFront(frontApp: string | null): Promise<{ page: PageSnapshot 
 
 export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<LaneResult> {
   if (process.platform !== 'darwin') return { fallback: 'not a Mac' };
+  // Mac App Store copy: no page tree (sandbox). The request goes to act mode, which asks for the student's yes and
+  // the PostEvent privilege on its own, and the reason is logged; Settings → Permissions lists the limit.
+  const store = capabilityOf('pageAccessibility');
+  if (store.state === 'unavailable') return { fallback: `App Store copy: ${store.source}` };
   if (!systemPreferences.isTrustedAccessibilityClient(false)) return { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
   const read = await readFront(frontApp);
   if (!('page' in read)) return read;
