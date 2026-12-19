@@ -52,7 +52,7 @@ function run(argv) {
     $.CGEventSetIntegerValueField(e, 93, dy * 65536); $.CGEventSetIntegerValueField(e, 94, dx * 65536);
     $.CGEventSetIntegerValueField(e, 96, dy * 10); $.CGEventSetIntegerValueField(e, 97, dx * 10);
     post(e);
-    return JSON.stringify({ dy: $.CGEventGetIntegerValueField(e, 11), dx: $.CGEventGetIntegerValueField(e, 12) });
+    return JSON.stringify({ dy: Number($.CGEventGetIntegerValueField(e, 11)), dx: Number($.CGEventGetIntegerValueField(e, 12)) });
   }
   return 'unknown';
 }`;
@@ -152,7 +152,7 @@ export function macHands(): Hands {
       const d = { up: { dy: n }, down: { dy: -n }, left: { dx: n }, right: { dx: -n } }[dir];
       const out = await pointer({ op: 'scroll', ...d, x: p?.x, y: p?.y });
       const got = JSON.parse(out) as { dy: number; dx: number };
-      if (got.dy !== (d.dy ?? 0) || got.dx !== (d.dx ?? 0)) throw new Error(`Scrolling didn’t go through (asked ${JSON.stringify(d)}, posted ${out}).`);
+      if (Number(got.dy) !== (d.dy ?? 0) || Number(got.dx) !== (d.dx ?? 0)) throw new Error(`Scrolling didn’t go through (asked ${JSON.stringify(d)}, posted ${out}).`);
     },
     type: async (text) => {
       // Long text goes in slices so one stuck slice can't hang a whole essay; ~2 s per 1000 characters.

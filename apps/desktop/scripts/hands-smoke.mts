@@ -68,7 +68,8 @@ for (const [browser, bundle] of [['Safari', '/Applications/Safari.app'], ['Googl
   const first = (await step(`${browser}: read the page`, async () => {
     let r = await page({ op: 'read', browser });
     // A browser that has just opened can take a moment to build its tree.
-    for (let i = 0; i < 3 && r.ok !== true; i++) (await sleep(1500), (r = await page({ op: 'read', browser })));
+    // Safari can answer ok with an empty page while it's still loading the file: wait for a title too.
+    for (let i = 0; i < 5 && (r.ok !== true || !r.title); i++) (await sleep(1500), (r = await page({ op: 'read', browser })));
     if (r.ok !== true) throw new Error(`read said ${JSON.stringify(r).slice(0, 200)}`);
     return { ms: r.ms, title: r.title, controls: (r.controls as unknown[]).length, text: (r.text as unknown[]).length };
   })) as { title?: string } | null;
