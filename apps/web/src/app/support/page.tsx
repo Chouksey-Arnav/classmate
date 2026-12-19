@@ -5,11 +5,10 @@ import { SUPPORT_EMAIL } from '@/lib/site';
 export const metadata = { title: 'Support — Classmate' };
 
 const FAQ = [
-  ['A reply was wrong or inappropriate.', 'Tap Report under it. It’s hidden right away and sent to us for review. You can also email us.'],
-  ['How do I delete my data?', 'Your memory, links and plan live only on your phone: delete items in the Memory tab, or use Settings → Erase everything. We don’t keep your chats.'],
-  ['How do I stop sending questions to the AI?', 'Settings → AI answers → Turn off. Plans, timers, memory and links keep working.'],
-  ['Reminders don’t show up.', 'Open iPhone Settings → Notifications → Classmate and allow notifications.'],
-  ['The camera won’t open.', 'Open iPhone Settings → Classmate and turn on Camera.'],
+  ['iPhone: how do I delete my data?', 'Your tasks and timer live on your phone: long-press a task to delete it, or use Settings → Erase everything. If you signed in, delete your account in Settings → Account.'],
+  ['iPhone: reminders don’t show up.', 'Open iPhone Settings → Notifications → Classmate and allow notifications. A task only reminds you if it has a time: long-press it to add one.'],
+  ['iPhone: where did the timer go?', 'While a focus session runs it sits at the bottom of the Tasks tab. Tap it to open Focus, where you can pause or stop it.'],
+  ['Mac: a reply was wrong or inappropriate.', 'Email us with what it said. We read every report.'],
   ['Mac: “Classmate can’t be opened” or “Apple could not verify” on first launch.', 'This test build isn’t notarized yet. Click Done, then open System Settings → Privacy & Security, scroll down and click Open Anyway. If you don’t see the button, open Terminal and run: xattr -dr com.apple.quarantine /Applications/Classmate.app'],
   ['Mac: it can’t click, type or see my screen.', 'Open System Settings → Privacy & Security, then turn Classmate on under Accessibility and Screen Recording. After installing a new test build, macOS may ask again: turn it off and on, or remove it with − and add it back.'],
   ['Mac: Auto mode or on-screen help says it needs a Claude key.', 'Those features run on Claude. Add a Claude key in Settings → AI. A Gemini key covers questions only.'],

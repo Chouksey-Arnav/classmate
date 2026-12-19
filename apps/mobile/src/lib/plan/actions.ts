@@ -8,7 +8,7 @@ import { formatWhen, parseWhen } from './when.ts';
 export function nudge(title: string): { title: string; body: string } {
   if (/\b(stop|wrap up|bed|sleep)\b/i.test(title)) return { title: `⏰ ${title}`, body: 'Wrap it up. Save your work, submit what’s due, and call it a night.' };
   if (/\b(submit|turn in|due)\b/i.test(title)) return { title: `📤 ${title}`, body: 'Open it, give it one last look, and hit submit.' };
-  return { title: `⏰ ${title}`, body: 'Classmate reminder. Tap to open your plan.' };
+  return { title: `⏰ ${title}`, body: 'Classmate reminder. Tap to open your tasks.' };
 }
 
 async function remindFor(t: Pick<Task, 'title' | 'at'>) {
@@ -24,7 +24,7 @@ export async function addFromText(text: string, source: Task['source'] = 'you'):
   const task = actions.addTask({ title: p.title, at: p.at, dayOnly: p.dayOnly, source });
   const notifId = await remindFor(task);
   actions.patchTask(task.id, { notifId });
-  if (!p.at) return `Added “${p.title}” to your plan. Want a time on it? Say “${p.title} at 7”.`;
+  if (!p.at) return `Added “${p.title}” to your tasks. Want a reminder? Type “${p.title} at 7”, or long-press it.`;
   const when = formatWhen(p.at, new Date());
   return notifId ? `Got it: “${p.title}”, ${when}. I’ll ping you.` : `Added “${p.title}” for ${when}. Turn on notifications in iOS Settings so I can ping you.`;
 }
@@ -38,7 +38,7 @@ export async function addBlocks(blocks: { title: string; at: number; minutes: nu
     actions.patchTask(task.id, { notifId });
   }
   const total = blocks.reduce((n, b) => n + b.minutes, 0);
-  const head = `Added ${blocks.length} blocks (${total} min) to your plan, starting ${formatWhen(blocks[0].at, new Date())}.`;
+  const head = `Added ${blocks.length} blocks (${total} min) to your tasks, starting ${formatWhen(blocks[0].at, new Date())}.`;
   return pinged ? `${head} I’ll ping you at each one.` : `${head} Turn on notifications in iOS Settings so I can ping you.`;
 }
 
@@ -46,6 +46,25 @@ export async function toggleDone(t: Task) {
   if (!t.done) await cancel([t.notifId]);
   actions.patchTask(t.id, { done: !t.done, notifId: t.done ? await remindFor(t) : null });
 }
+
+/** Put a reminder on a task (or move it). Returns the line to show the student. */
+export async function remindTask(t: Task, at: number): Promise<string> {
+  await cancel([t.notifId]);
+  actions.patchTask(t.id, { at, dayOnly: false, notifId: null });
+  const notifId = await remindFor({ title: t.title, at });
+  actions.patchTask(t.id, { notifId });
+  const when = formatWhen(at, new Date());
+  return notifId ? `I’ll remind you ${when.replace(/^Today /, 'today at ')}.` : 'Saved the time. Turn on notifications in Settings so I can remind you.';
+}
+
+/** Take the reminder off a task, keep the task. */
+export async function clearReminder(t: Task) {
+  await cancel([t.notifId]);
+  actions.patchTask(t.id, { at: null, dayOnly: false, notifId: null });
+}
+
+/** Start a 25/5 Pomodoro on one task: its name is on the timer and on every break notification. */
+export const focusOn = (t: Pick<Task, 'title'>) => startPomodoro({ work: 25, rest: 5, rounds: 4, label: t.title });
 
 export async function removeTask(t: Task) {
   await cancel([t.notifId]);
@@ -89,7 +108,7 @@ export async function stopPomodoro() {
 export async function startTimer(minutes: number): Promise<string> {
   await stopTimer();
   const endsAt = Date.now() + minutes * 60_000;
-  const notifId = await scheduleAt(endsAt, '⏱ Time’s up', `${minutes} minutes are up. Your plan is waiting in Classmate.`);
+  const notifId = await scheduleAt(endsAt, '⏱ Time’s up', `${minutes} minutes are up. Back to your tasks.`);
   actions.setTimer({ endsAt, minutes, notifId });
   return `Timer set: ${minutes} min. I’ll ping you at ${formatWhen(endsAt, new Date()).replace(/^Today /, '')}.`;
 }

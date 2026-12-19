@@ -1,66 +1,43 @@
+// One screen, one button. It says exactly what this build does (tasks with reminders, a focus timer) and nothing it
+// doesn't (App Review 2.3.1). Notifications are not asked for here: iOS asks the first time a reminder or timer is
+// set, when the student can see why (guideline 4.5.4 / Apple's HIG on permission timing).
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ConsentCard } from '@/components/Consent';
 import { Body, Button, Card, Eyebrow, Title } from '@/components/ui';
-import { actions, getState } from '@/lib/store';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { actions } from '@/lib/store';
+import { colors, fonts, space } from '@/lib/theme';
 
-// One screen, one optional field, one decision. Every extra onboarding step loses students.
-// The AI disclosure sits right above the button that agrees to it (guideline 5.1.2(i)); "Not now" still gets them in,
-// with the on-device features, and the AI asks again the first time it's needed.
+const POINTS = [
+  { head: 'Type it the lazy way', body: '“bio test fri 8am”, “essay due Monday”, “remind me at 9 to submit English”. Classmate finds the time.' },
+  { head: 'Reminders that actually reach you', body: 'A notification at the time you set, even with the app closed.' },
+  { head: 'A focus timer that follows you', body: 'Pomodoro rounds with breaks. It stays at the bottom of the screen while you check your tasks.' },
+];
+
 export default function Onboarding() {
-  const [name, setName] = useState(getState().name);
-
-  const start = (agree: boolean) => {
-    actions.setName(name);
-    actions.finishOnboarding('proxy');
-    if (!agree) actions.declineAiConsent();
-    router.replace('/');
-  };
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}>
-      <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.wrap}>
         <Eyebrow>Welcome</Eyebrow>
-        <Title>Your study partner, ready.</Title>
-        <Body>
-          Quick answers it can say out loud, snap-a-worksheet help, diagrams and quizzes, a plan that pings you before things are due, and focus timers. It remembers your classes so you never explain twice.
-        </Body>
-
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          placeholder="Your first name (optional)"
-          placeholderTextColor={colors.inkFaint}
-          autoCapitalize="words"
-          autoCorrect={false}
-          textContentType="givenName"
-          returnKeyType="done"
-          style={styles.input}
-        />
+        <Title>Your tasks and focus timer.</Title>
+        <Body>Everything stays on this iPhone. No account needed.</Body>
 
         <Card>
-          <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>Guided steps, never shortcuts.</Body>
-          <Body>Classmate preps, plans and coaches. You do the graded work, so you actually know it on the test.</Body>
+          {POINTS.map((p) => (
+            <View key={p.head} style={{ gap: 2, paddingVertical: space(1) }}>
+              <Text style={styles.head}>{p.head}</Text>
+              <Body style={{ fontSize: 15 }}>{p.body}</Body>
+            </View>
+          ))}
         </Card>
 
-        <ConsentCard />
-
-        <Button label="Agree & get started" onPress={() => start(true)} />
-
-        <View style={{ gap: space(2) }}>
-          <Button label="Not now, just the planner" variant="ghost" onPress={() => start(false)} />
-          <Button
-            label="18+? Use your own free Gemini key"
-            variant="ghost"
-            onPress={() => {
-              actions.setName(name);
-              router.push({ pathname: '/key', params: { from: 'onboarding' } });
-            }}
-          />
-        </View>
+        <Button
+          label="Get started"
+          onPress={() => {
+            actions.finishPlannerOnboarding();
+            router.replace('/');
+          }}
+        />
         <View style={{ height: space(8) }} />
       </ScrollView>
     </SafeAreaView>
@@ -69,15 +46,5 @@ export default function Onboarding() {
 
 const styles = StyleSheet.create({
   wrap: { padding: space(6), gap: space(4), paddingTop: space(12) },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.lg,
-    paddingHorizontal: space(4),
-    minHeight: 50,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: colors.ink,
-    backgroundColor: colors.surface,
-  },
+  head: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink },
 });

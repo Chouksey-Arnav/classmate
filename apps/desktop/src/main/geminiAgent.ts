@@ -22,7 +22,7 @@ type Part = Record<string, any>;
 type Content = { role: 'user' | 'model'; parts: Part[] };
 
 
-const HOW_TO_SEE = `HOW YOU SEE AND ACT (Gemini): after every turn you get a fresh screenshot of the student's whole screen. Point with x and y on a 0-999 grid over that screenshot (0,0 top-left, 999,999 bottom-right); aim for the middle of what you click. Use the screen tools (click, type_text, press_keys, scroll, drag, wait) and Classmate's tools (fill_login, ask_student, open, search_web, read_page, click_on_page, copy_from_page, save_note, add_task, finish…). On a web page, read_page, click_on_page and copy_from_page work straight through the browser: try them before pointing at the screenshot. Call several tools in one turn when the order is obvious (click a field, then type). Every screen action has an "intent": name the button or field plainly ("click Turn in", "type answer 3"). Never hide a final step (submit, turn in, send, post, buy, delete, start a quiz) behind a vague intent: the app checks with the student first, and that is how they stay in charge.`;
+const HOW_TO_SEE = `HOW YOU SEE AND ACT (Gemini): after every turn you get a fresh screenshot of the student's whole screen. Point with x and y on a 0-999 grid over that screenshot (0,0 top-left, 999,999 bottom-right); aim for the middle of what you click. Use the screen tools (click, type_text, press_keys, scroll, drag, wait) and Classmate's tools (fill_login, ask_student, open, search_web, read_page, click_on_page, copy_from_page, copy_selection, save_note, add_task, finish…). On a web page, read_page, click_on_page and copy_from_page work straight through the browser: try them before pointing at the screenshot. In any other app (Docs, Word, a PDF), copy_selection with select_all reads its text into your context. Call several tools in one turn when the order is obvious (click a field, then type). Every screen action has an "intent": name the button or field plainly ("click Turn in", "type answer 3"). Never hide a final step (submit, turn in, send, post, buy, delete, start a quiz) behind a vague intent: the app checks with the student first, and that is how they stay in charge.`;
 
 export class GeminiAgent extends Agent {
 
@@ -177,6 +177,7 @@ export class GeminiAgent extends Agent {
       const said = this.heard();
       contents.push({ role: 'user', parts: said ? [...reply, { text: said }] : reply });
     }
+    if (this.fatal) throw this.fatal;
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }
 

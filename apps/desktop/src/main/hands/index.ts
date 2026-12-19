@@ -1,4 +1,4 @@
-import { linuxHands } from './linux.ts';
+import { blockedHandsText } from '../../shared/landing.ts';
 import { macHands } from './mac.ts';
 import { winHands } from './win.ts';
 import type { Hands } from './types.ts';
@@ -15,7 +15,7 @@ export const pointerByClassmate = (withinMs = 900) => Date.now() - syntheticPoin
 
 export function getHands(): Hands {
   if (hands) return hands;
-  const h = process.platform === 'darwin' ? macHands() : process.platform === 'win32' ? winHands() : linuxHands();
+  const h = process.platform === 'darwin' ? macHands() : process.platform === 'win32' ? winHands() : noHands();
   const mark = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => {
     syntheticKeyAt = Date.now();
     try {
@@ -45,5 +45,18 @@ export function getHands(): Hands {
     mouseUp: point(h.mouseUp.bind(h)),
   };
   return hands;
+}
+/** Classmate drives the mouse and keyboard on macOS and Windows only (decided Dec 19: no Linux hands). Any other OS
+ *  (a Linux dev box, CI under xvfb) gets these: every action is refused with the reason, nothing crashes. */
+function noHands(): Hands {
+  const no = () => Promise.reject(new Error(blockedHandsText(process.platform)));
+  return {
+    move: no, click: no, mouseDown: no, mouseUp: no, drag: no, scroll: no, type: no, key: no, holdKey: no, cursor: no, openApp: no,
+    frontApp: async () => null,
+    browserTab: async () => null,
+    installed: async () => null,
+    focusProbe: async () => null,
+    dispose: () => {},
+  };
 }
 export type { Hands, Point, Button } from './types.ts';

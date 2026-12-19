@@ -1,3 +1,17 @@
+# Classmate iPhone: what ships
+
+**The App Store build is Tasks + Focus timer only** (decided Dec 19, 2026). Read `../../docs/APP_STORE.md` before
+changing what ships.
+
+| Need to change… | File |
+| --- | --- |
+| Tabs + the timer pinned above the tab bar on every screen but Focus | `src/app/(tabs)/_layout.tsx`, `src/components/MiniTimer.tsx` (`useNow`) |
+| Tasks (type anything, ▶ = Pomodoro on that task, long-press = reminder time / delete) | `src/app/(tabs)/index.tsx`; side effects `src/lib/plan/actions.ts` (`remindTask`, `focusOn`) |
+| Focus (Pomodoro presets, plain timer, "next on your list") | `src/app/(tabs)/focus.tsx`; timing `src/lib/plan/pomodoro.ts` (pure) |
+| Notifications (asked on first reminder/timer, never at launch; tap opens Tasks or Focus) | `src/lib/notify.ts`; routing `src/lib/plan/route.ts` (pure); tap handler in `src/app/_layout.tsx` |
+| App Review guards (routes, no parked features, no camera/mic strings, https site URL, privacy manifest) | `src/lib/__tests__/review.test.ts` — run `npm test` |
+| Parked features (Ask, Learn/camera, Auto, Memory, voice, own key) | `src/later/` (see its README). Not routes, not bundled, excluded from tsc |
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data

@@ -114,6 +114,8 @@ export const subscribe = (l: () => void) => (listeners.add(l), () => void listen
 export const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export const actions = {
+  /** The App Store build (Tasks + Focus): no AI, so no AI consent is recorded. */
+  finishPlannerOnboarding: () => set({ onboarded: true }),
   finishOnboarding: (transport: State['transport']) => set({ onboarded: true, transport, aiConsent: AI_CONSENT_VERSION }),
   giveAiConsent: () => set({ aiConsent: AI_CONSENT_VERSION }),
   declineAiConsent: () => set({ aiConsent: 0 }),

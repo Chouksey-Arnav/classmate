@@ -52,7 +52,7 @@ export default function AccountScreen() {
         <Card>
           <Eyebrow>Signed in</Eyebrow>
           <Body style={{ color: colors.ink, fontFamily: fonts.semibold }}>{account.email}</Body>
-          <Body>Your tasks and focus timer are the same here, on your Mac and on the web. {tasks} {tasks === 1 ? 'task' : 'tasks'} on this phone.</Body>
+          <Body>Your tasks and focus timer are the same here, on your computer and on the web. {tasks} {tasks === 1 ? 'task' : 'tasks'} on this phone.</Body>
           <Text style={styles.small}>{status}</Text>
           <Button label="Sync now" variant="ghost" onPress={() => void syncNow()} />
         </Card>
@@ -64,7 +64,7 @@ export default function AccountScreen() {
         />
         <Card>
           <Eyebrow>What leaves this phone</Eyebrow>
-          <Body>Tasks (title, time, done) and the timer that’s running. Your chats, memory, links and keys stay on this phone.</Body>
+          <Body>Tasks (title, time, done) and the timer that’s running. Nothing else.</Body>
         </Card>
         <Button
           label="Sign out"
@@ -97,7 +97,7 @@ export default function AccountScreen() {
   return (
     <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
       <Title>Your Classmate account</Title>
-      <Body>Sign in to see the tasks and timer from your Mac here, and the ones you add here on your Mac. It’s free. No password: we email you a code.</Body>
+      <Body>Sign in to see the tasks and timer from your Mac or PC here, and the ones you add here on your computer. It’s free. No password: we email you a code.</Body>
 
       {step.kind === 'email' && (
         <>
@@ -177,7 +177,7 @@ export default function AccountScreen() {
 
       {busy && <ActivityIndicator color={colors.ember} />}
       {!!error && <Text style={styles.error}>{error}</Text>}
-      <Text style={styles.small}>Synced: tasks and the running timer. Never your chats, memory, links or keys.</Text>
+      <Text style={styles.small}>Synced: tasks and the running timer. Nothing else.</Text>
     </ScrollView>
   );
 }

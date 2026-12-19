@@ -1,0 +1,25 @@
+# iPhone app: typecheck + tests on every change, including the App Review guards in src/lib/__tests__/review.test.ts
+# (only Tasks + Focus ship, no parked feature leaks in, no camera/mic purpose strings, https legal links required).
+name: Mobile (iPhone) checks
+on:
+  push:
+    paths: ['apps/mobile/**', 'apps/web/src/lib/provider.ts', '.github/workflows/mobile-check.yml']
+  pull_request:
+    paths: ['apps/mobile/**', 'apps/web/src/lib/provider.ts', '.github/workflows/mobile-check.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm test

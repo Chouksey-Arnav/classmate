@@ -17,6 +17,7 @@ import { POLICY } from '../shared/agentPolicy.ts';
 import { KEEP_WORKING, textOnlyTurn } from '../shared/agentTurn.ts';
 import { parseCombo } from '../shared/keys.ts';
 import { desktopSystemPrompt, type DesktopContext } from '../shared/prompts.ts';
+import { blockedHandsText, judge, landed, landingTarget, LandingWatch } from '../shared/landing.ts';
 import { checkAction, COMMITTING, needsStudent } from '../shared/safety.ts';
 import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
 import type { Run, RunStep } from '../shared/types.ts';
@@ -26,6 +27,7 @@ import { pageErrorText, pressOnPage, readBrowserPage } from './hands/page.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
 import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
+import { helpWithAccessibility } from './permissions.ts';
 import { allVaultPasswords, getSecret, unlockVault } from './secrets.ts';
 import { getState } from './store.ts';
 
@@ -119,6 +121,12 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       'Copy text from the web page open in the browser onto the clipboard (and into this job’s notes): give a few words from the paragraph, a heading to copy its whole section, or "all". Then paste it where it goes with cmd+v (ctrl+v on Windows). Use it instead of dragging to select text.',
     input_schema: { type: 'object', properties: { what: { type: 'string', description: 'Words from the passage, a heading, or "all".' } }, required: ['what'], additionalProperties: false },
     strict: true,
+  },
+  {
+    name: 'copy_selection',
+    description:
+      'Read text from any app into your own notes: whatever is selected on screen is copied and returned to you (works in Google Docs, Word, PDFs, any app, and on Windows). Select it first: click into the text and press cmd+a (ctrl+a on Windows) for everything, or drag / triple-click a paragraph. Set select_all to have the app press select-all for you first. The student’s clipboard is put back afterwards.',
+    input_schema: { type: 'object', properties: { select_all: { type: 'boolean', description: 'Press select-all in the front app first.' } }, required: [], additionalProperties: false },
   },
   {
     name: 'take_photo',
@@ -231,6 +239,10 @@ export class Agent {
   private resumeFn: (() => void) | null = null;
   protected lastPointer: Point | null = null;
   protected shot: Shot | null = null;
+  /** Did the last pointer actions land? (shared/landing.ts) */
+  private landing = new LandingWatch();
+  /** Set when the run has to end for a reason the student must fix; start() throws it so the error card shows. */
+  protected fatal: Error | null = null;
   /** The last page read straight from the browser (hands/page.ts), so click_on_page can press "7" without reading again. */
   protected page: { snap: PageSnapshot; at: number } | null = null;
   /** What this run read and wrote down (see Run.material). */
@@ -414,6 +426,7 @@ export class Agent {
       messages.push({ role: 'user', content: said ? [...results, { type: 'text', text: said }] : results });
       if (finished) break;
     }
+    if (this.fatal) throw this.fatal;
     return this.stopped ? 'Stopped.' : summary || 'Done.';
   }
 
@@ -520,6 +533,9 @@ export class Agent {
           break;
         case 'copy_from_page':
           out = await this.copyFromPage(String(input.what ?? ''));
+          break;
+        case 'copy_selection':
+          out = await this.copySelection(raw.select_all === true);
           break;
         case 'take_photo': {
           this.hooks.step({ kind: 'ask', text: `Camera: ${input.reason}` });
@@ -687,13 +703,60 @@ export class Agent {
     return `Clicked “${name()}”${note}.\n\n${pageForModel(after, { textCap: 6000 })}`;
   }
 
+  /**
+   * copy_selection: press copy in the front app and read what it put on the clipboard, so the model can work from the
+   * real text (Docs, PDFs, Word, Windows) instead of reading it off screenshots. The same hands-off and safety check
+   * as any key press; the student's clipboard is restored afterwards, every format (text, rich text, image, file).
+   */
+  private async copySelection(selectAll: boolean): Promise<string> {
+    const hands = getHands();
+    const front = await this.hooks.yieldFocus(await hands.frontApp().catch(() => null));
+    const mod = process.platform === 'darwin' ? 'cmd' : 'ctrl';
+    const check = checkAction({ kind: 'key', text: `${mod}+c`, frontApp: front, knownSecrets: [] });
+    if (!check.ok) return check.reason;
+    // The "never hand a saved password to the model" check needs the passwords readable. Ad-hoc Mac builds keep them
+    // locked in the Keychain until asked, and a denied Keychain prompt leaves some locked: then refuse, never guess.
+    const ids = this.credentials().map((c) => c.id);
+    if (ids.length) await unlockVault();
+    const secrets = allVaultPasswords(ids);
+    if (secrets.length < ids.length) return 'I can’t read your saved passwords right now (the Keychain said no), so I can’t check the selection for them and won’t copy it. Allow Classmate in the Keychain prompt, or select the text and use read_page on a web page.';
+    // Every format the student had (text, rich text, an image, a copied file), put back exactly afterwards.
+    const saved = await clipboard.read().catch(() => null);
+    const savedText = saved ? '' : await clipboard.readText().catch(() => '');
+    const marker = `\u2063classmate-${Date.now()}`; // invisible; tells "nothing was copied" apart from "same text again"
+    await clipboard.writeText(marker);
+    try {
+      if (selectAll) {
+        await hands.key(parseCombo(`${mod}+a`));
+        await sleep(120);
+      }
+      await hands.key(parseCombo(`${mod}+c`));
+      let got = '';
+      for (let i = 0; i < 10; i++) {
+        await sleep(100);
+        got = await clipboard.readText();
+        if (got !== marker) break;
+      }
+      if (got === marker || !got.trim()) return 'Nothing was copied: nothing is selected there (or that app won’t copy). Select the text first, or use read_page on a web page.';
+      if (secrets.some((p) => p && got.includes(p))) return 'That selection holds a saved password, so I won’t read it.';
+      const where = front || 'the screen';
+      this.keep(`Copied from ${where}`, got);
+      this.hooks.step({ kind: 'action', text: `Copied ${got.length.toLocaleString()} characters from ${where}` });
+      const cap = 12000;
+      return `Copied from ${where} (${got.length} characters${got.length > cap ? `, first ${cap} shown` : ''}):\n\n${got.slice(0, cap)}`;
+    } finally {
+      if (saved) await clipboard.write(saved).catch(() => clipboard.writeText(''));
+      else await clipboard.writeText(savedText);
+    }
+  }
+
   /** copy_from_page: the passage onto the clipboard, into this run's notes, and back to the model. */
   private async copyFromPage(what: string): Promise<string> {
     const r = await this.livePage();
     if ('error' in r) return pageErrorText[r.error];
     const passage = passageFor(r.page.text, what);
     if (!passage) return `Couldn’t find “${what.slice(0, 80)}” in the page’s text. Call read_page to see what’s there.`;
-    clipboard.writeText(passage);
+    await clipboard.writeText(passage);
     this.keep(`Copied from ${r.page.title || hostOf(r.page.url) || 'a page'}`, passage);
     const line = copiedLine(passage);
     this.hooks.step({ kind: 'action', text: line });
@@ -751,54 +814,81 @@ export class Agent {
 
     const mods = typeof input.text === 'string' && name.endsWith('click') ? parseCombo(`${input.text}+x`).mods : [];
     const label = describe(name, input);
-    switch (name) {
-      case 'left_click':
-      case 'right_click':
-      case 'middle_click':
-      case 'double_click':
-      case 'triple_click': {
-        const button = name === 'right_click' ? 'right' : name === 'middle_click' ? 'middle' : 'left';
-        const count = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
-        await hands.click(button, count, at(input.coordinate), mods);
-        break;
+    const act = async (): Promise<{ content: Result['content'] } | null> => {
+      switch (name) {
+        case 'left_click':
+        case 'right_click':
+        case 'middle_click':
+        case 'double_click':
+        case 'triple_click': {
+          const button = name === 'right_click' ? 'right' : name === 'middle_click' ? 'middle' : 'left';
+          const count = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
+          await hands.click(button, count, at(input.coordinate), mods);
+          break;
+        }
+        case 'left_click_drag':
+          await hands.drag(at(input.start_coordinate)!, at(input.coordinate)!);
+          break;
+        case 'mouse_move':
+          await hands.move(at(input.coordinate)!);
+          break;
+        case 'left_mouse_down':
+          await hands.mouseDown();
+          break;
+        case 'left_mouse_up':
+          await hands.mouseUp();
+          break;
+        case 'cursor_position': {
+          const p = pointerToShot(await hands.cursor(), this.shot!);
+          return { content: text(`X=${p[0]}, Y=${p[1]}`) };
+        }
+        case 'scroll':
+          await hands.scroll(input.scroll_direction as 'up', Number(input.scroll_amount ?? 3), at(input.coordinate));
+          break;
+        case 'type':
+          await hands.type(String(input.text ?? ''));
+          break;
+        case 'key':
+          await hands.key(parseCombo(String(input.text ?? '')), Number(input.repeat ?? 1));
+          break;
+        case 'hold_key':
+          await hands.holdKey(parseCombo(String(input.text ?? '')), Number(input.duration ?? 1));
+          break;
+        case 'wait':
+          await new Promise((r) => setTimeout(r, Math.min(300, Number(input.duration ?? 1)) * 1000));
+          break;
+        default:
+          throw new Error(`Classmate can’t do “${name}” yet.`);
       }
-      case 'left_click_drag':
-        await hands.drag(at(input.start_coordinate)!, at(input.coordinate)!);
-        break;
-      case 'mouse_move':
-        await hands.move(at(input.coordinate)!);
-        break;
-      case 'left_mouse_down':
-        await hands.mouseDown();
-        break;
-      case 'left_mouse_up':
-        await hands.mouseUp();
-        break;
-      case 'cursor_position': {
-        const p = pointerToShot(await hands.cursor(), this.shot);
-        return { content: text(`X=${p[0]}, Y=${p[1]}`) };
+      return null;
+    };
+    // Did the pointer get there? If the OS is dropping Classmate's input, every click "works" and nothing happens. A
+    // pointer that never left its spot, twice in a row, stops the run with what to fix (shared/landing.ts).
+    const target = landingTarget(name, { coordinate: at(input.coordinate), end: at(input.coordinate) });
+    const before = target ? await hands.cursor().catch(() => null) : null;
+    const early = await act();
+    if (early) return early;
+    if (target) {
+      let after = await hands.cursor().catch(() => null);
+      if (!landed(target, after)) {
+        await sleep(150); // the event may still be on its way
+        after = await hands.cursor().catch(() => null);
       }
-      case 'scroll':
-        await hands.scroll(input.scroll_direction as 'up', Number(input.scroll_amount ?? 3), at(input.coordinate));
-        break;
-      case 'type':
-        await hands.type(String(input.text ?? ''));
-        break;
-      case 'key':
-        await hands.key(parseCombo(String(input.text ?? '')), Number(input.repeat ?? 1));
-        break;
-      case 'hold_key':
-        await hands.holdKey(parseCombo(String(input.text ?? '')), Number(input.duration ?? 1));
-        break;
-      case 'wait':
-        await new Promise((r) => setTimeout(r, Math.min(300, Number(input.duration ?? 1)) * 1000));
-        break;
-      default:
-        throw new Error(`Classmate can’t do “${name}” yet.`);
+      if (this.landing.record(judge(target, before, after)) === 'blocked') this.handsBlocked();
     }
     this.hooks.step({ kind: 'action', text: label });
     this.lastPointer = await hands.cursor().catch(() => null);
     return { content: text('OK') };
+  }
+
+  /** The OS is dropping Classmate's clicks: say why, open the fix (macOS), end the run. Never returns. */
+  private handsBlocked(): never {
+    const why = blockedHandsText(process.platform);
+    this.hooks.step({ kind: 'error', text: why });
+    if (process.platform === 'darwin') void helpWithAccessibility();
+    this.fatal = new Error(why);
+    this.stop();
+    throw this.fatal;
   }
 
   private async crop(region: number[]): Promise<string> {
