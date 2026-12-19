@@ -10,21 +10,6 @@
       "supportsTablet": false,
       "bundleIdentifier": "app.classmate.ios",
       "infoPlist": {
-        "LSApplicationQueriesSchemes": [
-          "googledocs",
-          "googlechrome",
-          "youtube",
-          "spotify",
-          "notion",
-          "canvas-courses",
-          "claude",
-          "chatgpt",
-          "quizlet",
-          "khanacademy",
-          "zoomus",
-          "msteams",
-          "googleclassroom"
-        ],
         "ITSAppUsesNonExemptEncryption": false
       },
       "privacyManifests": {
@@ -63,22 +48,6 @@
           {
             "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
             "NSPrivacyCollectedDataTypeLinked": true,
-            "NSPrivacyCollectedDataTypeTracking": false,
-            "NSPrivacyCollectedDataTypePurposes": [
-              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
-            ]
-          },
-          {
-            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePhotosorVideos",
-            "NSPrivacyCollectedDataTypeLinked": false,
-            "NSPrivacyCollectedDataTypeTracking": false,
-            "NSPrivacyCollectedDataTypePurposes": [
-              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
-            ]
-          },
-          {
-            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeName",
-            "NSPrivacyCollectedDataTypeLinked": false,
             "NSPrivacyCollectedDataTypeTracking": false,
             "NSPrivacyCollectedDataTypePurposes": [
               "NSPrivacyCollectedDataTypePurposeAppFunctionality"
@@ -130,28 +99,13 @@
           "backgroundColor": "#FAFAF7"
         }
       ],
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Classmate uses the camera only when you snap a worksheet or problem you want help with.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      [
-        "expo-audio",
-        {
-          "microphonePermission": false,
-          "recordAudioAndroid": false,
-          "enableBackgroundPlayback": false
-        }
-      ],
       "expo-asset"
     ],
     "scheme": "classmate",
     "backgroundColor": "#FAFAF7",
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "description": "Your tasks with reminders, and a focus timer."
   }
 }

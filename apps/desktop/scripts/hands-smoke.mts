@@ -19,7 +19,10 @@ if (after && (Math.abs(after.x - 321) > 2 || Math.abs(after.y - 234) > 2)) fail(
 await step('click', () => h.click('left', 1, { x: 400, y: 300 }));
 const afterClick = (await step('cursor after click', () => h.cursor())) as { x: number; y: number } | null;
 if (afterClick && (Math.abs(afterClick.x - 400) > 2 || Math.abs(afterClick.y - 300) > 2)) fail(`click did not move the pointer: ${JSON.stringify(afterClick)}`);
-await step('scroll', () => h.scroll('down', 2, { x: 400, y: 300 }));
+// scroll() itself throws if the deltas written into the event aren't the ones asked for (the variadic-call bug).
+await step('scroll down', () => h.scroll('down', 2, { x: 400, y: 300 }));
+await step('scroll up', () => h.scroll('up', 5));
+await step('scroll right', () => h.scroll('right', 1, { x: 400, y: 300 }));
 await step('drag', () => h.drag({ x: 300, y: 300 }, { x: 360, y: 320 }));
 await step('front app', () => h.frontApp());
 await step('key', () => h.key({ mods: [], key: 'escape' } as never));

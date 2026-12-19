@@ -1,4 +1,6 @@
-// Plays the launch intro (first run, ~8.6s) or the signature intro (every cold start, ~3s). A tap anywhere skips either.
+// Plays the signature intro (every cold start, ~3s). A tap anywhere skips it.
+// The App Store build (Tasks + Focus) never plays the launch intro: it shows Camera Vision, which that build doesn't
+// have (2.3.1). It isn't required here, so it isn't bundled; put `launch` back in SOURCES when Learn ships.
 // Background is the exact intro paper color so the hand-off into the app has no flash.
 //
 // The app's launch-intro.mp4 starts at 3.85s of brand/animations/launch-intro.webm: the original opens on a
@@ -12,16 +14,15 @@ import { Animated, Pressable, StyleSheet, Text, useWindowDimensions } from 'reac
 import { colors, fonts } from '@/lib/theme';
 
 const SOURCES = {
-  launch: require('../../assets/video/launch-intro.mp4'),
   signature: require('../../assets/video/signature-intro.mp4'),
 };
 
-export function IntroVideo({ variant, onDone }: { variant: 'launch' | 'signature'; onDone: () => void }) {
+export function IntroVideo({ variant, onDone }: { variant: keyof typeof SOURCES | 'launch'; onDone: () => void }) {
   const { width } = useWindowDimensions();
   const fade = useRef(new Animated.Value(1)).current;
   const finished = useRef(false);
 
-  const player = useVideoPlayer(SOURCES[variant], (p) => {
+  const player = useVideoPlayer(SOURCES[variant === 'launch' ? 'signature' : variant], (p) => {
     p.muted = true;
     p.loop = false;
     p.play();

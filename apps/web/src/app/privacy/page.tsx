@@ -1,7 +1,7 @@
 // Keep in step with what the apps actually do. Accounts: supabase/functions/api (rules.ts is the allow-list of what
 // the server keeps), supabase/migrations (every column), apps/desktop/src/main/account.ts, apps/web/src/app/api/account.
-// Keep in step with what the apps actually do. iPhone: apps/mobile/src/components/Consent.tsx (the in-app disclosure),
-// lib/ai/client.ts (what is sent), lib/report.ts (reports). Mac: apps/desktop/src/main/context.ts and ai.ts (what is
+// Keep in step with what the apps actually do. iPhone (Tasks + Focus only since Dec 19): apps/mobile/src/app (no AI;
+// the parked AI screens in src/later are not shipped). Mac: apps/desktop/src/main/context.ts and ai.ts (what is
 // sent), secrets.ts (keys and logins), wakeModel.ts (the speech model download). Have it reviewed by a lawyer before submission; the
 // founder is a minor, so a parent or guardian signs off too.
 import Link from 'next/link';
@@ -23,35 +23,12 @@ export default function Privacy() {
         they’re the same on every device; what you write in notes, say and show Classmate never does.
       </p>
 
-      <h2>What stays on your phone</h2>
+      <h2>Classmate for iPhone</h2>
+      <p>The iPhone app has two things: your tasks (with reminders) and a focus timer. It has no AI, no camera, no microphone and no chat.</p>
       <ul>
-        <li>Your first name (if you give one), the facts in Memory, your quick links, your Plan, timers and settings. You can view and delete them in the app, or erase everything in Settings.</li>
-        <li>Chats are not saved. They clear when you close the app.</li>
-        <li>Any API keys you add (Gemini, Fish Audio) are kept in the iPhone Keychain and are never sent to us.</li>
-        <li>Reminders and timers are local notifications scheduled on your phone.</li>
-      </ul>
-
-      <h2>What is sent to answer you, and to whom</h2>
-      <p>Only after you agree in the app (you can turn this off in Settings at any time):</p>
-      <ul>
-        <li>
-          <strong>Sent:</strong> your message and up to the last 12 messages of that chat, a photo if you take one in Learn mode, your first name, the
-          facts in Memory, up to 8 upcoming Plan items, and your local time.
-        </li>
-        <li>
-          <strong>To:</strong> our server, which passes it to <strong>Google’s Gemini API</strong> to write the reply. Our server does not store or log the
-          content of your messages. Google processes it under the Gemini API terms; on the paid service we use, Google does not use it to improve its
-          products, and may keep it for a limited time to detect abuse.
-        </li>
-        <li>Before anything leaves your phone, text that looks like a password, login code, card number or API key is removed.</li>
-        <li>
-          <strong>Your own Gemini key (adults only):</strong> messages go from your phone directly to Google under your own agreement with Google. On
-          Google’s free tier, Google may use them to improve its products.
-        </li>
-        <li>
-          <strong>Natural voice (optional, off by default):</strong> if you add a Fish Audio key, the text of each reply is sent from your phone to Fish
-          Audio to make the audio, under Fish Audio’s terms and privacy policy. The built-in iPhone voice never leaves your phone.
-        </li>
+        <li>Your tasks, reminder times, the timer you’re running and your settings are stored on your phone. You can delete any task, or erase everything in Settings.</li>
+        <li>Reminders and timer alerts are local notifications scheduled on your phone. They’re optional: iOS asks the first time you set one, and you can turn them off in iOS Settings.</li>
+        <li>Nothing leaves your phone unless you sign in to a Classmate account (optional). Then your tasks and the running timer sync with your account, as described below.</li>
       </ul>
 
       <h2>Classmate for Mac and Windows</h2>
@@ -152,7 +129,7 @@ export default function Privacy() {
       </p>
 
       <h2>Camera and notifications</h2>
-      <p>The camera is used only when you open it to snap a page. Classmate never reads your photo library. Notifications are optional and only remind you of things you set.</p>
+      <p>The iPhone app doesn’t use the camera. On a computer, the camera is used only when you open it to look at a page. Classmate never reads your photo library. Notifications are optional and only remind you of things you set.</p>
 
       <h2>Children and teens</h2>
       <p>
@@ -163,8 +140,8 @@ export default function Privacy() {
 
       <h2>Your choices</h2>
       <ul>
-        <li>Turn off AI answers in Settings: nothing more is sent to an AI service.</li>
-        <li>Delete any memory item or link, or use Settings → Erase everything.</li>
+        <li>On a computer, remove your AI key in Settings: nothing more is sent to an AI service.</li>
+        <li>Delete any task, memory item or link, or use Settings → Erase everything.</li>
         <li>We don’t keep your chats. If you made an account, delete it in Settings → Account or the web app, or ask us at the address below.</li>
       </ul>
 

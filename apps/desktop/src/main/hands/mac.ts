@@ -41,7 +41,18 @@ function run(argv) {
   }
   if (c.op === 'scroll') {
     if (c.x !== undefined) post(ev($.kCGEventMouseMoved, x, y, $.kCGMouseButtonLeft));
-    var e = $.CGEventCreateScrollWheelEvent($(), $.kCGScrollEventUnitLine, 2, c.dy || 0, c.dx || 0); post(e); return 'ok';
+    // CGEventCreateScrollWheelEvent is variadic (the wheel deltas come after "..."), and the JXA bridge doesn't pass
+    // variadic arguments reliably: the deltas can arrive as 0 and nothing scrolls. So the deltas are written into the
+    // event's fields directly (11/12 = DeltaAxis1/2, 96/97 = PointDeltaAxis1/2, 93/94 = FixedPtDeltaAxis1/2 in 16.16)
+    // and read back, so scripts/hands-smoke.mts can check what was really posted.
+    var dy = Math.round(c.dy || 0), dx = Math.round(c.dx || 0);
+    var e = $.CGEventCreateScrollWheelEvent($(), $.kCGScrollEventUnitLine, 2, dy, dx);
+    if (c.x !== undefined) $.CGEventSetLocation(e, $.CGPointMake(x, y));
+    $.CGEventSetIntegerValueField(e, 11, dy); $.CGEventSetIntegerValueField(e, 12, dx);
+    $.CGEventSetIntegerValueField(e, 93, dy * 65536); $.CGEventSetIntegerValueField(e, 94, dx * 65536);
+    $.CGEventSetIntegerValueField(e, 96, dy * 10); $.CGEventSetIntegerValueField(e, 97, dx * 10);
+    post(e);
+    return JSON.stringify({ dy: $.CGEventGetIntegerValueField(e, 11), dx: $.CGEventGetIntegerValueField(e, 12) });
   }
   return 'unknown';
 }`;
@@ -139,7 +150,9 @@ export function macHands(): Hands {
     scroll: async (dir, amount, p) => {
       const n = Math.max(1, Math.min(30, amount)) * 3;
       const d = { up: { dy: n }, down: { dy: -n }, left: { dx: n }, right: { dx: -n } }[dir];
-      await pointer({ op: 'scroll', ...d, x: p?.x, y: p?.y });
+      const out = await pointer({ op: 'scroll', ...d, x: p?.x, y: p?.y });
+      const got = JSON.parse(out) as { dy: number; dx: number };
+      if (got.dy !== (d.dy ?? 0) || got.dx !== (d.dx ?? 0)) throw new Error(`Scrolling didn’t go through (asked ${JSON.stringify(d)}, posted ${out}).`);
     },
     type: async (text) => {
       // Long text goes in slices so one stuck slice can't hang a whole essay; ~2 s per 1000 characters.

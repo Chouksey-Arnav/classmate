@@ -1,109 +1,71 @@
+// Settings for the App Store build: account (optional sync), notifications, privacy, erase, help & legal.
+// Every line here must be literally true for this build: no AI, no camera, nothing leaves the phone unless signed in.
 import Constants from 'expo-constants';
-import { router } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, AppState, Linking, ScrollView, StyleSheet, Text } from 'react-native';
 import { Body, Button, Card, Eyebrow } from '@/components/ui';
 import { signOut } from '@/lib/account';
-import { backendUrl } from '@/lib/ai/client';
-import { requestAiConsent } from '@/lib/consentGate';
 import { open, privacyUrl, supportUrl, termsUrl } from '@/lib/links';
-import { secrets } from '@/lib/secrets';
-import { setCachedFishKey, stopSpeaking } from '@/lib/voice/session';
+import { ensurePermission, notificationsAllowed } from '@/lib/notify';
 import { removeTask, stopPomodoro, stopTimer } from '@/lib/plan/actions';
-import { actions, AI_CONSENT_VERSION, getState, useStore } from '@/lib/store';
-import { colors, fonts, radius, space } from '@/lib/theme';
+import { actions, getState, useStore } from '@/lib/store';
+import { colors, fonts, space } from '@/lib/theme';
 
 export default function Settings() {
-  const transport = useStore((s) => s.transport);
-  const name = useStore((s) => s.name);
-  const voice = useStore((s) => s.voice);
-  const consented = useStore((s) => s.aiConsent >= AI_CONSENT_VERSION);
   const account = useStore((s) => s.account);
+  const [notif, setNotif] = useState<'on' | 'off' | 'ask' | null>(null);
+
+  // Re-check when the screen opens and when the student comes back from iOS Settings.
+  useFocusEffect(
+    useCallback(() => {
+      const check = () => void notificationsAllowed().then(setNotif);
+      check();
+      const sub = AppState.addEventListener('change', (s) => s === 'active' && check());
+      return () => sub.remove();
+    }, []),
+  );
 
   return (
     <ScrollView contentContainerStyle={styles.wrap}>
       <Card>
-        <Eyebrow>Classmate account</Eyebrow>
-        <Body style={{ color: colors.ink }}>{account ? `Signed in as ${account.email}. Tasks and timer sync with your Mac and the web.` : 'Not signed in. Sign in to see your Mac’s tasks and timer here.'}</Body>
-        <Button label={account ? 'Account and sync' : 'Sign in or make an account'} variant={account ? 'ghost' : 'primary'} onPress={() => router.push('/account')} />
-      </Card>
-
-      <Card>
-        <Eyebrow>AI connection</Eyebrow>
-        <Body style={{ color: colors.ink }}>{transport === 'direct' ? 'Your own Gemini key (on this phone, straight to Google)' : 'Classmate cloud'}</Body>
-        {transport === 'proxy' && __DEV__ && <Text style={styles.mono}>{backendUrl()}</Text>}
-        {transport === 'direct' ? (
-          <Button
-            label="Remove my key, use Classmate cloud"
-            variant="ghost"
-            onPress={async () => {
-              await secrets.clearGeminiKey();
-              actions.setTransport('proxy');
-            }}
-          />
-        ) : (
-          <Button label="18+? Use your own free Gemini key" variant="ghost" onPress={() => router.push('/key')} />
-        )}
-      </Card>
-
-      <Card>
-        <Eyebrow>AI answers</Eyebrow>
+        <Eyebrow>Notifications</Eyebrow>
         <Body style={{ color: colors.ink }}>
-          {consented ? 'On. Your questions go to Google’s Gemini AI to write replies.' : 'Off. Nothing is sent to an AI service. Plans, timers, memory and links still work.'}
+          {notif === 'on'
+            ? 'On. You get task reminders and focus-timer alerts, even with the app closed.'
+            : notif === 'off'
+              ? 'Off. Turn them on in iOS Settings so reminders and timer alerts reach you.'
+              : 'Not set up yet. iOS asks the first time you add a reminder or start a timer.'}
         </Body>
-        {consented ? (
-          <Button
-            label="Turn off AI answers"
-            variant="ghost"
-            onPress={() =>
-              Alert.alert('Turn off AI answers?', 'Classmate will stop sending anything to its AI service. You can turn it back on any time.', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Turn off', style: 'destructive', onPress: () => actions.declineAiConsent() },
-              ])
-            }
-          />
-        ) : (
-          <Button label="Review & turn on" variant="ghost" onPress={() => requestAiConsent()} />
-        )}
+        {notif === 'off' && <Button label="Open iOS Settings" variant="ghost" onPress={() => Linking.openSettings()} />}
+        {notif === 'ask' && <Button label="Turn on notifications" variant="ghost" onPress={async () => setNotif((await ensurePermission()) ? 'on' : await notificationsAllowed())} />}
       </Card>
 
       <Card>
-        <Eyebrow>Voice</Eyebrow>
+        <Eyebrow>Classmate account (optional)</Eyebrow>
         <Body style={{ color: colors.ink }}>
-          {voice.auto ? 'Reads every reply aloud' : 'Reads replies when you tap Listen'} · {voice.engine === 'fish' ? 'Fish Audio' : 'iPhone voice'}
+          {account ? `Signed in as ${account.email}. Your tasks and timer sync with your computer and the web.` : 'Not signed in. Everything works without an account. Sign in only to see the same tasks on your computer.'}
         </Body>
-        <Button label="Voice settings · free Fish Audio voice" variant="ghost" onPress={() => router.push('/voice')} />
-      </Card>
-
-      <Card>
-        <Eyebrow>You</Eyebrow>
-        <TextInput
-          defaultValue={name}
-          onEndEditing={(e) => actions.setName(e.nativeEvent.text)}
-          placeholder="First name (optional)"
-          placeholderTextColor={colors.inkFaint}
-          autoCapitalize="words"
-          style={styles.input}
-        />
+        <Button label={account ? 'Account and sync' : 'Sign in or make an account'} variant="ghost" onPress={() => router.push('/account')} />
       </Card>
 
       <Card>
         <Eyebrow>Privacy</Eyebrow>
-        <Body>Memory and quick links are stored only on this phone. Your plan stays on this phone too, unless you sign in: then your tasks and timer sync with your account. Chats aren’t saved: they clear when you close Classmate. Your own keys sit in the iPhone Keychain. Classmate never stores passwords or one-time codes.</Body>
+        <Body>
+          Your tasks, reminders and timer are stored on this iPhone. They leave it only if you sign in, to sync with your account. No ads, no tracking, no analytics.
+        </Body>
         <Button
           label="Erase everything"
           variant="ghost"
           onPress={() =>
-            Alert.alert('Erase all memory, links and settings?', account ? 'This signs this iPhone out first, so your tasks on your Mac and the web stay. This can’t be undone.' : 'This can’t be undone.', [
+            Alert.alert('Erase all tasks, timers and settings on this iPhone?', account ? 'This signs this iPhone out first, so your tasks on your computer and the web stay. This can’t be undone.' : 'This can’t be undone.', [
               { text: 'Cancel', style: 'cancel' },
               {
                 text: 'Erase',
                 style: 'destructive',
                 onPress: async () => {
-                  stopSpeaking();
                   // Sign out first: otherwise erasing the tasks here would sync as deleting them everywhere.
                   if (getState().account) await signOut();
-                  await Promise.all([secrets.clearGeminiKey(), secrets.clearFishKey()]);
-                  setCachedFishKey(null);
                   await Promise.all([stopPomodoro(), stopTimer(), ...getState().tasks.map((t) => removeTask(t))]);
                   actions.resetEverything();
                   router.dismissAll();
@@ -114,6 +76,7 @@ export default function Settings() {
           }
         />
       </Card>
+
       <Card>
         <Eyebrow>Help & legal</Eyebrow>
         <Button label="Contact support" variant="ghost" onPress={() => open(supportUrl())} />
@@ -127,7 +90,5 @@ export default function Settings() {
 
 const styles = StyleSheet.create({
   wrap: { padding: space(5), gap: space(4), backgroundColor: colors.paper, flexGrow: 1 },
-  input: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: 12, fontFamily: fonts.regular, fontSize: 16, color: colors.ink, backgroundColor: colors.paper },
-  mono: { fontFamily: 'Courier', fontSize: 12, color: colors.inkFaint },
   version: { textAlign: 'center', color: colors.inkFaint, fontFamily: fonts.regular, fontSize: 12 },
 });

@@ -189,6 +189,7 @@ export async function resetPermission(kind: PermissionKind): Promise<boolean> {
  * Recording it can't see what it's doing. Returns what's missing, in words for the student, or null when ready.
  */
 export async function handsMissing(): Promise<string | null> {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return 'Auto mode and on-screen help work on macOS and Windows only.';
   if (!(await askForControl())) return CONTROL_DECLINED;
   if (process.platform !== 'darwin') return null;
   const s = await permissionStatusLive();
