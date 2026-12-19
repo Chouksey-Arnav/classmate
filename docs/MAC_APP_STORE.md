@@ -123,11 +123,12 @@ certificates in its login Keychain.
 Keep `.p12`, `.cer` and `.provisionprofile` files out of the repo (the root `.gitignore` blocks them). Nothing in this
 repo contains a Team ID or certificate name.
 
-**Bundle ID decision for you:** the MAS copy uses the same `app.classmate.desktop` as the DMG. That keeps one
-identity, but on a Mac with both installed, macOS privacy switches and LaunchServices treat them as one app signed two
-ways. Test the MAS build on a Mac without the DMG copy, or choose a separate ID (for example
-`app.classmate.desktop.mas`; change `appId` in `mas.cjs` and the App ID above) before the record is created. Once the
-App Store Connect record exists, its bundle ID can't change.
+**Bundle ID (decided Dec 19, 2026): shared.** The App Store copy uses the same `app.classmate.desktop` as the DMG: one
+identity for the student and the App Store record. The cost: on a Mac with both copies installed, macOS privacy
+switches (Microphone, Camera, Screen Recording, Accessibility) and LaunchServices treat them as one app signed two ways,
+so a switch flipped for one may not apply to the other, and "open Classmate" may start either. So: test the MAS build on
+a Mac without the DMG copy (or remove it and run `tccutil reset All app.classmate.desktop` first), and tell students to
+use one copy per Mac. The App Store Connect record's bundle ID can't change once it exists.
 
 ## Generating the MAS development build (exact steps)
 
@@ -298,7 +299,7 @@ log stream --style compact --predicate 'eventMessage CONTAINS "Sandbox" AND even
 1. Apple Developer credentials and a Mac to sign on. Without them, nothing past "it packages" can be proven.
 2. The PostEvent question (test 7) on a real sandboxed build, then App Review's answer about Auto mode. If both go the
    wrong way, the App Store copy can't have Auto mode's hands.
-3. Decisions for you: bundle ID (shared vs `.mas`), reviewer sign-in and API-key path, encryption answer, whether to
-   bundle the speech models.
+3. Decisions for you: reviewer sign-in and API-key path, encryption answer, whether to bundle the speech models.
+   (Bundle ID is decided: shared `app.classmate.desktop`.)
 4. CI: the workflow doesn't build MAS (it would need the certificates as secrets). `npm run pack:mas -- --arm64` can run
    on Linux as a packaging smoke test if you want one added.
