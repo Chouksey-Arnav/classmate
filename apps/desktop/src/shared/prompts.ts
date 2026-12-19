@@ -30,6 +30,8 @@ export type DesktopContext = {
   autoScope?: 'finish' | 'prep';
   /** A light question (shared/effort.ts): send the short prompt so the answer starts sooner and costs less. */
   slim?: boolean;
+  /** The Mac App Store copy: no hands (shared/distribution.ts pointerKeyboard). No HANDS block, no <auto>/<do> offers. */
+  noHands?: boolean;
   /** Their notes that match this question (with text), then the newest titles (shared/notes.ts). */
   notes?: string[];
   /** Auto mode's setup sheet, already framed by shared/autoSetup.ts sheetForModel. Only Auto and act get it. */
@@ -218,12 +220,24 @@ export function quizRequest(d: { topic: string; level: string; count: number; fo
   return m && room > 200 ? `${base}\n\n${head}\n${m.slice(-room)}` : base;
 }
 
+// The Mac App Store copy can't touch the student's mouse or keyboard. Without this the model offers jobs the app can't do.
+const NO_HANDS = `THIS VERSION HAS NO HANDS: you can't click, press keys, type or paste on their computer, and there is no Auto mode. Never offer to do things on their screen; tell them the quickest way to do it themselves in a line or two. You can still open pages and apps with <open>.`;
+const handsFree = (text: string) =>
+  text
+    .replace(' Big multi-step jobs on their computer go to Auto mode (<auto>).', '')
+    .replace(', navigating their computer,', ',')
+    .split('\n')
+    .filter((l) => !l.startsWith('- <auto>'))
+    .join('\n');
+
 /** The system prompt in two parts: `stable` is the same for every request in a mode (cached by the API, so the
  *  model starts answering sooner), `dynamic` is about this student right now (time, tasks, memories). */
 export function desktopSystemBlocks(mode: DesktopMode, ctx: DesktopContext): { stable: string; dynamic: string } {
   // Tag hands only for chat replies: Auto/act act through tool calls, and a tag there would never run.
-  const hands = mode === 'ask' || mode === 'learn' ? [HANDS] : [];
-  const stable = ctx.slim && mode === 'ask' ? [VOICE_LITE, ...hands, SAFETY].join('\n\n') : [VOICE, ...hands, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)].join('\n\n');
+  const chat = mode === 'ask' || mode === 'learn';
+  const hands = chat ? [ctx.noHands ? NO_HANDS : HANDS] : [];
+  const voice = ctx.noHands ? handsFree(VOICE) : VOICE;
+  const stable = ctx.slim && mode === 'ask' ? [ctx.noHands ? handsFree(VOICE_LITE) : VOICE_LITE, ...hands, SAFETY].join('\n\n') : [voice, ...hands, SAFETY, MODES[mode].replace('SCOPE_LINE)', `${ctx.autoScope === 'prep' ? 'PREP ONLY' : 'FINISH IT'}): ${SCOPE[ctx.autoScope ?? 'finish']}`)].join('\n\n');
   const about: string[] = [];
   if (ctx.name) about.push(`Their name is ${ctx.name}. Use it rarely.`);
   if (ctx.os) about.push(`They're on ${ctx.os}.`);

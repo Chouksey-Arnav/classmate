@@ -27,7 +27,10 @@
 //  - onnxruntime-node ships an arm64-only binary for macOS. A universal app gets the same file from both halves, and
 //    @electron/universal refuses identical Mach-O files unless x64ArchFiles names them. Intel Macs use the
 //    WebAssembly speech path instead (already the case for the DMG; see apps/desktop/CLAUDE.md, voice pipeline).
-const { existsSync, readFileSync } = require('node:fs');
+//  - The speech models are built in (Contents/Resources/models), never downloaded: Guideline 2.4.5(iv). They come
+//    from scripts/fetch-store-models.mts (pinned SHA-256) into build/models. A signed build refuses to start unless
+//    every file in build/models/manifest.json is there at its size; pack:mas includes them only if present.
+const { existsSync, readFileSync, statSync } = require('node:fs');
 const { join } = require('node:path');
 const pkg = require('../package.json');
 const { build } = pkg;
@@ -59,6 +62,22 @@ if (process.platform === 'darwin' && !unsigned) {
   if (need && !existsSync(need[1])) throw new Error(`${need[0]} points at ${need[1]}, which doesn't exist.`);
 }
 
+// The built-in speech models (src/shared/storeModels.ts). Hashes were checked when they were fetched; here, that
+// nothing is missing or truncated since.
+const modelsDir = join(__dirname, 'models');
+function modelsProblem() {
+  const m = join(modelsDir, 'manifest.json');
+  if (!existsSync(m)) return 'build/models/manifest.json is missing';
+  const { files } = JSON.parse(readFileSync(m, 'utf8'));
+  const bad = files.find((f) => !existsSync(join(modelsDir, f.dest)) || statSync(join(modelsDir, f.dest)).size !== f.size);
+  return bad ? `build/models/${bad.dest} is missing or the wrong size` : null;
+}
+const modelsHere = existsSync(join(modelsDir, 'manifest.json'));
+if (!unsigned) {
+  const problem = modelsProblem();
+  if (problem) throw new Error(`${problem}. Run: node scripts/fetch-store-models.mts (dist:mas and dist:mas:dev do this first).`);
+}
+
 module.exports = {
   ...build,
   extraMetadata: { ...(build.extraMetadata ?? {}), classmateDistribution: 'mas' },
@@ -77,6 +96,7 @@ module.exports = {
     entitlementsInherit: 'build/entitlements.mas.inherit.plist',
     entitlementsLoginHelper: 'build/entitlements.mas.loginhelper.plist',
     artifactName: 'Classmate-mas-${arch}.${ext}',
+    ...(modelsHere ? { extraResources: [{ from: 'build/models', to: 'models', filter: ['**/*', '!manifest.json', '!**/*.part'] }] } : {}),
     ...(unsigned ? { identity: null } : identity ? { identity } : {}),
     ...(profile ? { provisioningProfile: profile } : {}),
   },

@@ -19,7 +19,7 @@ import { shortcutLabel } from '../../shared/accelerator.ts';
 import { ClassmateVoiceAsk, ClassmateVoicePage, ClassmateVoiceSettings, ShortcutSettings } from './ClassmateVoice.tsx';
 import { shortcutHowTo } from '../../shared/accelerator.ts';
 import { localDay } from '../../shared/account.ts';
-import { errorText, invoke, on, useAppState } from '../lib/api.ts';
+import { errorText, invoke, on, useAppState, useDistribution, useNoHands } from '../lib/api.ts';
 import { PICKABLE, presetsIn, preview } from '../lib/sound.ts';
 import { configureVoice, currentSystemVoice, hush, listVoices, say } from '../lib/speech.ts';
 import { IntroFilm } from '../components/IntroFilm.tsx';
@@ -103,6 +103,7 @@ export function AppShell() {
   useEffect(() => {
     if (state) configureVoice(state.settings);
   }, [state]);
+  const noHands = useNoHands();
   const quiet = !!state && (!state.settings.sounds || state.settings.soundVolume === 0);
   useEffect(() => soundscape.setEnabled(!quiet), [quiet]);
   // A new briefing opens straight to it.
@@ -130,6 +131,9 @@ export function AppShell() {
   const running = state.runs.some((r) => r.status === 'running' || r.status === 'waiting' || r.status === 'paused');
   const shortcut = mac ? '⌥ ⇧ Space' : 'Alt + Shift + Space';
   const openNote = (id: string) => (setNoteId(id), setTab('notes'));
+  // Mac App Store copy: no Auto mode (shared/distribution.ts pointerKeyboard), so no Auto tab and no Logins (they only
+  // exist for Auto to fill in). The one line about it is in Settings → Permissions → "Not in the App Store version".
+  const nav = noHands ? NAV.map((g) => (g.group === 'Automation' ? { group: 'Saved', items: g.items.filter((t) => t.id === 'links') } : g)) : NAV;
 
   return (
     <div className="flex h-full bg-page text-ink">
@@ -146,7 +150,7 @@ export function AppShell() {
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ember" />
             </button>
           )}
-          {NAV.map((g) => (
+          {nav.map((g) => (
             <div key={g.group || 'top'}>
               {g.group && <div className="mb-1 px-2.5 text-[11.5px] font-medium text-ink-faint">{g.group}</div>}
               <div className="space-y-px">
@@ -158,7 +162,7 @@ export function AppShell() {
                       {guest && LOCKED.includes(t.id) && <Lock size={11} className="text-ink-faint" />}
                       {!guest && t.id === 'inbox' && unread > 0 && <span className="min-w-[18px] rounded-full bg-ember px-1.5 text-center text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
                       {t.id === 'auto' && running && <span className="h-1.5 w-1.5 rounded-full bg-ember" />}
-                      {t.id === 'auto' && !guest && !running && !s.autoIntroSeen && tab !== 'auto' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
+                      {t.id === 'auto' && !guest && !running && !noHands && !s.autoIntroSeen && tab !== 'auto' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
                       {t.id === 'voice' && !guest && !s.voiceIntroSeen && tab !== 'voice' && <span className="rounded-full bg-ember-soft px-1.5 text-[10.5px] font-semibold leading-[17px] text-ember">New</span>}
                     </button>
                   </Tip>
@@ -192,10 +196,10 @@ export function AppShell() {
           {tab === 'notes' && <Notes state={state} noteId={noteId} setNoteId={setNoteId} />}
           {tab === 'tasks' && <Tasks state={state} />}
           {tab === 'voice' && <ClassmateVoicePage state={state} mac={mac} openSettings={() => go('settings', 'cvoice')} />}
-          {tab === 'auto' && <Auto state={state} openNote={openNote} mac={mac} />}
+          {tab === 'auto' && (noHands ? <NoAuto /> : <Auto state={state} openNote={openNote} mac={mac} />)}
           {tab === 'memory' && <MemoryPage state={state} go={go} />}
           {tab === 'links' && <Links state={state} />}
-          {tab === 'logins' && <Logins state={state} />}
+          {tab === 'logins' && !noHands && <Logins state={state} />}
           {tab === 'inbox' && <Inbox state={state} openNote={openNote} go={setTab} />}
           {tab === 'settings' && <Settings state={state} platform={platform} sec={sec} setSec={setSec} />}
           {tab === 'pomodoro' && <PomodoroPage state={state} close={() => setTab('home')} />}
@@ -367,6 +371,7 @@ function useMissing() {
 }
 
 function PermissionBanner({ go }: { go: Go }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const { missing, refresh } = useMissing();
   const [busy, setBusy] = useState(false);
   if (missing.length === 0) return null;
@@ -378,7 +383,7 @@ function PermissionBanner({ go }: { go: Go }) {
       <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-ember-soft text-ember"><ShieldCheck size={17} /></div>
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-semibold">Classmate needs {missing.length === 1 ? 'one permission' : `${missing.length} permissions`} to help fully</div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. They’re only used when you ask, or while Auto mode runs. What you say, type and see stays between this computer and the AI you picked. Nothing is sold.</div>
+        <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">Turn on {list}. {noHands ? 'They’re only used when you ask.' : 'They’re only used when you ask, or while Auto mode runs.'} What you say, type and see stays between this computer and the AI you picked. Nothing is sold.</div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
         <div className="flex gap-2">
@@ -511,6 +516,7 @@ function Asks({ state, openNote, go }: { state: State; openNote: (id: string) =>
 }
 
 function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (id: string) => void; mac: boolean }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const hour = new Date().getHours();
   const hello = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const upcoming = state.tasks.filter((t) => !t.done).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 6);
@@ -577,7 +583,7 @@ function Home({ state, go, openNote, mac }: { state: State; go: Go; openNote: (i
           ))}
         </Section>
         <Section title="Notes" action={<button className={link} onClick={() => go('notes')}>All notes</button>}>
-          {state.notes.length === 0 ? <div className="py-3 text-[13px] text-ink-faint">Say “make a note…” and it lands here, along with the notes Classmate writes after Auto mode.</div> : state.notes.slice(0, 5).map((n) => (
+          {state.notes.length === 0 ? <div className="py-3 text-[13px] text-ink-faint">{noHands ? 'Say “make a note…” and it lands here.' : 'Say “make a note…” and it lands here, along with the notes Classmate writes after Auto mode.'}</div> : state.notes.slice(0, 5).map((n) => (
             <button key={n.id} onClick={() => openNote(n.id)} className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] transition hover:text-ember">
               <NotebookPen size={14} className={`shrink-0 ${n.source !== 'you' ? 'text-ember' : 'text-ink-faint'}`} />
               <span className="flex-1 truncate">{n.title}</span>
@@ -625,6 +631,7 @@ function StatusBadge({ status }: { status: Run['status'] }) {
 
 // ---------- Notes ----------
 function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | null; setNoteId: (id: string | null) => void }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const [q, setQ] = useState('');
   const list = state.notes
     .filter((n) => !q || `${n.title}\n${n.body}`.toLowerCase().includes(q.toLowerCase()))
@@ -634,7 +641,7 @@ function Notes({ state, noteId, setNoteId }: { state: State; noteId: string | nu
     <>
       <PageHeader
         title="Notes"
-        sub="Yours, plus the ones Classmate writes: after Auto mode, from camera snaps, and when you say “make a note…”."
+        sub={noHands ? 'Yours, plus the ones Classmate writes from camera snaps and when you say “make a note…”.' : 'Yours, plus the ones Classmate writes: after Auto mode, from camera snaps, and when you say “make a note…”.'}
         actions={<Tip label="Write a new note"><button className={primary} onClick={async () => setNoteId(await invoke<string>('notes:add', { title: 'New note', body: '' }))}><Plus size={14} />New note</button></Tip>}
       />
       <div className="grid grid-cols-[270px_1fr] gap-5">
@@ -806,6 +813,18 @@ function Tasks({ state }: { state: State }) {
 }
 
 // ---------- Auto ----------
+/** Mac App Store copy: Auto mode isn't there (shared/distribution.ts pointerKeyboard). One plain line, no film, no
+ *  setup, nothing that looks like it might start. */
+function NoAuto() {
+  const why = useDistribution()?.capabilities.pointerKeyboard?.reason;
+  return (
+    <>
+      <PageHeader title="Auto mode" />
+      <p className="max-w-[560px] text-[14px] leading-relaxed text-ink-muted">{why ?? 'Auto mode isn’t in this version of Classmate.'}</p>
+    </>
+  );
+}
+
 function Auto({ state, openNote, mac }: { state: State; openNote: (id: string) => void; mac: boolean }) {
   const [task, setTask] = useState('');
   const [err, setErr] = useState('');
@@ -1008,6 +1027,7 @@ function PasteLinks() {
 
 /** Your school and teachers, kept in Memory so answers and Auto mode know them. Filled from what's remembered. */
 function SchoolInfo({ state }: { state: State }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const mem = state.memories.map((m) => m.text);
   const pick = (re: RegExp) => mem.map((t) => re.exec(t)?.[1]).find(Boolean) ?? '';
   const known = mem.map((t) => /^(.+?) teacher: (.+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m && m[1] !== 'A').map((m) => ({ name: m[1], teacher: m[2] }));
@@ -1017,7 +1037,7 @@ function SchoolInfo({ state }: { state: State }) {
   const [saved, setSaved] = useState('');
   const set = (i: number, k: 'name' | 'teacher', v: string) => setClasses((c) => c.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return (
-    <Panel title="Your school" sub="So Classmate and Auto mode know whose class is whose without asking every time. Classmate also learns these as you talk." className="mb-5">
+    <Panel title="Your school" sub={`So Classmate${noHands ? '' : ' and Auto mode'} know${noHands ? 's' : ''} whose class is whose without asking every time. Classmate also learns these as you talk.`} className="mb-5">
       <div className="grid grid-cols-[2fr_1fr] gap-2">
         <input value={school} onChange={(e) => setSchool(e.target.value)} placeholder="School (e.g. Lincoln High)" className={input} />
         <input value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="Grade (e.g. 11th)" className={input} />
@@ -1047,6 +1067,7 @@ function SchoolInfo({ state }: { state: State }) {
 
 // ---------- Routines: one phrase → opens + a focus block, replayed by Classmate with no AI (shared/assist.ts) ----------
 function Routines({ state }: { state: State }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const [name, setName] = useState('');
   const [steps, setSteps] = useState('');
   const [msg, setMsg] = useState('');
@@ -1054,7 +1075,7 @@ function Routines({ state }: { state: State }) {
   const list = state.routines ?? [];
   return (
     <Section title="Routines" className="mb-6">
-      <div className="mb-2 mt-2 text-[12.5px] text-ink-muted">Say a routine’s name and Classmate opens everything at once, with no AI and no waiting. Auto mode can save them for you too.</div>
+      <div className="mb-2 mt-2 text-[12.5px] text-ink-muted">Say a routine’s name and Classmate opens everything at once, with no AI and no waiting.{noHands ? '' : ' Auto mode can save them for you too.'}</div>
       {list.map((r) => (
         <div key={r.id} className="group flex items-center gap-2 border-b border-line/60 py-2 text-[13.5px]">
           <div className="min-w-0 flex-1">
@@ -1091,13 +1112,14 @@ function Routines({ state }: { state: State }) {
 }
 
 function Links({ state }: { state: State }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [school, setSchool] = useState(false);
   const [err, setErr] = useState('');
   return (
     <>
-      <PageHeader title="Links" sub="Paste your school links once and Auto mode goes straight to them. Say “open <name>” any time to jump back." />
+      <PageHeader title="Links" sub={noHands ? 'Paste your school links once. Say “open <name>” any time to jump back.' : 'Paste your school links once and Auto mode goes straight to them. Say “open <name>” any time to jump back.'} />
       <PasteLinks />
       <SchoolInfo state={state} />
       <Routines state={state} />
@@ -1119,7 +1141,7 @@ function Links({ state }: { state: State }) {
       >
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. Bio textbook)" className={input} required />
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Full link, e.g. https://myschool.instructure.com" className={input} required />
-        <Tip label="One of your school sites. Auto mode gets the full link."><button type="button" aria-pressed={school} onClick={() => setSchool(!school)} className={`${ghost} ${school ? '!border-ember/50 !bg-ember-soft !text-ember' : ''}`}><GraduationCap size={14} />School</button></Tip>
+        <Tip label={noHands ? 'One of your school sites.' : 'One of your school sites. Auto mode gets the full link.'}><button type="button" aria-pressed={school} onClick={() => setSchool(!school)} className={`${ghost} ${school ? '!border-ember/50 !bg-ember-soft !text-ember' : ''}`}><GraduationCap size={14} />School</button></Tip>
         <button className={primary}>Save</button>
       </form>
       {err && <div className="mb-3 text-[13px] text-danger">{err}</div>}
@@ -1132,7 +1154,7 @@ function Links({ state }: { state: State }) {
                 <div className="flex items-center gap-2 text-[14px] font-medium">{l.name}{l.school && <Badge tone="ember">School</Badge>}</div>
                 <div className="truncate text-[12px] text-ink-faint">{l.url}</div>
               </div>
-              <Tip label={l.school ? 'Not a school site' : 'Mark as a school site (Auto mode goes straight here)'}><button aria-label={l.school ? `Unmark ${l.name} as school` : `Mark ${l.name} as school`} className={`${iconBtn} ${l.school ? 'text-ember' : 'opacity-0 group-hover:opacity-100'}`} onClick={() => void invoke('links:school', { linkId: l.id, school: !l.school })}><GraduationCap size={14} /></button></Tip>
+              <Tip label={l.school ? 'Not a school site' : noHands ? 'Mark as a school site' : 'Mark as a school site (Auto mode goes straight here)'}><button aria-label={l.school ? `Unmark ${l.name} as school` : `Mark ${l.name} as school`} className={`${iconBtn} ${l.school ? 'text-ember' : 'opacity-0 group-hover:opacity-100'}`} onClick={() => void invoke('links:school', { linkId: l.id, school: !l.school })}><GraduationCap size={14} /></button></Tip>
               <Tip label="Open in your browser"><button aria-label={`Open ${l.name}`} className={iconBtn} onClick={() => void invoke('open:url', l.url)}><ExternalLink size={14} /></button></Tip>
               <Tip label="Delete"><button aria-label={`Delete ${l.name}`} className={`${iconBtn} opacity-0 group-hover:opacity-100`} onClick={() => void invoke('links:remove', l.id)}><Trash2 size={14} /></button></Tip>
             </div>
@@ -1407,6 +1429,7 @@ function UpdatesPanel() {
 
 function Settings({ state, platform, sec, setSec }: { state: State; platform: string; sec: Sec; setSec: (s: Sec) => void }) {
   const s = state.settings;
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode, so its settings aren't shown
   return (
     <>
       <PageHeader title="Settings" />
@@ -1429,6 +1452,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
           </Row>
           <Row title="Play the launch animation" desc="Each time the Classmate window opens. Click anywhere to skip it."><Toggle on={s.launchAnimation} set={(v) => void setSettings({ launchAnimation: v })} label="Launch animation" /></Row>
           <Row title="Look when it needs to" desc="Opens the camera by itself when you mention your paper or worksheet, and looks at your screen when you mention it. It snaps the photo when the page is steady."><Toggle on={s.autoLook} set={(v) => void setSettings({ autoLook: v })} label="Look when needed" /></Row>
+          {!noHands && <>
           <Row title="Suggest Auto mode" desc="When you ask for a multi-step job, Classmate offers to do it on Auto. It always asks first and never starts by itself."><Toggle on={s.suggestAuto} set={(v) => void setSettings({ suggestAuto: v })} label="Suggest Auto" /></Row>
           <Row title="What Auto mode does with homework" desc="Either way it never submits, sends or takes a live quiz or test: you review and hand it in.">
             <select className={`${input} w-60`} value={s.autoScope} onChange={(e) => void setSettings({ autoScope: e.target.value as State['settings']['autoScope'] })}>
@@ -1448,6 +1472,7 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
               </select>
             </Row>
           )}
+          </>}
           <Row title="Pomodoro clock" desc="The tiny timer in the top-left corner while a Pomodoro runs.">
             <select className={`${input} w-60`} value={s.pomodoroFloat} onChange={(e) => void setSettings({ pomodoroFloat: e.target.value as State['settings']['pomodoroFloat'] })}>
               <option value="ask">Ask me each time</option>
@@ -1515,6 +1540,7 @@ function KeyField({ name, placeholder, has, onSaved, validateNote }: { name: 'an
 }
 
 function AiSettings({ state }: { state: State }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const s = state.settings;
   const [has, setHas] = useState({ anthropic: false, gemini: false });
   const refresh = useCallback(async () => setHas({ anthropic: await invoke<boolean>('secret:has', 'anthropic'), gemini: await invoke<boolean>('secret:has', 'gemini') }), []);
@@ -1557,6 +1583,7 @@ function AiSettings({ state }: { state: State }) {
         </Panel>
       )}
       {has.gemini && s.gemini18 && (s.provider === 'gemini' || s.autoProvider === 'gemini') && <GeminiModels state={state} />}
+      {!noHands && (
       <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it opens links, reads articles, types and fills in your assignments. Gemini runs it with just your Gemini key (18+). Claude is optional; pick it only if you also have an Anthropic key. Either way it stops and asks you before it submits, sends, buys or deletes anything.">
         <div className="grid grid-cols-2 gap-2">
           {([['gemini', 'Gemini (recommended)', has.gemini && s.gemini18 ? 'Your Gemini key. Nothing else needed.' : 'Needs only a Gemini key (18+)'], ['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Needs an Anthropic key. Without one, Auto uses Gemini.']] as const).map(([id, label, sub]) => (
@@ -1573,6 +1600,7 @@ function AiSettings({ state }: { state: State }) {
           </div>
         )}
       </Panel>
+      )}
       {s.provider === 'classmate' && (
         <Panel title="Classmate server"><Debounced value={s.backendUrl} onSave={(v) => setSettings({ backendUrl: v.trim() })} /></Panel>
       )}
@@ -1917,6 +1945,7 @@ const MEMORY_FROM: Record<NonNullable<State['memories'][number]['source']>, stri
 };
 
 function MemoryPage({ state, go }: { state: State; go: Go }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const [add, setAdd] = useState('');
   const [err, setErr] = useState('');
   const [find, setFind] = useState('');
@@ -1924,7 +1953,7 @@ function MemoryPage({ state, go }: { state: State; go: Go }) {
   const shown = state.memories.filter((m) => !find.trim() || m.text.toLowerCase().includes(find.trim().toLowerCase()));
   return (
     <>
-      <PageHeader title="Memory" sub="What Classmate knows about you. It uses these in answers and in Auto mode. Kept on this computer only, never on our server." />
+      <PageHeader title="Memory" sub={`What Classmate knows about you. It uses these in answers${noHands ? '' : ' and in Auto mode'}. Kept on this computer only, never on our server.`} />
       <form
         className="mb-4 flex gap-2"
         onSubmit={async (e) => {
@@ -2113,12 +2142,10 @@ const PERM_TEXT: Record<keyof Perms, { label: string; why: string; icon: React.R
 /** Which rows this computer has: reading the browser's address needs its own switch only on macOS, and the Mac App
  *  Store copy can't have it at all ('restricted': listed under "Not in the App Store version" instead). */
 const permKeys = (mac: boolean, p?: Perms | null) => (Object.keys(PERM_TEXT) as (keyof Perms)[]).filter((k) => (mac || k !== 'browsers') && p?.[k] !== 'restricted');
-/** shared/distribution.ts, as main sends it (IPC app:distribution). */
-type Distribution = { channel: 'direct' | 'mas'; capabilities: Record<string, { state: 'available' | 'unverified' | 'unavailable'; reason?: string; userFacing?: boolean }> };
 function PermissionSettings({ platform }: { platform: string }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const [p, setP] = useState<Perms | null>(null);
-  const [dist, setDist] = useState<Distribution | null>(null);
-  useEffect(() => void invoke<Distribution>('app:distribution').then(setDist).catch(() => {}), []);
+  const dist = useDistribution();
   const storeLimits = dist?.channel === 'mas' ? Object.values(dist.capabilities).flatMap((c) => (c.state === 'unavailable' && c.userFacing && c.reason ? [c.reason] : [])) : [];
   const pageTest = dist?.capabilities.pageAccessibility?.state !== 'unavailable';
   const [asked, setAsked] = useState<Set<string>>(new Set());
@@ -2162,7 +2189,7 @@ function PermissionSettings({ platform }: { platform: string }) {
     >
       <div className="mb-3 flex items-start gap-2.5 rounded-xl bg-paper px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
         <Lock size={14} className="mt-0.5 shrink-0 text-ink" />
-        <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask (or while Auto mode is doing a job you started). “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
+        <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask{noHands ? '' : ' (or while Auto mode is doing a job you started)'}. “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
       </div>
       {storeLimits.length > 0 && (
         <div className="mb-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
@@ -2171,7 +2198,7 @@ function PermissionSettings({ platform }: { platform: string }) {
         </div>
       )}
       {permKeys(mac, p).map((k) => (
-        <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={k === 'browsers' && p[k] === 'unknown' ? 'Open your browser (Chrome, Safari, Edge…), then click Check, and allow Classmate when macOS asks.' : PERM_TEXT[k].why}>
+        <Row key={k} title={<span className="flex items-center gap-2"><span className="text-ink-muted">{PERM_TEXT[k].icon}</span>{PERM_TEXT[k].label}</span>} desc={k === 'browsers' && p[k] === 'unknown' ? 'Open your browser (Chrome, Safari, Edge…), then click Check, and allow Classmate when macOS asks.' : k === 'screen' && noHands ? 'To see your screen when you ask. Classmate never records your computer’s audio.' : PERM_TEXT[k].why}>
           {k === 'control' && p[k] === 'granted' ? <span className="flex items-center gap-2"><Badge tone="success"><Check size={10} />On</Badge><button className="text-[12px] text-ink-muted hover:text-ink" onClick={() => void invoke('permissions:revokeControl').then(refresh)}>Turn off</button></span> : p[k] === 'granted' ? <Badge tone="success"><Check size={10} />On</Badge> : <button className={ghost} onClick={() => (setAsked((a) => new Set(a).add(k)), void invoke('permissions:request', k).then(refresh))}>{k === 'browsers' && p[k] === 'unknown' ? 'Check' : 'Turn on'}</button>}
         </Row>
       ))}
@@ -2231,7 +2258,7 @@ const WALL: Partial<Record<Tab, { title: string; line: string }>> = {
   inbox: { title: 'Notifications need an account', line: 'What Classmate finished, and anything it needs from you, shows up here once you’re signed in.' },
   voice: { title: 'Classmate Voice needs an account', line: 'Talk instead of type in any app, about 3× faster. It still runs on your computer; the account just turns it on.' },
   auto: { title: 'Auto mode needs an account', line: 'Hand Classmate an assignment and walk away: it finds the work, opens the doc and does the busywork.' },
-  links: { title: 'Links need an account', line: 'Paste all your school links once and Auto mode goes straight to them.' },
+  links: { title: 'Links need an account', line: 'Paste all your school links once and open any of them by name.' },
   logins: { title: 'Logins need an account', line: 'Save your school sign-ins (encrypted on this computer) so Auto mode can get into Classroom and Canvas.' },
 };
 const UNLOCKS = [
@@ -2244,12 +2271,14 @@ const UNLOCKS = [
 
 function GuestWall({ tab, go }: { tab: Tab; go: Go }) {
   const cfg = useAccountConfig();
+  const noHands = useNoHands();
+  const unlocks = noHands ? UNLOCKS.filter(([t]) => t !== 'Auto mode').map(([t, d]) => (t.includes('logins') ? (['Quizzes, links, notifications', d] as const) : ([t, d] as const))) : UNLOCKS;
   const w = WALL[tab] ?? WALL.home!;
   return (
     <>
       <PageHeader title={w.title} sub={w.line} />
       <div className="mb-5 grid gap-x-6 gap-y-2.5 rounded-2xl border border-line bg-surface px-5 py-4 sm:grid-cols-2">
-        {UNLOCKS.map(([t, d]) => (
+        {unlocks.map(([t, d]) => (
           <div key={t} className="flex items-start gap-2.5"><Check size={14} className="mt-0.5 shrink-0 text-ember" /><div className="text-[13px] leading-snug"><b className="font-medium text-ink">{t}.</b> <span className="text-ink-muted">{d}</span></div></div>
         ))}
       </div>
@@ -2263,10 +2292,11 @@ function GuestWall({ tab, go }: { tab: Tab; go: Go }) {
 
 /** The one-line reminder on the pages a guest can use. */
 function GuestBar({ go }: { go: Go }) {
+  const noHands = useNoHands();
   return (
     <button onClick={() => go('home')} className="mb-5 flex w-full items-center gap-3 rounded-xl border border-ember/25 bg-ember-soft/40 px-4 py-2.5 text-left transition hover:border-ember/50">
       <Lock size={14} className="shrink-0 text-ember" />
-      <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">You’re using Classmate as a guest.</b> Make a free account to ask Classmate, use Auto mode, Classmate Voice and sync to your iPhone.</span>
+      <span className="flex-1 text-[13px] text-ink-muted"><b className="font-medium text-ink">You’re using Classmate as a guest.</b> Make a free account to ask Classmate, use {noHands ? '' : 'Auto mode, '}Classmate Voice and sync to your iPhone.</span>
       <span className="text-[12.5px] font-medium text-ember">Make my account</span>
     </button>
   );
@@ -2440,6 +2470,7 @@ function AccountSettings({ state, onboarding }: { state: State; onboarding?: boo
 const STEPS = ['name', 'account', 'ai', 'voice', 'permissions', 'calendar', 'ready'] as const;
 const STEP_TITLE: Record<(typeof STEPS)[number], string> = { account: 'Account', name: 'You', ai: 'AI', voice: 'Voice', permissions: 'Permissions', calendar: 'Calendar', ready: 'Ready' };
 function Onboarding({ state, platform }: { state: State; platform: string }) {
+  const noHands = useNoHands(); // Mac App Store copy: no Auto mode to mention
   const s = state.settings;
   const step = Math.min(Math.max(0, s.onboardingStep), STEPS.length - 1);
   const [name, setName] = useState(s.name);
@@ -2477,8 +2508,8 @@ function Onboarding({ state, platform }: { state: State; platform: string }) {
               <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" onKeyDown={(e) => e.key === 'Enter' && name.trim() && (void setSettings({ name: name.trim() }), next())} />
             </>
           )}
-          {cur === 'account' && (<><PageHeader title="Make your free Classmate account" sub="It’s what turns Classmate on: asking it anything, Auto mode, Classmate Voice, and your tasks and timer on your iPhone and the web. Your notes and questions stay on this computer either way." /><AccountSettings state={state} onboarding /></>)}
-          {cur === 'ai' && (<><PageHeader title="Choose your AI" sub="A free Gemini key runs everything, Auto mode included. Claude is optional." /><AiSettings state={state} /></>)}
+          {cur === 'account' && (<><PageHeader title="Make your free Classmate account" sub={`It’s what turns Classmate on: asking it anything, ${noHands ? '' : 'Auto mode, '}Classmate Voice, and your tasks and timer on your iPhone and the web. Your notes and questions stay on this computer either way.`} /><AccountSettings state={state} onboarding /></>)}
+          {cur === 'ai' && (<><PageHeader title="Choose your AI" sub={noHands ? 'A free Gemini key runs everything. Claude is optional.' : 'A free Gemini key runs everything, Auto mode included. Claude is optional.'} /><AiSettings state={state} /></>)}
           {cur === 'voice' && (<><PageHeader title="Give Classmate a voice" sub="Fish Audio sounds like a person and is free. Skip it and Classmate uses the best voice on this computer." /><VoiceSettings state={state} /></>)}
           {cur === 'permissions' && (<><PageHeader title="Let Classmate see and help" sub="Each one is only used for what it says. You can change them any time." /><PermissionSettings platform={platform} /></>)}
           {cur === 'calendar' && (<><PageHeader title="Connect your calendar" sub="Optional. Classmate plans around your classes and tests, and adds study blocks when you ask." /><CalendarSettings state={state} /></>)}

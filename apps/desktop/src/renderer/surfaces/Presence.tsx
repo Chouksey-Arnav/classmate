@@ -24,7 +24,7 @@ import { depthFor, NOTE_LENGTHS, notesLengthFrom } from '../../shared/importance
 import { visionNeed } from '../../shared/vision.ts';
 import { steerKind } from '../../shared/autoEngine.ts';
 import type { Cue, Run, State } from '../../shared/types.ts';
-import { errorText, invoke, on, useAppState } from '../lib/api.ts';
+import { errorText, invoke, on, useAppState, useNoHands } from '../lib/api.ts';
 import { playCue, stopThinking } from '../lib/sound.ts';
 import { configureVoice, hush, isSpeaking, onSpeaking, onVoiceNotice, say } from '../lib/speech.ts';
 import { useChat } from '../lib/useChat.ts';
@@ -416,6 +416,7 @@ export function Presence() {
   );
 
   // The model asked for something in its reply (shared/actions.ts).
+  const noHands = useNoHands(); // Mac App Store copy: the reply's hands tags are dropped (its prompt never offers them)
   onActionsRef.current = (a: Actions) => {
     const s = settingsRef.current;
     const last = chat.msgs[chat.msgs.length - 1];
@@ -442,8 +443,10 @@ export function Presence() {
         .catch((e) => flash(errorText(e)));
     }
     // Its own hands: a shortcut, text it wrote typed where their cursor is, or an on-screen job it starts right away.
-    if (a.keys.length || a.type) void invoke<string>('hands:quick', { keys: a.keys, text: a.type }).catch((e) => { flash(errorText(e)); cue('retry'); });
-    if (a.do) void runAgent(isSmallChore(a.do) ? 'act' : 'auto', a.do);
+    if (!noHands && (a.keys.length || a.type)) void invoke<string>('hands:quick', { keys: a.keys, text: a.type }).catch((e) => { flash(errorText(e)); cue('retry'); });
+    if (noHands) {
+      /* no <do>, no "Run this on Auto?" */
+    } else if (a.do) void runAgent(isSmallChore(a.do) ? 'act' : 'auto', a.do);
     else if (a.auto && s?.suggestAuto !== false) offerAuto(a.auto);
     if (last && extractRich(last.text).visuals.length) setDetail(true);
   };

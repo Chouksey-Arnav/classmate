@@ -8,6 +8,7 @@ import { asUrl, bareTarget, findDesktopApp, matchInstalledApp, planOpen } from '
 import { installedApps } from './installedApps.ts';
 import { getHands } from './hands/index.ts';
 import { getState } from './store.ts';
+import { isMas } from './distribution.ts';
 
 export async function openTarget(target: string): Promise<string> {
   // A full web address goes straight to the browser: "https://docs.google.com/document/d/…" is that document, not
@@ -94,6 +95,11 @@ export async function openUrl(url: string): Promise<void> {
  * no Accessibility either. Elsewhere, and if the named browser isn't installed, the default browser opens it.
  */
 export async function openPage(p: PageOpen): Promise<string> {
+  // Mac App Store copy: no `open -a` (it runs a command); the page opens in the student's usual browser and says so.
+  if (isMas() && p.browser) {
+    await shell.openExternal(p.url);
+    return `Opened it in your usual browser (this version of Classmate can’t pick ${p.browser}).`;
+  }
   if (process.platform === 'darwin' && p.browser) {
     const ok = await new Promise<boolean>((res) => execFile('open', macOpenArgs(p), { timeout: 8000 }, (err) => res(!err)));
     if (ok) return '';

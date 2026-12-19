@@ -19,12 +19,13 @@ export const CAPABILITIES = [
   'browserAddress', // ask the browser for the open tab's address by Apple Events (hands/mac.ts browserTab)
   'pageAccessibility', // read / press a web page through the browser's accessibility tree (hands/page.ts)
   'focusProbe', // read which control has keyboard focus in another app (hands/mac.ts focusProbe)
-  'pointerKeyboard', // post mouse and keyboard events (CGEventPost via the PostEvent privilege)
+  'pointerKeyboard', // move the mouse, press keys, type or paste into other apps (Auto, chores, <keys>/<type>/<do>, dictation paste)
   'screenCapture', // screenshots for Auto mode and Snap (desktopCapturer)
   'openApps', // list /Applications and open an app or a URL in a named browser
   'nativeSpeech', // onnxruntime-node in an Electron utility process (asr/)
   'modifierTaps', // "tap Shift twice" watcher (modTaps.ts)
   'openAtLoginByDefault', // start at login without the student turning it on
+  'modelDownload', // download speech models after install (voiceModel.ts, wakeModel.ts)
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -58,26 +59,32 @@ const MAS: Record<Capability, CapabilityState> = {
   },
   browserAddress: {
     state: 'unavailable',
-    userFacing: true,
-    reason: 'In the App Store version, Classmate can’t ask your browser which page is open, so Auto mode won’t fill in saved passwords. Sign in yourself.',
+    userFacing: false, // only Auto used it, and the App Store copy has no Auto (pointerKeyboard says so)
+    reason: 'In the App Store version, Classmate can’t ask your browser which page is open.',
     source: 'App Sandbox blocks Apple Events to arbitrary apps without a temporary-exception entitlement (not requested)',
   },
+
   pageAccessibility: {
     state: 'unavailable',
-    userFacing: true,
-    reason: 'In the App Store version, Classmate can’t read or click a web page through the browser. Auto mode looks at the screen instead.',
+    userFacing: false, // page clicks are hands too; the pointerKeyboard line covers them
+    reason: 'In the App Store version, Classmate can’t read or click a web page through the browser.',
     source: SANDBOX_AX,
   },
+
   focusProbe: {
     state: 'unavailable',
     userFacing: true,
-    reason: 'In the App Store version, Classmate Voice can’t tell if you’re in a text box, so it pastes and also shows a Copy button.',
-    source: SANDBOX_AX,
+    reason: 'In the App Store version, Classmate Voice copies what you say instead of typing it. Press ⌘V to paste.',
+    source: `${SANDBOX_AX}; and the App Store copy never pastes for you (pointerKeyboard)`,
   },
+
   pointerKeyboard: {
-    state: 'unverified',
-    note: 'PostEvent is sandbox-compatible per Apple DTS, but App Review has rejected apps that post events for non-accessibility use (2.4.5).',
-    source: 'developer.apple.com/forums/thread/820594',
+    state: 'unavailable',
+    userFacing: true,
+    // No pointer to the direct download in the app: a "the full version is elsewhere" line can read as a lite or demo
+    // version to App Review (Guideline 2.2). docs/MAC_APP_STORE.md says where Auto mode is.
+    reason: 'This version of Classmate doesn’t move your mouse or type in other apps, so Auto mode isn’t included.',
+    source: 'App Review Guideline 2.4.5; Apple DTS forum 820594 (an app posting keystrokes was rejected twice). Decided Dec 19, 2026: the App Store copy has no hands',
   },
   screenCapture: {
     state: 'unverified',
@@ -86,7 +93,7 @@ const MAS: Record<Capability, CapabilityState> = {
   },
   openApps: {
     state: 'unverified',
-    note: 'Reading /Applications and `open -a` run inside the sandbox; must be checked on a signed build.',
+    note: 'Lists /Applications and opens apps with shell.openPath and links with shell.openExternal (no `open -a`); must be checked on a signed build.',
     source: 'App Sandbox file-system and process rules',
   },
   nativeSpeech: {
@@ -95,15 +102,22 @@ const MAS: Record<Capability, CapabilityState> = {
     source: 'electron-builder mas signing (entitlements.mas.inherit.plist)',
   },
   modifierTaps: {
-    state: 'unverified',
-    note: 'A JXA watcher reads modifier key state in a child process; must be checked under the sandbox.',
-    source: 'App Sandbox child-process inheritance',
+    state: 'unavailable',
+    userFacing: true,
+    reason: 'Double-tap shortcuts aren’t in the App Store version. Use a key combo instead.',
+    source: 'The watcher runs osascript; the App Store copy runs no osascript at all',
   },
   openAtLoginByDefault: {
     state: 'unavailable',
     userFacing: false,
     reason: 'Classmate starts at login only after you turn it on in Settings.',
     source: 'App Review Guideline 2.4.5(iii): no auto-launch at login without consent',
+  },
+  modelDownload: {
+    state: 'unavailable',
+    userFacing: true,
+    reason: 'Classmate Voice understands English only in the App Store version.',
+    source: 'App Review Guideline 2.4.5(iv): no downloading resources that add functionality. The App Store copy ships its models built in (shared/storeModels.ts), and only Parakeet V2 (English) fits',
   },
 };
 

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
 import { isParakeetId } from '../shared/parakeet.ts';
-import { can } from './distribution.ts';
+import { can, isMas } from './distribution.ts';
 import { cleanPicks, GEMINI_DEFAULTS, OLD_DEFAULTS, type GeminiJob } from '../shared/geminiModels.ts';
 
 // The Classmate server (apps/web) for the "Classmate account" option. Set at build time with CLASSMATE_BACKEND_URL
@@ -69,7 +69,7 @@ const DEFAULTS: State = {
     classmateVoice: 'unasked',
     classmateVoiceModel: 'parakeet-v2',
     // Tap Shift twice (main/modTaps.ts). Linux has no watcher, so it keeps a key combo.
-    voiceShortcut: process.platform === 'linux' ? 'Alt+Shift+D' : 'DoubleTap:Shift',
+    voiceShortcut: process.platform === 'linux' || isMas() ? 'Alt+Shift+D' : 'DoubleTap:Shift', // App Store copy: no double-tap watcher (osascript)
     stopShortcut: process.platform === 'darwin' ? 'Alt+Shift+Escape' : 'Control+Alt+Escape',
     tasksShortcut: 'Alt+Shift+T',
     geminiModels: { ...GEMINI_DEFAULTS },

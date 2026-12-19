@@ -2,25 +2,21 @@
 // the mouse and keyboard ("control", every OS). macOS asks per permission; Windows asks for camera/mic in Settings
 // → Privacy; Linux doesn't ask. Each one is explained in Settings → Permissions before the OS prompt appears.
 //
-// Mac App Store copy (shared/distribution.ts): the App Sandbox can't hold the full Accessibility privilege, but it
-// can hold PostEvent (posting mouse and keyboard events), which System Settings shows on the same Accessibility list.
-// So there "accessibility" means PostEvent (handsTrusted), "browsers" is 'restricted' (no Apple Events to browsers,
-// never asked), and the tccutil reset is off. The student's own yes ("control") is asked exactly as before.
+// Mac App Store copy (shared/distribution.ts, decided Dec 19, 2026): no hands. "accessibility", "control" and "browsers"
+// are 'restricted' (never asked, rows hidden), handsMissing refuses with the plain reason before any prompt, and the
+// tccutil reset is off. Nothing here runs osascript in that copy.
 import { app, BrowserWindow, desktopCapturer, dialog, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { getState, update } from './store.ts';
 import { can, isMas } from './distribution.ts';
-import { postEventAccess } from './hands/mac.ts';
+import { NO_HANDS_REASON } from './hands/store.ts';
 
-/** Can Classmate's clicks and key presses reach other apps? Direct: Accessibility (AXIsProcessTrusted). App Store:
- *  the PostEvent privilege, the one a sandboxed app can hold. ask = show macOS's own prompt when it's off. */
-let postEventCache = false;
+/** Can Classmate's clicks and key presses reach other apps? Accessibility (AXIsProcessTrusted). The App Store copy
+ *  has no hands, so it's always no there and macOS is never asked. ask = show macOS's own prompt when it's off. */
 export async function handsTrusted(ask = false): Promise<boolean> {
+  if (isMas()) return false;
   if (process.platform !== 'darwin') return true;
-  if (!isMas()) return systemPreferences.isTrustedAccessibilityClient(ask);
-  postEventCache = await postEventAccess(false);
-  if (!postEventCache && ask) postEventCache = await postEventAccess(true);
-  return postEventCache;
+  return systemPreferences.isTrustedAccessibilityClient(ask);
 }
 
 export type PermissionKind = 'microphone' | 'camera' | 'screen' | 'accessibility' | 'browsers' | 'control';
@@ -91,7 +87,6 @@ export async function permissionStatusLive(): Promise<Record<PermissionKind, Per
   if (process.platform === 'darwin') {
     s.screen = await screenNow();
     s.browsers = await browsersNow(false);
-    if (isMas()) s.accessibility = (await handsTrusted(false)) ? 'granted' : 'denied';
   }
   return s;
 }
@@ -103,10 +98,10 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
       camera: systemPreferences.getMediaAccessStatus('camera') as PermissionStatus,
       screen: screenSeen ? 'granted' : (systemPreferences.getMediaAccessStatus('screen') as PermissionStatus),
       // Asked live every time (AXIsProcessTrusted is not cached), so flipping it on shows up straight away.
-      // App Store copy: the last PostEvent answer (permissionStatusLive asks live).
-      accessibility: (isMas() ? postEventCache : systemPreferences.isTrustedAccessibilityClient(false)) ? 'granted' : 'denied',
+      // App Store copy: no hands, so neither switch exists there (rows hidden, never asked).
+      accessibility: isMas() ? 'restricted' : systemPreferences.isTrustedAccessibilityClient(false) ? 'granted' : 'denied',
       browsers: !can('browserAddress') ? 'restricted' : browsersAsked ? browsersCache.status : 'not-determined',
-      control: controlStatus(),
+      control: isMas() ? 'restricted' : controlStatus(),
     };
   }
   if (process.platform === 'win32') {
@@ -125,6 +120,7 @@ export function permissionStatus(): Record<PermissionKind, PermissionStatus> {
 export async function requestPermission(kind: PermissionKind): Promise<PermissionStatus> {
   // The student clicked Turn on / Allow next to "Use your mouse and keyboard": that click is the yes. On a Mac it's
   // worthless without Accessibility (macOS drops every click and key), so ask for that straight after.
+  if (isMas() && (kind === 'control' || kind === 'accessibility')) return 'restricted'; // App Store copy: no hands
   if (kind === 'control') {
     setControl('allowed');
     if (process.platform === 'darwin') void handsTrusted(true);
@@ -133,7 +129,7 @@ export async function requestPermission(kind: PermissionKind): Promise<Permissio
   if (process.platform === 'darwin') {
     if (kind === 'microphone' || kind === 'camera') return (await systemPreferences.askForMediaAccess(kind)) ? 'granted' : 'denied';
     if (kind === 'accessibility') {
-      // Shows the system prompt with a button to Settings (App Store copy: the PostEvent prompt).
+      // Shows the system prompt with a button to Settings.
       return (await handsTrusted(true)) ? 'granted' : 'denied';
     }
     if (kind === 'browsers') {
@@ -166,7 +162,7 @@ export async function missingPermissions(): Promise<PermissionKind[]> {
   const s = await permissionStatusLive();
   // Browsers counts as missing only before it's been asked, or when a browser said no: with no browser open there's
   // nothing to check, and that mustn't nag.
-  return (['control', 'microphone', 'camera', 'accessibility', 'screen', 'browsers'] as PermissionKind[]).filter((k) => (k === 'browsers' ? s.browsers === 'not-determined' || s.browsers === 'denied' : s[k] !== 'granted'));
+  return (['control', 'microphone', 'camera', 'accessibility', 'screen', 'browsers'] as PermissionKind[]).filter((k) => s[k] !== 'restricted' && (k === 'browsers' ? s.browsers === 'not-determined' || s.browsers === 'denied' : s[k] !== 'granted'));
 }
 
 /** One button, all of them. Returns what is still missing afterwards (System Settings switches need the student). */
@@ -212,6 +208,7 @@ export async function resetPermission(kind: PermissionKind): Promise<boolean> {
  * Recording it can't see what it's doing. Returns what's missing, in words for the student, or null when ready.
  */
 export async function handsMissing(): Promise<string | null> {
+  if (isMas()) return NO_HANDS_REASON; // App Store copy: refused before any question or prompt
   if (process.platform !== 'darwin' && process.platform !== 'win32') return 'Auto mode and on-screen help work on macOS and Windows only.';
   if (!(await askForControl())) return CONTROL_DECLINED;
   if (process.platform !== 'darwin') return null;
@@ -239,6 +236,7 @@ export const CONTROL_DECLINED =
 let asking: Promise<boolean> | null = null;
 /** True once the student said yes. Otherwise shows Classmate's own question (one at a time) and remembers the answer. */
 export function askForControl(): Promise<boolean> {
+  if (isMas()) return Promise.resolve(false); // App Store copy: no hands, so never ask
   if (getState().settings.handsControl === 'allowed') return Promise.resolve(true);
   asking ??= (async () => {
     // Bring Classmate forward so the question isn't buried under the browser.
@@ -274,7 +272,7 @@ export function askForControl(): Promise<boolean> {
  */
 let axWatch: { timer: ReturnType<typeof setInterval>; until: number; onOn: () => void } | null = null;
 export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
-  if (process.platform !== 'darwin') return;
+  if (process.platform !== 'darwin' || isMas()) return;
   await handsTrusted(true);
   await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => undefined);
   if (!onOn) return;
@@ -285,7 +283,7 @@ export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
   }
   let checking = false;
   const w = { until: Date.now() + 180_000, onOn, timer: setInterval(async () => {
-    if (checking) return; // the App Store check runs a short helper; never stack them
+    if (checking) return; // never stack checks
     checking = true;
     const on = await handsTrusted(false).finally(() => (checking = false));
     if (!axWatch) return; // already done or given up while we were checking

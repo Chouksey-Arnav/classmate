@@ -1,6 +1,8 @@
 import { blockedHandsText } from '../../shared/landing.ts';
 import { macHands } from './mac.ts';
 import { winHands } from './win.ts';
+import { storeHands } from './store.ts';
+import { isMas } from '../distribution.ts';
 import type { Hands } from './types.ts';
 
 let hands: Hands | null = null;
@@ -15,7 +17,8 @@ export const pointerByClassmate = (withinMs = 900) => Date.now() - syntheticPoin
 
 export function getHands(): Hands {
   if (hands) return hands;
-  const h = process.platform === 'darwin' ? macHands() : process.platform === 'win32' ? winHands() : noHands();
+  // Mac App Store copy: no hands at all (hands/store.ts), checked before the OS so nothing can pick macHands there.
+  const h = isMas() ? storeHands() : process.platform === 'darwin' ? macHands() : process.platform === 'win32' ? winHands() : noHands();
   const mark = <A extends unknown[]>(fn: (...a: A) => Promise<void>) => async (...a: A) => {
     syntheticKeyAt = Date.now();
     try {

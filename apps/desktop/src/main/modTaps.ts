@@ -4,13 +4,15 @@
 //  - macOS: JXA polling CGEventSourceFlagsState + seconds since the last key-down. Reading key *state* needs no
 //    Input Monitoring prompt; nothing typed is read, only "a key went down".
 //  - Windows: PowerShell hosting a small C# loop over GetAsyncKeyState. Same output.
-//  - Linux: not supported (Settings says so and offers a key combo instead).
+//  - Linux and the Mac App Store copy (no osascript there, shared/distribution.ts modifierTaps): not supported;
+//    Settings says so and offers a key combo instead.
 // Main feeds the lines to TapDetector (shared/accelerator.ts), which decides what was a clean double tap.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MODS, TapDetector, type Mod } from '../shared/accelerator.ts';
+import { can } from './distribution.ts';
 
 const MAC = String.raw`
 ObjC.import('CoreGraphics'); ObjC.import('Foundation');
@@ -66,7 +68,7 @@ let failures = 0;
 let wanted: ((mod: Mod) => void) | null = null;
 const detector = new TapDetector();
 
-export const tapsSupported = () => process.platform === 'darwin' || process.platform === 'win32';
+export const tapsSupported = () => (process.platform === 'darwin' || process.platform === 'win32') && can('modifierTaps');
 export const tapStatus = () => ({ status, error: lastError });
 
 /** Watch for double taps and call `onDouble` with the modifier. Call with null to stop watching. */

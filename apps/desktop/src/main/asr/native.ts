@@ -1,6 +1,7 @@
 // Native Whisper: owns the utility process in worker.ts. Used when this computer has an onnxruntime-node binary
 // (Apple Silicon Macs, Windows x64/arm64, Linux); Intel Macs have none, so the ears page keeps its WebAssembly path.
 // If the worker can't start or crashes, nativeAsrAvailable() turns false for this run and the ears fall back.
+import { modelsRoot } from '../modelsRoot.ts';
 import { app, utilityProcess, type UtilityProcess } from 'electron';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,7 +30,7 @@ export function nativeAsrAvailable(): boolean {
 
 function start(): UtilityProcess {
   if (child) return child;
-  const c = utilityProcess.fork(join(import.meta.dirname, 'asrWorker.js'), [join(app.getPath('userData'), 'models')], { serviceName: 'Classmate speech', stdio: 'inherit' });
+  const c = utilityProcess.fork(join(import.meta.dirname, 'asrWorker.js'), [modelsRoot()], { serviceName: 'Classmate speech', stdio: 'inherit' });
   c.on('message', (m: { type: string; id?: number; text?: string; error?: string }) => {
     if (m.type !== 'result' || m.id === undefined) return;
     const p = pending.get(m.id);

@@ -24,7 +24,7 @@ test('distribution: the direct download keeps every capability', () => {
 });
 
 test('distribution: App Store build refuses what Apple forbids, with a reason and a source', () => {
-  for (const cap of ['selfUpdate', 'permissionReset', 'browserAddress', 'pageAccessibility', 'focusProbe'] as const) {
+  for (const cap of ['selfUpdate', 'permissionReset', 'browserAddress', 'pageAccessibility', 'focusProbe', 'pointerKeyboard', 'modifierTaps'] as const) {
     const c = capability('mas', cap);
     assert.equal(c.state, 'unavailable', cap);
     assert.ok(c.state === 'unavailable' && c.reason.length > 20 && c.source.length > 10, cap);
@@ -35,13 +35,26 @@ test('distribution: App Store build refuses what Apple forbids, with a reason an
 });
 
 test('distribution: App Store build marks what only a real sandboxed Mac can prove as unverified, never available', () => {
-  for (const cap of ['pointerKeyboard', 'screenCapture', 'openApps', 'nativeSpeech', 'modifierTaps'] as const) {
+  for (const cap of ['screenCapture', 'openApps', 'nativeSpeech'] as const) {
     assert.equal(capability('mas', cap).state, 'unverified', cap);
   }
   // Login at startup is allowed in the sandbox, but only with the student's consent (2.4.5(iii)): default off.
   const login = capability('mas', 'openAtLoginByDefault');
   assert.equal(login.state, 'unavailable');
   assert.equal(capability('direct', 'openAtLoginByDefault').state, 'available');
+});
+
+test('distribution: the App Store copy has no hands, and says so without pointing elsewhere', () => {
+  // Decided Dec 19, 2026: nothing in the App Store copy moves the mouse, presses keys or types into other apps.
+  const p = capability('mas', 'pointerKeyboard');
+  assert.ok(p.state === 'unavailable' && p.userFacing && /Auto mode/.test(p.reason));
+  // "The full version is elsewhere" can read as a lite version to App Review (2.2): no download pointer in the app.
+  for (const l of unavailableLines('mas')) assert.ok(!/download|website|classmate\.app/i.test(l), l);
+  // Lines for features that only existed inside Auto would confuse: they stay out of Settings.
+  const lines = unavailableLines('mas');
+  assert.ok(!lines.some((l) => /looks at the screen|saved passwords/.test(l)));
+  assert.ok(lines.some((l) => /⌘V/.test(l)));
+  assert.deepEqual(unavailableLines('direct'), []);
 });
 
 test('distribution: every capability is described for both channels', () => {

@@ -1,103 +1,109 @@
 # Classmate for Mac on the Mac App Store
 
 Status (Dec 19, 2026): **the MAS build target exists and packages; it has never been signed, run in the App Sandbox,
-or reviewed by Apple.** Nothing here says Apple will approve it. The DMG and Windows builds are unchanged.
+or reviewed by Apple.** Nothing here says Apple will approve it. The DMG and Windows builds behave as before, with one
+fix that applies to them too: Classmate Voice's model downloads were 404ing and are re-pinned (same files).
 
 Read the verdict first. The rest is the reference.
 
 ## The verdict
 
-Auto mode is the product's centre, and it's the part Apple is least likely to accept in the Mac App Store.
+**Decided Dec 19, 2026: the App Store copy has no hands.** It never moves the mouse, presses keys, types or pastes
+into other apps, and never runs `osascript`. Auto mode stays in the direct download (DMG, Windows installer).
 
-| What Auto mode needs | In the App Sandbox | Source |
-| --- | --- | --- |
-| Post mouse and keyboard events (`CGEventPost`) | **Technically allowed**, with the *PostEvent* privilege (shown under Privacy & Security → Accessibility) | Apple DTS, [forum 820594](https://developer.apple.com/forums/thread/820594): "The APIs gated by the other two privileges _are_ compatible with the App Sandbox" |
-| …and get it past App Review | **High risk.** An app was rejected twice under 2.4.5 for posting ⌘V, the reviewer saying "Accessibility features should not be used for non-accessibility purposes" (the developer's account; DTS didn't speak for App Review) | same thread |
-| Read or press controls in other apps (Accessibility API: the browser's page tree, the focused text field) | **Not allowed** without temporary-exception entitlements | Apple DTS, [forum 780626](https://developer.apple.com/forums/thread/780626): "It's not possible for a sandboxed app to use the Accessibility privilege" |
-| Ask the browser for its address (Apple Events, `tell application "Google Chrome"`) | **Not allowed** to arbitrary apps without a temporary exception; "the App Sandbox does not let you execute arbitrary AppleScripts" | Apple DTS, [forum 28605](https://developer.apple.com/forums/thread/28605) |
-| Self-update from GitHub | **Forbidden** | [Guideline 2.4.5(vii)](https://developer.apple.com/app-store/review/guidelines/#2.4.5): "They must use the Mac App Store to distribute updates" |
+Why: posting mouse and keyboard events is *technically* allowed in the sandbox, but App Review has rejected an app
+twice for it under 2.4.5 ("Accessibility features should not be used for non-accessibility purposes", the developer's
+account in [forum 820594](https://developer.apple.com/forums/thread/820594)). Reading other apps (the page tree, the
+focused field) and sending Apple Events to browsers aren't allowed at all without temporary exceptions
+([780626](https://developer.apple.com/forums/thread/780626), [28605](https://developer.apple.com/forums/thread/28605)).
+Self-update is forbidden ([2.4.5(vii)](https://developer.apple.com/app-store/review/guidelines/#2.4.5)). Removing the
+hands takes the biggest review risk off the table instead of arguing it.
 
-So the App Store copy keeps the safe parts and says plainly what's missing:
+What the App Store copy is: Learn and quick answers (typed, spoken, camera, "look at my screen"), notes, quizzes,
+tasks and reminders, Pomodoro, memory, Google Calendar/Classroom/Gmail, links and routines (they only open pages and
+apps), and Classmate Voice, which **copies** what you say for you to paste.
 
-- It **keeps** Auto mode's screen-and-pointer path (screenshot → model → click/type), behind the same "Let Classmate use
-  your mouse and keyboard?" question and the same per-action safety gate. Underneath it asks macOS for **PostEvent**
-  (the privilege a sandboxed app can hold) instead of full Accessibility.
-- It **turns off**, never tries, and lists under Settings → Permissions → "Not in the App Store version":
-  page clicks without the pointer, reading the browser's address (so saved-password sign-in refuses, which is the
-  existing fail-closed path), the focused-field check in Classmate Voice (it pastes and also shows Copy), the DMG
-  updater, and the tccutil "Fix it".
-- A request that would have used the page tree ("click the Unit 3 link") goes to act mode, the screen path. The
-  reason is logged (`[page-lane] App Store copy…`) and the limit is listed in Settings. It never switches to a method
-  the student hasn't already allowed.
+What it leaves out, never tries, and says in one place (Settings → Permissions → "Not in the App Store version"):
 
-**My recommendation:** ship the full Classmate as the notarized direct download (Developer ID, which `npm run dist:mac`
-already supports). Submit the App Store copy only after a signed MAS dev build passes the checklist below, and expect
-a review conversation about Auto mode. If App Review refuses PostEvent, the only App Store-safe version is one
-without Auto mode's hands (Learn, notes, tasks, voice, calendar). That's a product decision, not an engineering one.
+| Line the student sees | Rule (`src/shared/distribution.ts`) |
+| --- | --- |
+| Updates come from the Mac App Store. Open the App Store to get the newest Classmate. | `selfUpdate` |
+| In the App Store version, Classmate Voice copies what you say instead of typing it. Press ⌘V to paste. | `focusProbe` (+ no paste) |
+| This version of Classmate doesn't move your mouse or type in other apps, so Auto mode isn't included. | `pointerKeyboard` |
+| Double-tap shortcuts aren't in the App Store version. Use a key combo instead. | `modifierTaps` |
+| Classmate Voice understands English only in the App Store version. | `modelDownload` |
+
+No line points to the direct download: "the full version is elsewhere" can read as a lite or demo version (2.2).
+The Auto and Logins tabs, Auto settings, the "Use your mouse and keyboard" and Accessibility rows, and every
+"…and Auto mode" phrase are hidden in this copy (`useNoHands` in `src/renderer/lib/api.ts`). The model is told it has
+no hands (`NO_HANDS` in `prompts.ts`), so it never offers `<auto>`, `<do>`, `<keys>` or `<type>`, and the pill drops
+those tags if one slips through. A chore or Auto job sent anyway ("open a new tab") is refused with the line above,
+before any account, setup or AI check.
+
+**Still not proven anywhere:** that this copy runs in a signed sandbox, or that Apple approves it. See the blockers.
 
 ## Compatibility matrix
 
 Legend: **1** compatible · **2** compatible with an entitlement/permission · **3** needed code changes (done) ·
-**4** potentially incompatible · **5** needs a signed device test or Apple's answer.
+**4** not in this copy · **5** needs a signed device test.
 
-| Feature | Where | Class | What the MAS build does |
+| Feature | Where | Class | What the App Store copy does |
 | --- | --- | --- | --- |
 | App runs sandboxed | Electron MAS runtime | 2, 5 | `com.apple.security.app-sandbox`; helpers use `inherit`; app group added at signing by @electron/osx-sign |
-| Mouse/keyboard events (Auto, chores, `<keys>`, dictation paste, copy_selection) | `hands/mac.ts` via `osascript` JXA | 4, 5 | Kept. Permission = PostEvent (`postEventAccess`). Runs in an `osascript` child, which inherits the sandbox and is attributed to Classmate. **Unproven under the sandbox; App Review risk** |
-| Accessibility trust check / prompt | `permissions.ts` | 3 | `handsTrusted()`: Accessibility on direct, PostEvent on MAS |
-| Read/press web page (read_page on the open tab, click_on_page, copy_from_page, page lane) | `hands/page.ts`, `pageLane.ts` | 4 | Off: `store` error with a plain reason; lane goes to act mode (logged); Test button hidden |
-| Focused text field probe (Classmate Voice) | `hands/mac.ts` `focusProbe` | 4 | Off: answers "can't tell" → paste + Copy chip |
-| Browser address (Apple Events) | `hands/mac.ts` `browserTab`, permission "browsers" | 4 | Off: `null`, permission `restricted`, row hidden, listed in Settings. Saved-password sign-in refuses (fails closed) |
-| `read_page` with a URL (public fetch) | `agent.ts` | 2 | Works (network.client) |
-| Open an app / a URL in a named browser | `launcher.ts`, `open -a` | 5 | Kept; `/usr/bin/open` in the sandbox must be tested. `~/Applications` isn't scanned (HOME is the container) |
-| Installed-app scan | `installedApps.ts` | 5 | `/Applications` should be readable; `homedir()` is the container in the sandbox, so `~/Applications` comes back empty |
-| Screenshots (Auto, Snap) | `screen.ts`, `desktopCapturer` | 2, 5 | Needs Screen & System Audio Recording. Electron warns "video capture may not work for some machines" in MAS |
-| Microphone (wake word, questions, dictation) | ears window | 2 | `device.audio-input` + `NSMicrophoneUsageDescription` |
-| Camera (paper) | pill | 2 | `device.camera` + `NSCameraUsageDescription` |
-| "Tap Shift twice" | `modTaps.ts` (JXA polling key state) | 5 | Kept; reading modifier state should need no permission; test under the sandbox |
-| Global shortcuts | `globalShortcut` | 1 | Unchanged (Carbon hot keys work sandboxed) |
-| Whisper / Parakeet native ONNX | `asr/` utility process, `onnxruntime-node` arm64 | 2, 5 | `.node` + `.dylib` signed with the inherit entitlements; universal build copies the arm64 files as-is (`x64ArchFiles`). Intel → WebAssembly, as on the DMG |
-| WebAssembly ASR, Vosk wake word | renderer | 1 | Unchanged (no hardened runtime, so no `cs.allow-jit` needed) |
-| Model downloads (Whisper, Parakeet, Vosk) | `voiceModel.ts`, `wakeModel.ts` | 2, 5 | Written to `userData/models`, which is inside the container (`~/Library/Containers/app.classmate.desktop/Data/Library/Application Support/Classmate/models`), never the bundle. **Review risk, see 2.4.5(iv)** |
-| Settings / state / notes | `store.ts` (`userData`) | 1 | In the container. Not migrated from a direct install (see Storage) |
-| API keys, tokens, vault passwords | `secrets.ts` (safeStorage → Keychain) | 1, 5 | Apple-signed, so the Keychain path is used for everything (no ad-hoc stamp); test the first-launch prompt |
-| Supabase account, sync, Realtime | `account.ts`, `sync.ts` | 2 | network.client |
-| Anthropic / Gemini / Fish | `ai.ts` | 2 | network.client |
-| Google OAuth (Calendar, Classroom, Gmail) | `calendar.ts` loopback server on 127.0.0.1 | 2, 5 | `network.server` for the one-shot listener |
-| Account export (Save panel) | `index.ts` `account:export` | 2 | `files.user-selected.read-write` |
-| Self-updater (DMG, SHA-256, hdiutil, bundle swap) | `updater.ts` | 3 | Off: status `unsupported` with "Updates come from the Mac App Store…"; `handOff` refuses on `isMas()` too |
-| Permission reset (tccutil) | `permissions.ts` | 3 | Off: returns false, page shows the manual steps |
-| Open at login | `index.ts` `applyLoginItem` | 3 | Default **off** in MAS (2.4.5(iii)); the onboarding and Settings toggles turn it on. Login Helper signed sandboxed |
-| Notifications, tray, panels, fades | various | 1 | Unchanged |
-| Windows / Linux behaviour | — | — | Unchanged: `channel()` is always `direct` there |
+| Mouse/keyboard (Auto, act, chores, page lane, `<keys>`/`<type>`/`<do>`, dictation paste, copy_selection) | `hands/store.ts` | 4 | `getHands()` returns store hands: every input action rejects with the `pointerKeyboard` line; `frontApp`/`browserTab`/`focusProbe` answer null. `startRun` and `handsMissing` refuse first. No `osascript` |
+| Accessibility / "Use your mouse and keyboard" | `permissions.ts` | 3 | Both `restricted`: never asked, rows hidden, not in "Turn on all" or the missing list; `askForControl` never shows its dialog |
+| Read/press web page, browser address | `hands/page.ts`, `pageLane.ts`, `permissions.ts` | 4 | Off, as before (`store` error, `browsers` restricted) |
+| Classmate Voice | `typeDictation` in `index.ts` | 3 | Copies the words, shows the Copy chip and "Press ⌘V to paste it"; never pastes |
+| "Tap Shift twice" | `modTaps.ts` | 4 | `tapsSupported()` false; the voice shortcut defaults to ⌥⇧D |
+| Open an app | `hands/store.ts` `openApp` | 5 | `shell.openPath` on the `.app` in `/Applications`, `/System/Applications(/Utilities)`; no `open -a` |
+| Open a page in a named browser | `launcher.ts` `openPage` | 3 | Opens in the usual browser (`shell.openExternal`) and says it couldn't pick the named one |
+| Installed-app scan | `installedApps.ts` | 5 | `/Applications` should be readable; `~/Applications` is the container's (empty) |
+| Screenshots ("look at my screen", Snap) | `desktopCapturer` | 2, 5 | Needs Screen & System Audio Recording. Electron warns "video capture may not work for some machines" in MAS |
+| Microphone, camera | ears window, pill | 2 | `device.audio-input`, `device.camera` + usage strings |
+| Global shortcuts | `globalShortcut` | 1 | Unchanged |
+| Speech models | `modelsRoot.ts`, `voiceModel.ts`, `wakeModel.ts` | 3, 5 | **Built in**, read-only, from `Contents/Resources/models` (Vosk, Whisper small.en, Parakeet V2; 954 MB). Never downloaded: every download function refuses in this copy (2.4.5(iv)) |
+| Native ONNX speech | `asr/` utility process | 2, 5 | `.node` + `.dylib` signed with the inherit entitlements; universal build keeps the arm64 files as-is (`x64ArchFiles`). Intel → WebAssembly |
+| Sending anything to an AI service | `aiConsent.ts`, `ai.ts` | 3 | Asks once per service before the first request (5.1.2(i)): names who gets it and what goes. No → nothing sent. The Claude warm-up waits for the yes too |
+| Settings / notes / secrets | `store.ts`, `secrets.ts` | 1, 5 | In the container; Keychain for secrets. Not migrated from a direct install |
+| Supabase account, sync; Anthropic / Gemini | `account.ts`, `sync.ts`, `ai.ts` | 2 | network.client |
+| Google OAuth | `calendar.ts` loopback on 127.0.0.1 | 2, 5 | `network.server` |
+| Account export | Save panel | 2 | `files.user-selected.read-write` |
+| Self-updater, tccutil reset | `updater.ts`, `permissions.ts` | 3 | Off (as before) |
+| Open at login | `applyLoginItem` | 3 | Default off (2.4.5(iii)) |
+| Windows / Linux / DMG | — | — | Unchanged: `channel()` is `direct` there |
 
 ## Validated so far, and how
 
 Done here, on Linux (no Apple credentials):
 
-- `npm run typecheck`, `npm test` (276 tests, including `distribution.test.ts` and `masConfig.test.ts`), `npm run build`.
-- `CLASSMATE_MAS_UNSIGNED=1 electron-builder --mac mas --arm64 --config build/mas.cjs` packaged `dist/mas-arm64/Classmate.app`
-  from Electron's **MAS** runtime (no Squirrel/Mantle/ReactiveObjC frameworks). Its Info.plist has the bundle id,
-  Education category, the three usage strings and `LSMinimumSystemVersion` 13.0. The packaged `package.json` carries
-  `classmateDistribution: "mas"`, only darwin onnxruntime ships, and there's a `Classmate Login Helper.app`.
-- `package.json` `build`, `unsigned.cjs`, `entitlements.mac.plist`, `afterPack.cjs` and the CI workflow are
-  byte-identical to before (asserted in `masConfig.test.ts`).
+- `npm run typecheck`, `npm test` (283 tests: `distribution`, `masConfig`, `noHandsPrompt`, `storeModels`, `aiConsent`,
+  `account`), `npm run build`.
+- The app run under xvfb with `CLASSMATE_DISTRIBUTION=mas` (the App Store limits on a direct build): nav without Auto
+  and Logins; "open a new tab" and an Auto job both refused with the `pointerKeyboard` line; tap watcher off, voice
+  shortcut ⌥⇧D; only Parakeet V2 offered; the five lines above in Settings. The direct run still has Auto, Logins,
+  V2 + V3 and no lines.
+- `node scripts/fetch-store-models.mts` downloaded all 12 model files and every SHA-256 matched (954 MB). This found
+  that the old Parakeet revisions had vanished upstream, so **Classmate Voice downloads were 404ing in the direct
+  download too**; both models are re-pinned to revisions serving byte-identical files (see `shared/parakeet.ts`).
+- Earlier: an unsigned `electron-builder --mac mas --arm64` package from the MAS runtime, with the right Info.plist
+  and stamp.
 
-**Not validated, nowhere:** a signed build, a sandboxed launch, any feature under the sandbox, a universal merge (needs
-macOS `lipo`), a `.pkg`, App Store Connect validation, App Review. **No feature has been validated in an actual MAS
-sandbox build.**
+**Not validated, nowhere:** a signed build, a sandboxed launch, any feature under the sandbox, the models inside a
+packaged bundle, a universal merge, a `.pkg`, App Store Connect validation, App Review.
 
 ## Commands
 
 | Command | Does | Needs |
 | --- | --- | --- |
 | `npm run pack:mas` | Unsigned MAS `.app` for inspection (default target: universal, which needs macOS; on Linux add `-- --arm64`) | Nothing |
-| `npm run dist:mas:dev` | `mas-dev`: Apple Development signature + dev profile, this Mac's chip, `dist/mas-dev-<arch>/Classmate.app` | Mac, dev cert, dev profile |
-| `npm run dist:mas` | `mas`: Apple Distribution signature + distribution profile, universal, then `dist/mas-universal/Classmate-mas-universal.pkg` | Mac, distribution + installer certs, distribution profile |
+| `node scripts/fetch-store-models.mts` | Downloads the built-in speech models into `build/models` (git-ignored), checks every SHA-256, writes `manifest.json`. Kept files are re-hashed, not re-downloaded | ~1 GB of disk and download |
+| `npm run dist:mas:dev` | Fetches the models, then `mas-dev`: Apple Development signature + dev profile, this Mac's chip, `dist/mas-dev-<arch>/Classmate.app` | Mac, dev cert, dev profile |
+| `npm run dist:mas` | Fetches the models, then `mas`: Apple Distribution signature + distribution profile, universal, then `dist/mas-universal/Classmate-mas-universal.pkg` | Mac, distribution + installer certs, distribution profile |
 
 Signing settings come from environment variables or `apps/desktop/build/mas.local.json` (git-ignored; copy
-`mas.local.example.json`). Every key is documented at the top of `build/mas.cjs`. A signed build without its profile stops
-before building.
+`mas.local.example.json`). Every key is documented at the top of `build/mas.cjs`. A signed build without its profile, or
+with a model missing or truncated against `build/models/manifest.json`, stops before building. `pack:mas` includes the
+models only if they're there.
 
 ## Signing and provisioning (one time, on the Apple account holder's side)
 
@@ -197,9 +203,11 @@ pass review.
 
 ## Storage
 
-- Everything (`classmate.json`, `secrets.*`, `models/`; `updates/` is never created in this copy) lives in `app.getPath('userData')`, which
-  in the sandbox is `~/Library/Containers/app.classmate.desktop/Data/Library/Application Support/Classmate`. No code
-  path writes to the bundle.
+- Everything the app writes (`classmate.json`, `secrets.*`; no `models/` or `updates/` in this copy) lives in
+  `app.getPath('userData')`, which in the sandbox is
+  `~/Library/Containers/app.classmate.desktop/Data/Library/Application Support/Classmate`.
+- The speech models are read from the bundle (`Contents/Resources/models`), read-only. No code path writes there:
+  downloads refuse, and "remove model" refuses, in this copy.
 - **No migration from the DMG copy.** macOS can move files into a new container (`container-migration.plist`), but
   it *moves* them, which would break a DMG copy that's still installed. Students who sign in get their synced tasks,
   timer and switches back; notes, memories and keys stay with the copy that made them. Revisit if it matters.
@@ -217,89 +225,92 @@ log stream --style compact --predicate 'eventMessage CONTAINS "Sandbox" AND even
 | # | Test | Pass when |
 | --- | --- | --- |
 | 1 | Launch | Opens; `codesign -d --entitlements` shows sandbox; Activity Monitor → Sandbox column says Yes for Classmate and helpers |
-| 2 | Updates | Settings → Updates says "Updates come from the Mac App Store…"; tray shows the version only; nothing in `userData/updates` |
-| 3 | Permissions page | "Not in the App Store version" box lists four lines; no "Read the page address" row; no page Test box |
-| 4 | Microphone | Prompt shows our text; "Hey Classmate" wakes; deny → mic feature says it's off; revoke in Settings → recovers after re-allow |
-| 5 | Camera | Prompt shows our text; camera opens; deny/revoke handled |
-| 6 | Screen | Turn on → System Settings; after Quit & Reopen, Auto mode's screenshot works; revoke → Auto refuses with the reason |
-| 7 | Mouse/keyboard | "Use your mouse and keyboard?" → Allow → macOS PostEvent prompt; after switching on, a chore ("open a new tab") works. **Record the result: this is the big unknown** |
-| 8 | Deny control | Don't allow → Auto, chores, `<keys>` all refuse with `CONTROL_DECLINED`; nothing moves |
-| 9 | Auto confirm | A job reaching a final-looking button asks first; "Don't" → not clicked; Stop / Esc Esc stops |
-| 10 | Page lane | "click the Unit 3 link" → act mode handles it; log shows `[page-lane] App Store copy`; no Accessibility API errors |
-| 11 | Saved sign-in | Auto refuses to type a vault password (no address); says so |
-| 12 | Dictation | Words paste into a text field and the Copy chip shows |
-| 13 | Open apps | "open Notes", "open google.com in Chrome" work (or record the sandbox deny) |
-| 14 | Network | Ask a question (Gemini/Claude), sign in to the Classmate account, tasks sync to iPhone/web |
+| 2 | No osascript | `log stream` and Activity Monitor show no `osascript`, `open`, `ps` or `tccutil` child at any point below |
+| 3 | Updates | Settings → Updates says "Updates come from the Mac App Store…"; nothing in `userData/updates` |
+| 4 | Permissions page | The "Not in the App Store version" box shows the five lines; no mouse/keyboard, Accessibility or page-address rows; "Turn on all" never opens the Accessibility pane |
+| 5 | No Auto anywhere | No Auto or Logins tab; Settings has no Auto rows; asking "can you open my class page and fill in the worksheet" gets advice, not an offer to do it |
+| 6 | Chore refused | Type "open a new tab" in the pill: the `pointerKeyboard` line shows; nothing moves |
+| 7 | AI consent | First question → "Send your questions to Google Gemini?" (or the AI picked). Don't allow → "Nothing was sent", and Console shows no request to that host. Allow → answers; no second ask. Switch AI → asked again for the new one |
+| 8 | Microphone | Prompt shows our text; "Hey Classmate" wakes with **no download** (models built in); deny/revoke handled |
+| 9 | Speech models | No `models/` folder appears in the container; Whisper runs natively (log `native ok`) on Apple Silicon, WASM on Intel |
+| 10 | Classmate Voice | Turn it on: ready at once (no download). ⌥⇧D, talk, ⌥⇧D → Copy chip + "Press ⌘V to paste it"; nothing is pasted for you; ⌘V pastes it |
+| 11 | Camera | Prompt shows our text; camera opens; deny/revoke handled |
+| 12 | Screen | "Look at my screen" asks for Screen Recording; after Quit & Reopen, it sees the screen |
+| 13 | Open apps and links | "open Notes" opens Notes; "open google.com in Chrome" opens it in the usual browser and says so; a saved link opens |
+| 14 | Network | Sign in to the Classmate account; tasks sync to iPhone/web |
 | 15 | Google OAuth | Connect Calendar → browser → back; events show. Then Classroom and Gmail |
-| 16 | Models | Download Whisper + Parakeet; files land in the container's `models/`; transcription runs natively (log `native ok`) on Apple Silicon, WASM on Intel |
-| 17 | Keychain | Add an API key; relaunch twice; no repeated Keychain prompt |
-| 18 | Login item | Off after onboarding unless toggled; toggle on → starts at next login; off → doesn't |
-| 19 | Tap Shift twice | Classmate Voice opens |
-| 20 | Export | Settings → Account → Export saves where you pick |
-| 21 | Quit | No Classmate process left running (2.4.5(iii)) |
-| 22 | Universal | `dist:mas` build installs and runs on one Apple Silicon and one Intel Mac (TestFlight) |
+| 16 | Keychain | Add an API key; relaunch twice; no repeated Keychain prompt |
+| 17 | Login item | Off after onboarding unless toggled; toggle on → starts at next login; off → doesn't |
+| 18 | Export | Settings → Account → Export saves where you pick |
+| 19 | Quit | No Classmate process left running (2.4.5(iii)) |
+| 20 | Universal | `dist:mas` build installs and runs on one Apple Silicon and one Intel Mac (TestFlight); voice works on both |
 
 ## App Store submission checklist
 
 - **Name / subtitle**: "Classmate" may be taken; have a fallback. Don't promise features that are off in this copy.
-- **Description**: describe Auto mode as what it is in this copy (it looks at the screen and clicks/types only on a job
-  you start, and asks before anything final). Don't mention page clicks, saved-password sign-in or self-update.
+- **Description**: no Auto mode, no "types for you", no page clicks, saved-password sign-in or self-update. Classmate
+  Voice "copies what you say, ready to paste".
 - **Icon**: `resources/icon-mac.png` → 1024×1024 in App Store Connect; the bundle icon is generated from it.
-- **Screenshots**: 16:10, from the MAS build (Home, Learn answer, Tasks, Auto mode with its confirmation card,
-  Permissions page).
+- **Screenshots**: 16:10, from the MAS build (Home, a Learn answer with a diagram, Tasks, Notes, a quiz, Classmate Voice).
 - **Category**: Education (already `public.app-category.education`).
 - **Age rating**: answer the questionnaire honestly; it's for students, it connects to AI chat and the open web.
 - **Privacy nutrition label**: from what the app really sends: account email (used to sign in), tasks/timer/switches
   (sync), questions, photos and screenshots to the AI provider the student picked (Anthropic or Google), Google data
   read on-device. Must match the privacy policy on the web app.
-- **Third-party AI**: Guideline 5.1.2 requires saying where personal data goes and getting permission; check its
-  current wording against the first-run flow before submitting.
-- **Usage strings**: microphone and camera as shipped. `NSAppleEventsUsageDescription` is kept (you asked to preserve
-  it), but this copy sends no Apple Events to browsers; if the reviewer asks, say it's for opening apps on request, or
-  remove it.
+- **Third-party AI**: the consent question (`src/shared/aiConsent.ts`) asks before the first request to each service.
+  Re-read Guideline 5.1.2(i)'s current wording against it before submitting; keep the copy in step with `buildContext`.
+- **Usage strings**: microphone and camera as shipped. `NSAppleEventsUsageDescription` is still in Info.plist (kept
+  from the DMG config), but this copy sends **no** Apple Events at all. A string for a permission the app never asks for
+  invites a question; remove it from the MAS Info.plist before submitting (a one-line `extendInfo` override in
+  `build/mas.cjs`) unless there's a reason to keep it.
 - **Account**: if sign-in is optional, say so. Account deletion is in-app (Settings → Account → Delete), which 5.1.1(v)
   requires.
-- **Demo account**: email-code sign-in can't be used by a reviewer without the inbox. Give them a reviewer account that
-  accepts a fixed code (built for review only, server-side), or state that every reviewed feature works without signing in.
-- **API keys**: if questions need the student's own key, the reviewer needs one, or a built-in key path. Decide which.
+- **Reviewer sign-in**: sign-in is an emailed code. Make a dedicated mailbox (for example a new Gmail account used only
+  for review), make the Classmate account with it, and put **that mailbox's login** in the review notes so the reviewer
+  reads the code there. No fixed-code shortcut on the server: a code that always works is a back door, for anyone who
+  finds it, for as long as it exists.
+- **Reviewer AI**: every answer needs the student's own Gemini or Anthropic key (the server option has no auth yet:
+  see `apps/web/src/app/api/chat/route.ts`). Give the reviewer a key in the notes: a **new** Gemini key on its own
+  Google Cloud project with a small daily quota and a budget alert, deleted after review. See blocker 3 for why this
+  is only a stopgap.
 - **Export compliance**: `ITSAppUsesNonExemptEncryption` is not set. Answer the question in App Store Connect
   (HTTPS plus local AES-GCM for secrets); set the key once you know the answer.
 
 ### App Review notes (draft)
 
-> Classmate is a study assistant for students. "Auto mode" can do on-screen steps the student asks for (for example,
-> open their class page and fill in a worksheet they started). It only acts on a job the student starts, after they
-> allow "Use your mouse and keyboard" in Classmate and the macOS Accessibility (event posting) switch. It asks the
-> student before any final step (submit, send, buy, delete, start a test) and never does those on its own. A visible
-> Stop control, Esc twice, and "Hey Classmate, stop" end it at once. It uses CGEventPost only; it does not use the
-> Accessibility API to read other apps and sends no Apple Events. To try it: Settings → Permissions → allow both, then
-> in the Classmate pill type "open a new tab". Microphone is for the "Hey Classmate" wake word (processed on the Mac),
-> camera for photographing paper homework when asked. Speech models are downloaded once as data files checked
-> against pinned SHA-256 hashes; no code is downloaded.
+> Classmate is a study assistant for students: ask questions by typing, speaking or showing a photo, and get answers
+> with diagrams, notes, quizzes and a task list with reminders. It does not control other apps: it never moves the
+> mouse or types into other apps. Before the first question goes to an AI service, Classmate asks permission and says
+> what is sent. To sign in, use [mailbox] / [password] to read the 6-digit code Classmate emails. To get answers, paste
+> this Gemini key in Settings → AI: [key]. Microphone is for the "Hey Classmate" wake word and Classmate Voice
+> (speech is recognised on the Mac with built-in models; nothing is downloaded after install), camera for photographing
+> paper homework when asked, Screen Recording only when the student says "look at my screen".
 
 ## App Review concerns (most to least likely)
 
-1. **2.4.5 / Accessibility for non-accessibility use**: Auto mode posts events to control other apps. Documented
-   rejections exist (forum 820594). Biggest risk; no engineering fix.
-2. **2.4.5(iv) / 2.5.2, downloaded resources that add functionality**: speech models are downloaded after install.
-   They're data (ONNX weights, pinned hashes), not code, but a reviewer may read them as adding voice features. Fallback:
-   ship the default models in the bundle (large .pkg).
-3. **"Controls other apps" isn't a sandbox use case at all**: Apple's archived App Sandbox Design Guide (quoted from
-   memory, not re-fetched) lists apps that control other apps among those unsuitable for sandboxing, and reviewers
-   still send developers to that guide (forum 763838).
-4. **AI-generated homework**: "Finish it" mode writing homework may raise academic-integrity questions in review or
-   age rating. The product rules (never submits on its own) help; say so in the notes.
-5. **Gmail restricted scope**: Google requires verification + CASA for production `gmail.readonly`, separate from Apple.
-6. **Reviewer access**: email-code sign-in and bring-your-own-key paths must work for the reviewer.
-7. **Spawning `osascript`**: allowed for a sandboxed child, but unusual; a reviewer or static check may flag it. A native
-   module calling `CGEventPost` directly would be cleaner (new native code, needs its own build and signing).
+1. **Bring-your-own-key AI (2.1, 3.1.1 adjacent)**: the app's core does nothing until the user pastes an API key from
+   Google or Anthropic, and Google's terms make Gemini keys 18+ while the app is for 14-18 year olds. A reviewer may
+   call that incomplete, and it's a real problem for students regardless of review. Fix: a Classmate-run AI path with
+   accounts and per-user limits (blocker 3).
+2. **AI-generated homework**: answers and notes can do homework; age rating and academic-integrity questions are
+   possible. Learn mode's explain-first rules help; say so if asked.
+3. **App size (954 MB of models)**: allowed, but large. If it matters, Whisper small.en could be dropped for base.en
+   (77 MB, more mistakes) at the cost of accuracy.
+4. **Gmail restricted scope**: Google requires verification + CASA for production `gmail.readonly`, separate from Apple.
+5. **Screen Recording**: asked only on "look at my screen"; reviewers sometimes question it. The usage is on request only.
+6. **Hands**: gone from this copy, so 2.4.5 accessibility misuse shouldn't come up. If a reviewer sees Auto mode on the
+   website, the answer is that it's only in the direct download.
 
 ## Remaining blockers
 
 1. Apple Developer credentials and a Mac to sign on. Without them, nothing past "it packages" can be proven.
-2. The PostEvent question (test 7) on a real sandboxed build, then App Review's answer about Auto mode. If both go the
-   wrong way, the App Store copy can't have Auto mode's hands.
-3. Decisions for you: reviewer sign-in and API-key path, encryption answer, whether to bundle the speech models.
-   (Bundle ID is decided: shared `app.classmate.desktop`.)
-4. CI: the workflow doesn't build MAS (it would need the certificates as secrets). `npm run pack:mas -- --arm64` can run
-   on Linux as a packaging smoke test if you want one added.
+2. Run the test checklist on a signed `dist:mas:dev` build, especially 2 (no osascript), 7 (AI consent), 9-10 (built-in
+   models) and 20 (universal).
+3. **AI for students without a key.** Today every answer needs the user's own key, and the server path has no auth.
+   The real fix is a Classmate AI route behind the existing Classmate account (session token check, per-user daily
+   limits in Postgres, the model key only on the server). That's a backend project with its own privacy-policy change;
+   not started. Until then, review runs on a throwaway key.
+4. Decisions for you: the reviewer mailbox, the export-compliance answer, removing `NSAppleEventsUsageDescription` from
+   the MAS build. (Bundle ID is decided: shared `app.classmate.desktop`.)
+5. CI doesn't build MAS (it would need certificates). `npm run pack:mas -- --arm64` works on Linux as a packaging smoke
+   test if you want one added.

@@ -60,6 +60,9 @@ test('mas entitlements: sandboxed, minimal, no hardened-runtime or Apple Events 
 test('mas scripts: separate commands, existing ones untouched', () => {
   assert.match(pkg.scripts['dist:mas:dev'], /--mac mas-dev .*--config build\/mas\.cjs/);
   assert.match(pkg.scripts['dist:mas'], /--mac mas --universal .*--config build\/mas\.cjs/);
+  // Signed App Store builds fetch (and hash-check) the built-in speech models first.
+  assert.match(pkg.scripts['dist:mas'], /^node scripts\/fetch-store-models\.mts && /);
+  assert.match(pkg.scripts['dist:mas:dev'], /^node scripts\/fetch-store-models\.mts && /);
   assert.equal(pkg.scripts['dist:mac'], 'npm run build && electron-builder --mac');
   assert.equal(pkg.scripts['dist:mac:unsigned'], 'npm run build && electron-builder --mac --publish never --config build/unsigned.cjs');
 });

@@ -2,9 +2,8 @@
 // front app through NSWorkspace. Needs Accessibility (System Settings → Privacy & Security → Accessibility) for
 // Classmate, and Automation only for reading the browser tab's URL. Coordinates are in points (Electron's DIP on macOS).
 //
-// Mac App Store copy (shared/distribution.ts): the App Sandbox blocks Apple Events to other apps and the Accessibility
-// API on other apps, so browserTab() and focusProbe() answer null without trying. Posting mouse and keyboard events
-// needs the PostEvent privilege instead of full Accessibility there: postEventAccess() checks and asks for it.
+// Never used by the Mac App Store copy: hands/index.ts gives it hands/store.ts (no hands, no osascript). The gates
+// below (browserTab, focusProbe, ~/Applications) stay as a second lock.
 import { existsSync } from 'node:fs';
 import { forMac } from '../../shared/keys.ts';
 import type { Combo } from '../../shared/keys.ts';
@@ -117,23 +116,6 @@ function run() {
   var settable = $.AXUIElementIsAttributeSettable(el, $('AXValue'), st) === 0 && !!st[0];
   return JSON.stringify({ role: str('AXRole'), subrole: str('AXSubrole'), hasSelection: hasSel, valueSettable: settable });
 }`;
-
-// The PostEvent privilege (CGPreflightPostEventAccess / CGRequestPostEventAccess, macOS 10.15+): what CGEventPost
-// needs. A sandboxed app can hold it (Apple DTS, developer.apple.com/forums/thread/820594); System Settings lists it
-// under Privacy & Security → Accessibility. Asked from the same osascript child the events are posted from, which
-// macOS attributes to Classmate. Answers 'true' / 'false'.
-const POST_EVENT = `
-ObjC.import('CoreGraphics');
-function run(argv) { return String(argv[0] === 'ask' ? !!$.CGRequestPostEventAccess() : !!$.CGPreflightPostEventAccess()); }`;
-
-/** May Classmate post mouse and keyboard events? ask = show macOS's prompt (it opens System Settings). False on any error. */
-export async function postEventAccess(ask: boolean): Promise<boolean> {
-  try {
-    return (await run('osascript', ['-l', 'JavaScript', '-e', POST_EVENT, ask ? 'ask' : 'check'], 4000)) === 'true';
-  } catch {
-    return false;
-  }
-}
 
 /** macOS virtual key codes (ANSI layout) for keys a shortcut can name. */
 export const MAC_KEYCODES: Record<string, number> = {
