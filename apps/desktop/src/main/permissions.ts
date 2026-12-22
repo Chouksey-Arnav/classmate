@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { getState, update } from './store.ts';
 import { can, isMas } from './distribution.ts';
 import { NO_HANDS_REASON } from './hands/store.ts';
+import { checkHands } from './handsCheck.ts';
 
 /** Can Classmate's clicks and key presses reach other apps? Accessibility (AXIsProcessTrusted). The App Store copy
  *  has no hands, so it's always no there and macOS is never asked. ask = show macOS's own prompt when it's off. */
@@ -214,7 +215,11 @@ export async function handsMissing(): Promise<string | null> {
   if (process.platform !== 'darwin') return null;
   const s = await permissionStatusLive();
   const off = [s.accessibility !== 'granted' && 'Accessibility (so it can click and type)', s.screen !== 'granted' && 'Screen & System Audio Recording (so it can see your screen)'].filter(Boolean);
-  if (!off.length) return null;
+  if (!off.length) {
+    // On in the list isn't proof: an older copy's switch looks on while macOS drops every click. Check for real.
+    const c = await checkHands();
+    return c.state === 'stale' ? HANDS_STALE : null;
+  }
   return `Auto mode needs ${off.join(' and ')}. I opened Settings → Permissions: click Turn on and switch Classmate on in System Settings. Already on there? Restart Classmate once (Home has a button), and it'll pick it up.`;
 }
 
@@ -303,9 +308,15 @@ export async function helpWithAccessibility(onOn?: () => void): Promise<void> {
   axWatch = w;
 }
 
-/** The yes to use the mouse and keyboard, and Accessibility: all a page click needs (no Screen Recording, no model). */
-export async function pageHandsMissing(): Promise<'control' | 'accessibility' | null> {
+/** The yes to use the mouse and keyboard, and Accessibility: all a page click needs (no Screen Recording, no model).
+ *  'stale': listed on, but macOS drops Classmate's input (checked by really moving the pointer a few points). */
+export async function pageHandsMissing(): Promise<'control' | 'accessibility' | 'stale' | null> {
   if (!(await askForControl())) return 'control';
-  if (process.platform === 'darwin' && !(await handsTrusted(false))) return 'accessibility';
-  return null;
+  if (process.platform !== 'darwin') return null;
+  if (!(await handsTrusted(false))) return 'accessibility';
+  return (await checkHands()).state === 'stale' ? 'stale' : null;
 }
+
+/** Accessibility is listed on, but macOS throws Classmate's clicks and keys away (checkHands). */
+export const HANDS_STALE =
+  'Accessibility is switched on for Classmate in System Settings, but macOS is still ignoring its clicks and keys (it’s holding the switch for an older copy of Classmate). I opened Settings → Permissions: click Fix it next to Accessibility, then switch Classmate on again in the window that opens.';

@@ -42,10 +42,11 @@ import { pageAsk, type PageAsk } from '../shared/pageAsk.ts';
 import { ACCESSIBILITY_OFF, pageLane } from './pageLane.ts';
 import { pageLastProblem, readBrowserPage } from './hands/page.ts';
 import { handsSelftest } from './handsSelftest.ts';
+import { checkHands } from './handsCheck.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
-import { CONTROL_DECLINED, helpWithAccessibility, pageHandsMissing, handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
+import { CONTROL_DECLINED, HANDS_STALE, helpWithAccessibility, pageHandsMissing, handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
@@ -440,6 +441,10 @@ async function runPageLane(task: string, ask: PageAsk): Promise<string | null> {
   if (missing === 'accessibility') {
     void helpWithAccessibility(retry);
     throw new ClassmateError(ACCESSIBILITY_OFF);
+  }
+  if (missing === 'stale') {
+    openAppTab('settings:permissions');
+    throw new ClassmateError(HANDS_STALE);
   }
   for (const a of agents.values()) a.stop(); // one pair of hands at a time
   const front = await getHands().frontApp().catch(() => null);
@@ -1385,15 +1390,19 @@ function registerIpc() {
     if (process.platform !== 'darwin') return { ok: true, line: 'Clicking on web pages without the mouse is Mac only for now; Auto mode uses the screen here.' };
     const store = capabilityOf('pageAccessibility');
     if (store.state === 'unavailable') return { ok: false, line: store.reason };
-    if (!systemPreferences.isTrustedAccessibilityClient(false)) return { ok: false, fix: 'accessibility', line: 'Accessibility is off for Classmate, so macOS ignores its clicks. Click Turn on next to Accessibility above.' };
+    // First the real thing: does a pointer event Classmate posts reach the screen? (Moves the pointer a few points.)
+    const hands = await checkHands();
+    console.log(`[permissions] hands test: ${hands.state}${hands.detail ? ` (${hands.detail})` : ''}`);
+    if (hands.state === 'off') return { ok: false, fix: 'accessibility', line: 'Accessibility is off for Classmate, so macOS ignores its clicks and typing. Click Turn on next to Accessibility above.' };
+    if (hands.state === 'stale') return { ok: false, fix: 'accessibility-stale', line: 'Accessibility shows on, but macOS is still ignoring Classmate’s clicks and typing (it’s holding the switch for an older copy of Classmate). Click Fix it to clear the old switch, then switch Classmate on again in the window that opens.' };
     const r = await readBrowserPage();
     if ('page' in r) {
       const n = r.page.controls.filter((c) => c.role === 'link' || c.role === 'button').length;
-      return { ok: true, line: `Works. Read “${(r.page.title || r.page.url).slice(0, 70)}” in ${r.page.app}: ${n} links and buttons in ${(r.page.ms / 1000).toFixed(1)} s. Saying “click …” will press them.` };
+      return { ok: true, line: `Works. The mouse and keyboard reach your apps, and Classmate read “${(r.page.title || r.page.url).slice(0, 70)}” in ${r.page.app}: ${n} links and buttons in ${(r.page.ms / 1000).toFixed(1)} s. Saying “click …” will press them.` };
     }
     console.warn(`[permissions] page test: ${r.error} ${pageLastProblem}`);
     if (r.error === 'no-accessibility') return { ok: false, fix: 'accessibility-stale', line: 'Accessibility shows on, but macOS is holding it for an older copy of Classmate, so clicks are ignored. Click Fix it to clear the old switch, then switch Classmate on again in the window that opens.' };
-    if (r.error === 'no-browser') return { ok: false, line: 'No browser is open. Open Chrome or Safari on any web page, then test again.' };
+    if (r.error === 'no-browser') return { ok: true, line: 'The mouse and keyboard reach your apps. To test clicking on a page too, open Chrome or Safari on any web page, then test again.' };
     if (r.error === 'no-page') return { ok: false, line: `Couldn’t find a web page in the browser. Click once inside the page (not the address bar), then test again.${pageLastProblem ? ` Details: ${pageLastProblem}.` : ''}` };
     return { ok: false, line: `Reading the page failed${pageLastProblem ? `: ${pageLastProblem}` : ''}. Try again with the browser in front.` };
   });

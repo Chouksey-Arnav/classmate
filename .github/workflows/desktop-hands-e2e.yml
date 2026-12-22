@@ -16,7 +16,9 @@ on:
   workflow_dispatch:
 jobs:
   e2e:
-    runs-on: macos-15
+    # Intel: GitHub's Apple Silicon runners are often out of capacity (jobs sit queued). Accessibility, signing and
+    # input work the same on both kinds of Mac.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
       run:
@@ -35,11 +37,11 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: sw_vers && csrutil status || true
       - run: npm ci --no-audit --no-fund
-      - name: Build Classmate.app (Apple Silicon, ad-hoc signed like the release)
-        run: npm run build && npx electron-builder --mac dir --arm64 --publish never --config build/unsigned.cjs
+      - name: Build Classmate.app (Intel, ad-hoc signed like the release)
+        run: npm run build && npx electron-builder --mac dir --x64 --publish never --config build/unsigned.cjs
       - name: Install it in /Applications
         run: |
-          ditto dist/mac-arm64/Classmate.app "$APP"
+          ditto dist/mac/Classmate.app "$APP"
           codesign -dvv -r- "$APP" 2>&1 | grep -E 'Identifier|CDHash|designated|Signature' || true
       - name: Start the test page and a browser
         run: |
