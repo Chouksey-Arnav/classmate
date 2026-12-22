@@ -68,11 +68,21 @@ export const KEYBOARD = `
 ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 function run(argv) {
   var c = JSON.parse(argv[0]);
-  var src = $.CGEventSourceCreate($.kCGEventSourceStateHIDSystemState);
+  // A private event source: Classmate's key presses never change the keyboard state macOS keeps for the student's
+  // own keys. With the shared (HID system) source, a shortcut's Command flag stayed latched after it was pressed:
+  // the next typed letters arrived as Command shortcuts in Chrome, a click became Command-click (a link opening in a
+  // background tab instead of the page), and Classmate Voice's Shift double tap stopped being seen. Found on a real
+  // Mac by .github/workflows/desktop-hands-e2e.yml and the taps smoke test.
+  var src = $.CGEventSourceCreate($.kCGEventSourceStatePrivate === undefined ? -1 : $.kCGEventSourceStatePrivate);
+  // A shortcut is pressed like a person does it: modifier keys down, the key, modifier keys up.
+  var MODS = [[0x100000, 55], [0x20000, 56], [0x80000, 58], [0x40000, 59]]; // Command, Shift, Option, Control
+  function post(code, down, flags) { var e = $.CGEventCreateKeyboardEvent(src, code, down); $.CGEventSetFlags(e, flags); $.CGEventPost($.kCGHIDEventTap, e); }
   function tap(code, flags) {
-    var d = $.CGEventCreateKeyboardEvent(src, code, true), u = $.CGEventCreateKeyboardEvent(src, code, false);
-    $.CGEventSetFlags(d, flags || 0); $.CGEventSetFlags(u, flags || 0);
-    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
+    flags = flags || 0;
+    var held = 0, m;
+    for (m = 0; m < MODS.length; m++) if (flags & MODS[m][0]) { held |= MODS[m][0]; post(MODS[m][1], true, held); }
+    post(code, true, flags); post(code, false, flags);
+    for (m = MODS.length - 1; m >= 0; m--) if (flags & MODS[m][0]) { held &= ~MODS[m][0]; post(MODS[m][1], false, held); }
   }
   if (c.op === 'front') { var a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? ObjC.unwrap(a.localizedName) : ''; }
   if (c.op === 'key') { for (var r = 0; r < (c.repeat || 1); r++) { tap(c.code, c.flags); delay(0.012); } return 'ok'; }

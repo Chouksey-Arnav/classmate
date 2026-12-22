@@ -32,10 +32,11 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Classmate hand
  const layout = () => fetch('/layout?b=' + B, { method: 'POST', body: JSON.stringify({ next: box('next'), button: box('button'), field: box('field'), drag: box('drag'),
    window: { screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight, dpr: devicePixelRatio } }) }).catch(() => {});
  addEventListener('load', () => setTimeout(layout, 300));
- document.getElementById('button').addEventListener('click', (e) => send('click', { trusted: e.isTrusted, x: e.screenX, y: e.screenY, detail: e.detail }));
+ document.getElementById('button').addEventListener('click', (e) => send('click', { trusted: e.isTrusted, x: e.screenX, y: e.screenY, detail: e.detail, meta: e.metaKey }));
  document.getElementById('field').addEventListener('input', (e) => send('input', { value: e.target.value, trusted: e.isTrusted }));
  document.getElementById('field').addEventListener('focus', (e) => send('focus', {}));
- addEventListener('keydown', (e) => { if (e.metaKey) send('shortcut', { key: e.key, trusted: e.isTrusted }); });
+ addEventListener('keydown', (e) => { if (e.metaKey) send('shortcut', { key: e.key, trusted: e.isTrusted }); if (e.key === 'Tab') send('tab', { meta: e.metaKey, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey }); });
+ addEventListener('click', (e) => { if (e.target.id !== 'button') send('anyclick', { meta: e.metaKey, id: e.target.id || e.target.tagName }); }, true);
  const d = document.getElementById('drag'); let start = null, moves = 0;
  d.addEventListener('mousedown', (e) => { start = { x: e.screenX, y: e.screenY }; moves = 0; send('dragstart', { x: e.screenX, y: e.screenY, trusted: e.isTrusted }); });
  addEventListener('mousemove', (e) => { if (start && e.buttons) { moves++; d.style.left = (e.screenX - start.x) + 'px'; } });

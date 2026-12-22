@@ -102,6 +102,13 @@ export async function handsSelftest(outFile: string, base: string, browsers: str
       await sleep(250);
       return null;
     });
+    // 3b. A plain key after those shortcuts: it must arrive with no Command held (a latched modifier turns typing into
+    // shortcuts and clicks into Command-clicks).
+    await step(`${b}: plain key after shortcuts`, async () => {
+      await hands.key(parseCombo('Tab'));
+      await sleep(250);
+      return null;
+    });
     // 4. Drag a box 180 points right.
     await step(`${b}: drag`, async () => {
       const r = layout!.drag;

@@ -30,6 +30,8 @@ for (const b of ['safari', 'chrome']) {
     ['typing reached the field', of('input').some((e) => String(e.value).includes('Hello from Classmate 123')), `last value "${lastInput}"`],
     ['the clipboard was put back after typing', result.steps.some((s: { name: string; ok: boolean; result?: { clipboardRestored?: boolean } }) => s.name === `${b}: click a field and type` && s.ok && s.result?.clipboardRestored === true), ''],
     ['cmd+A then typing replaced the text', lastInput === 'replaced', `last value "${lastInput}"`],
+    ['a plain key after shortcuts has no modifier stuck on', of('tab').length > 0 && of('tab').every((e) => !e.meta && !e.shift && !e.alt && !e.ctrl), JSON.stringify(of('tab'))],
+    ['no click arrived as a Command-click', of('click').every((e) => !e.meta) && of('anyclick').every((e) => !e.meta), ''],
     ['drag moved the box', of('dragend').some((e) => e.dx >= 150 && e.moves > 3), JSON.stringify(of('dragend').at(-1) ?? null)],
     ['scroll wheel scrolled the page', of('scroll').some((e) => e.y > 0), JSON.stringify(of('scroll').at(-1) ?? null)],
     ['link pressed through the page tree', of('nav').length >= 1, `${of('nav').length} page loads`],
