@@ -12,8 +12,7 @@ test('every macOS hands script parses as JavaScript', () => {
   }
 });
 
-test('the typing script never splits text on a real line break inside a string', () => {
-  // '\\n' in the template is the two characters \ n, which the script compares against a newline.
-  assert.match(KEYBOARD, /t\[i\] === '\\n'/);
-  assert.match(KEYBOARD, /\[\\uD800-\\uDBFF\]/);
+test('the typing script compares against newline and tab escapes, not real line breaks inside a string', () => {
+  assert.match(KEYBOARD, /part === '\\n'/);
+  assert.match(KEYBOARD, /split\(\/\(\\n\|\\t\)\/\)/);
 });

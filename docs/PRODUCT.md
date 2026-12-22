@@ -542,3 +542,30 @@ screen"), so a click quietly turned into a slow screenshot run or nothing.
   trusted, its page helper not): says so and points at Fix it. Settings → Permissions has **Test clicking on a web
   page**, which reads the open tab and reports what's in the way. Reading the page needs only Accessibility: no
   Automation switch, and no Chrome "Allow JavaScript from Apple Events".
+
+## The installed app's mouse and keyboard, tested on a real Mac; typing fixed (Dec 22, 2026)
+The student said Auto opened tabs but couldn't click, move through links, drag or type. Instead of guessing, a new
+workflow (`.github/workflows/desktop-hands-e2e.yml`) installs the built Classmate.app, starts it with `open` like a
+student does (so macOS judges Classmate itself, not a trusted terminal), and has a local test page report every click,
+keystroke, drag and scroll it receives. It runs three times: Accessibility off, on, and on after an update.
+- **What it found.** With Accessibility on, pointer clicks, drags, the scroll wheel, link presses through the page tree
+  and pointer clicks on a link's box all reach the page, in Safari and Chrome, and the switch survives an update (same
+  signing, new code hash). With it off, nothing reaches the page. **Typing was broken on every Mac:** the text set with
+  `CGEventKeyboardSetUnicodeString` arrived empty (JXA can't pass it a UniChar buffer), so each 16-character chunk typed
+  key code 0, an "a"; Chrome even read it as Command-A. Text is now sent as key events that carry their characters,
+  with no modifier flags (`hands/mac.ts`), and every hands script must parse in `npm test`.
+- **macOS dropping input is checked for real** (`main/handsCheck.ts`): the pointer is moved a few points and read back.
+  Off → "turn on Accessibility"; listed on but dropped (an older copy's switch) → Fix it, before an Auto run starts and
+  in Settings → Permissions → **Test the mouse and keyboard**, instead of after two clicks that went nowhere.
+- **Clicks work on sites that ignore AXPress**: the press falls back to a real pointer click on the same control's box
+  from the page tree, after scrolling it into view, with the landing check (`main/pageClick.ts`). Never clicked twice.
+- **"Type photosynthesis into the search box"** types the student's own short words into the box they named, with no
+  model (`pageAsk.ts` `type`). Never into a password field, never more than 80 characters, never "my answer" or "the
+  essay", and never Enter: nothing is sent or submitted.
+- **One list of what's missing.** Settings → Permissions starts with the mouse-and-keyboard checklist (your OK,
+  Accessibility, Screen Recording for Auto, reading the page address for sign-ins) and opens right after the student
+  says yes if macOS still has switches to flip. Clicking needs only Accessibility; Automation (per browser) is only for
+  checking a sign-in page's address.
+- **App Store:** this all works in the direct download (DMG) only. The Mac App Store copy has no hands (Dec 19, see
+  `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
+  for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
