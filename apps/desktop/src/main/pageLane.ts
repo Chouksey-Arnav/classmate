@@ -80,7 +80,13 @@ async function readFront(frontApp: string | null): Promise<{ page: PageSnapshot 
       browser = open[response];
     } else if (open.length === 1) browser = open[0];
   }
-  const r = await readBrowserPage(browser);
+  let r = await readBrowserPage(browser);
+  if (!('page' in r) && r.error === 'no-page') {
+    // A tab that just opened: Chrome builds its page tree only once asked, which can take a couple of seconds (seen
+    // on a real Mac: the first read finds no page, a read a moment later does). One more look before giving up.
+    await sleep(1500);
+    r = await readBrowserPage(browser);
+  }
   if ('page' in r) return r;
   if (r.error === 'no-accessibility') {
     // Classmate itself is trusted but the helper that walks the page isn't: the switch is on for an older build.

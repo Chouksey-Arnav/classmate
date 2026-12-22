@@ -44,8 +44,9 @@ const VARIANTS: Record<string, string> = {
 };
 
 const h = macHands();
-const layoutOf = (b: string) => readFileSync(events, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === 'layout' && e.b === b).at(-1);
-const lastInput = (b: string, since: number) => readFileSync(events, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.b === b && e.type === 'input' && e.t >= since).at(-1)?.value ?? '';
+const read = () => { try { return readFileSync(events, 'utf8'); } catch { return ''; } };
+const layoutOf = (b: string) => read().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === 'layout' && e.b === b).at(-1);
+const lastInput = (b: string, since: number) => read().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.b === b && e.type === 'input' && e.t >= since).at(-1)?.value ?? '';
 
 for (const [browser, b] of [['Safari', 'vsafari'], ['Google Chrome', 'vchrome']] as const) {
   await new Promise((r) => execFile('open', ['-a', browser, `http://127.0.0.1:8765/?b=${b}`], () => r(null)));

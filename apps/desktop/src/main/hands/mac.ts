@@ -77,15 +77,24 @@ function run(argv) {
   if (c.op === 'front') { var a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? ObjC.unwrap(a.localizedName) : ''; }
   if (c.op === 'key') { for (var r = 0; r < (c.repeat || 1); r++) { tap(c.code, c.flags); delay(0.012); } return 'ok'; }
   if (c.op === 'type') {
+    // Text goes as key events that carry the characters themselves. They're built as NSEvents (keyEventWithType…
+    // characters:), whose strings JXA passes fine, and posted as their CGEvents. The older way set the text with
+    // CGEventKeyboardSetUnicodeString, but JXA can't hand it a UniChar buffer: the text arrived empty and each chunk
+    // typed key code 0, an "a" (checked on a real Mac by .github/workflows/desktop-hands-e2e.yml). Modifier flags are
+    // 0, so a Command or Shift still held by an earlier shortcut can't turn letters into shortcuts.
+    function chars(s, down) {
+      return $.NSEvent.keyEventWithTypeLocationModifierFlagsTimestampWindowNumberContextCharactersCharactersIgnoringModifiersIsARepeatKeyCode(
+        down ? $.NSEventTypeKeyDown : $.NSEventTypeKeyUp, $.NSMakePoint(0, 0), 0, 0, 0, $(), $(s), $(s), false, 0);
+    }
     var t = c.text;
     for (var i = 0; i < t.length; ) {
-      if (t[i] === '\\n') { tap(36, 0); i++; delay(0.02); continue; }
-      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\\n') j++;
-      if (j < t.length && j - i > 1 && /[\\uD800-\\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
+      if (t[i] === '\n') { tap(36, 0); i++; delay(0.02); continue; }
+      if (t[i] === '\t') { tap(48, 0); i++; delay(0.02); continue; }
+      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\n' && t[j] !== '\t') j++;
+      if (j < t.length && j - i > 1 && /[\uD800-\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
       var chunk = t.slice(i, j);
-      var d = $.CGEventCreateKeyboardEvent(src, 0, true), u = $.CGEventCreateKeyboardEvent(src, 0, false);
-      $.CGEventKeyboardSetUnicodeString(d, chunk.length, chunk); $.CGEventKeyboardSetUnicodeString(u, chunk.length, chunk);
-      $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
+      $.CGEventPost($.kCGHIDEventTap, chars(chunk, true).CGEvent);
+      $.CGEventPost($.kCGHIDEventTap, chars(chunk, false).CGEvent);
       i = j; delay(c.delay || 0.008);
     }
     return 'ok';
