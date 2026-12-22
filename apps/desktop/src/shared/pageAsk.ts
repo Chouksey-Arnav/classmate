@@ -135,7 +135,8 @@ export function pickField(p: PageSnapshot, ask: Extract<PageAsk, { kind: 'type' 
     .filter((x) => x.s >= 0 && x.s < 3)
     .sort((a, b) => a.s - b.s || a.c.n - b.c.n);
   if (!ranked.length) {
-    if (pool.length === 1 && /^(?:search|text|the)$/i.test(ask.field)) return { control: pool[0], sure: true };
+    // Only a box with no name at all: a lone "Email" box is not the search box they asked for.
+    if (pool.length === 1 && !pool[0].label.trim() && /^(?:search|text|the)$/i.test(ask.field)) return { control: pool[0], sure: true };
     return { none: `No box on this page is called “${ask.field.slice(0, 60)}”.` };
   }
   const tied = ranked.filter((x) => x.s === ranked[0].s);

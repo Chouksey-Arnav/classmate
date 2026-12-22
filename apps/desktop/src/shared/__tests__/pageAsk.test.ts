@@ -99,4 +99,8 @@ test('pickField: finds the box by name, skips password fields, asks when two mat
   const two: PageSnapshot = { ...PAGE, controls: [{ n: 1, role: 'field', label: 'Email' }, { n: 2, role: 'field', label: 'Email' }, { n: 3, role: 'field', label: 'Password (password field)', secret: true }] };
   assert.ok('unsure' in pickField(two, { kind: 'type', text: 'x', field: 'email' }));
   assert.ok('none' in pickField(two, { kind: 'type', text: 'x', field: 'password' }));
+  // One box on the page: used for "search" only when it has no name.
+  const lone = (label: string): PageSnapshot => ({ ...PAGE, controls: [{ n: 1, role: 'field', label }] });
+  assert.ok('control' in pickField(lone(''), { kind: 'type', text: 'x', field: 'search' }));
+  assert.ok('none' in pickField(lone('Email'), { kind: 'type', text: 'x', field: 'search' }));
 });
