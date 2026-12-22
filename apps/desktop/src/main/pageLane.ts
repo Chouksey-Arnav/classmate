@@ -13,7 +13,7 @@ import { app, clipboard, dialog, systemPreferences } from 'electron';
 import { isBrowser } from '../shared/chores.ts';
 import { pickControl, type PageAsk } from '../shared/pageAsk.ts';
 import { copiedLine, passageFor, riskyClick, type PageControl, type PageSnapshot } from '../shared/pageRead.ts';
-import { pageLastProblem, pressOnPage, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
+import { pageLastProblem, pressOrClick, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
 import { capabilityOf } from './distribution.ts';
 
 export type LaneResult = { done: string } | { fallback: string } | { problem: string; fix: 'accessibility' | 'accessibility-stale' };
@@ -121,7 +121,7 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     page = again.page;
   }
   const t0 = Date.now();
-  let r = await pressOnPage(c.n, c.label, page.app);
+  let r = await pressOrClick(c.n, c.label, page.app);
   if (!r.ok && r.error === 'moved') {
     // The page changed between the read and the press (it was still loading): read once more and find it again.
     const again = await readFront(page.app);
@@ -133,12 +133,12 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     c = pick.control;
     // A different control now, and one that needs a yes: don't ask twice in a row on a page that keeps moving.
     if ((c.label !== before.label || c.url !== before.url) && (!(c.label || '').trim() || riskyClick(c.label))) return { done: `The page changed, so I didn’t click “${nameOf(c)}”. Ask again if you still want it` };
-    r = await pressOnPage(c.n, c.label, page.app);
+    r = await pressOrClick(c.n, c.label, page.app);
   }
   if (!r.ok) {
-    if (r.error === 'no-accessibility') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
+    if (r.error === 'no-accessibility' || r.error === 'pointer-dropped') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
     return { fallback: `press: ${r.error}${pageLastProblem ? ` (${pageLastProblem})` : ''}` };
   }
-  console.log(`[page-lane] pressed [${c.n}] “${nameOf(c)}” in ${Date.now() - t0} ms`);
+  console.log(`[page-lane] pressed [${c.n}] “${nameOf(c)}” by ${r.by ?? 'accessibility'} in ${Date.now() - t0} ms`);
   return { done: `Clicked “${nameOf(c).slice(0, 80)}”${host(page.url) ? ` on ${host(page.url)}` : ''}` };
 }

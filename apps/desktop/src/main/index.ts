@@ -41,6 +41,7 @@ import { pageOpenedLine, pageToOpen, type PageOpen } from '../shared/openNow.ts'
 import { pageAsk, type PageAsk } from '../shared/pageAsk.ts';
 import { ACCESSIBILITY_OFF, pageLane } from './pageLane.ts';
 import { pageLastProblem, readBrowserPage } from './hands/page.ts';
+import { handsSelftest } from './handsSelftest.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
@@ -1776,6 +1777,13 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.whenReady().then(async () => {
   loadStore();
+  if (process.env.CLASSMATE_HANDS_SELFTEST && process.platform === 'darwin') {
+    // The real-Mac end-to-end test of the hands (.github/workflows/desktop-hands-e2e.yml): no windows, run, quit.
+    const browsers = (process.env.CLASSMATE_HANDS_SELFTEST_BROWSERS || 'Safari').split(',').map((s) => s.trim()).filter(Boolean);
+    await handsSelftest(process.env.CLASSMATE_HANDS_SELFTEST, process.env.CLASSMATE_HANDS_SELFTEST_URL || 'http://127.0.0.1:8765', browsers).catch((e) => console.error('[hands-selftest]', e));
+    app.exit(0);
+    return;
+  }
   initBrowsersAsked(getState().settings.browsersAsked, (v) => update((s) => void (s.settings.browsersAsked = v)));
   await initSecrets();
   serveModel();

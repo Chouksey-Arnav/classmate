@@ -1,0 +1,124 @@
+# The installed Classmate app driving a real browser on a real Mac, checked by what the web page itself saw.
+#
+# desktop-hands.yml runs the hands scripts from a terminal, which macOS trusts on GitHub's runners. This one installs
+# the built Classmate.app in /Applications and starts it with `open`, like a student does, so macOS judges Classmate
+# itself: its signature, its Accessibility switch, and the osascript helpers it starts. Three runs:
+#   1. Accessibility off for Classmate: the app's own check must say "off" (and the page shows what got through).
+#   2. Accessibility on (written to the system's permission list the way System Settings does): click, type, keyboard
+#      shortcut, drag, scroll and link presses must all reach the page, in Safari and Chrome.
+#   3. The same switch after an update (a new build signed the same way, as the updater installs it): all must still work.
+# The page (scripts/hands-e2e/server.py) reports every click, keystroke, drag and scroll to a local server; the app
+# writes what it did to a file (src/main/handsSelftest.ts); scripts/hands-e2e/check.mts compares the two.
+name: Desktop hands end to end (macOS)
+on:
+  push:
+    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/main/handsSelftest.ts', 'apps/desktop/src/main/handsCheck.ts', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/scripts/hands-e2e/**', 'apps/desktop/build/unsigned.cjs', '.github/workflows/desktop-hands-e2e.yml']
+  workflow_dispatch:
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/desktop
+    env:
+      APP: /Applications/Classmate.app
+      TCC: /Library/Application Support/com.apple.TCC/TCC.db
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CSC_FOR_PULL_REQUEST: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: sw_vers && csrutil status || true
+      - run: npm ci --no-audit --no-fund
+      - name: Build Classmate.app (Apple Silicon, ad-hoc signed like the release)
+        run: npm run build && npx electron-builder --mac dir --arm64 --publish never --config build/unsigned.cjs
+      - name: Install it in /Applications
+        run: |
+          ditto dist/mac-arm64/Classmate.app "$APP"
+          codesign -dvv -r- "$APP" 2>&1 | grep -E 'Identifier|CDHash|designated|Signature' || true
+      - name: Start the test page and a browser
+        run: |
+          python3 scripts/hands-e2e/server.py /tmp/events.jsonl > /tmp/server.log 2>&1 &
+          sleep 1 && curl -sf http://127.0.0.1:8765/ > /dev/null && echo "page up"
+          # Chrome: a fresh profile and no first-run screens, or it can start with no window on a new runner.
+          if [ -d "/Applications/Google Chrome.app" ]; then
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --user-data-dir=/tmp/cm-chrome about:blank > /dev/null 2>&1 &
+            sleep 6
+          fi
+          cat > /tmp/run-classmate.sh <<'EOS'
+          #!/bin/bash
+          # Starts the installed app with `open` (so macOS judges Classmate itself) and waits for its result file.
+          set -u
+          out=$1
+          rm -f "$out" /tmp/events.jsonl /tmp/classmate.out /tmp/classmate.err
+          browsers="Safari"; [ -d "/Applications/Google Chrome.app" ] && browsers="Safari,Google Chrome"
+          launchctl setenv CLASSMATE_HANDS_SELFTEST "$out"
+          launchctl setenv CLASSMATE_HANDS_SELFTEST_URL http://127.0.0.1:8765
+          launchctl setenv CLASSMATE_HANDS_SELFTEST_BROWSERS "$browsers"
+          open -n -W --stdout /tmp/classmate.out --stderr /tmp/classmate.err \
+            --env CLASSMATE_HANDS_SELFTEST="$out" --env CLASSMATE_HANDS_SELFTEST_URL=http://127.0.0.1:8765 \
+            --env CLASSMATE_HANDS_SELFTEST_BROWSERS="$browsers" "$APP" &
+          for i in $(seq 1 240); do
+            if [ -f "$out" ] && grep -q finishedAt "$out"; then break; fi
+            sleep 1
+          done
+          sleep 2
+          launchctl unsetenv CLASSMATE_HANDS_SELFTEST; launchctl unsetenv CLASSMATE_HANDS_SELFTEST_URL; launchctl unsetenv CLASSMATE_HANDS_SELFTEST_BROWSERS
+          pkill -x Classmate || true
+          echo "--- app log"; tail -40 /tmp/classmate.out /tmp/classmate.err 2>/dev/null || true
+          echo "--- page events"; cat /tmp/events.jsonl 2>/dev/null | grep -v '"layout"' | head -60 || true
+          echo "--- layout"; grep '"layout"' /tmp/events.jsonl 2>/dev/null | head -2 || true
+          EOS
+          chmod +x /tmp/run-classmate.sh
+
+      - name: 1. Accessibility off for Classmate
+        run: |
+          tccutil reset Accessibility app.classmate.desktop || true
+          /tmp/run-classmate.sh /tmp/result-off.json
+          cp /tmp/events.jsonl /tmp/events-off.jsonl 2>/dev/null || touch /tmp/events-off.jsonl
+          node --experimental-strip-types scripts/hands-e2e/check.mts off blocked /tmp/result-off.json /tmp/events-off.jsonl
+
+      - name: 2. Accessibility on (as System Settings records it)
+        if: always()
+        run: |
+          req=$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')
+          echo "designated requirement: $req"
+          echo "$req" | csreq -r- -b /tmp/req.bin
+          hex=$(xxd -p /tmp/req.bin | tr -d '\n')
+          sudo sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceAccessibility' AND client='app.classmate.desktop';"
+          sudo sqlite3 "$TCC" "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('kTCCServiceAccessibility', 'app.classmate.desktop', 0, 2, 3, 1, X'$hex', 0);"
+          sudo sqlite3 "$TCC" "SELECT service, client, auth_value, auth_reason FROM access WHERE client LIKE '%classmate%';"
+          /tmp/run-classmate.sh /tmp/result-on.json
+          cp /tmp/events.jsonl /tmp/events-on.jsonl 2>/dev/null || touch /tmp/events-on.jsonl
+          node --experimental-strip-types scripts/hands-e2e/check.mts on works /tmp/result-on.json /tmp/events-on.jsonl
+
+      - name: 3. After an update (new build, same signing, switch kept)
+        if: always()
+        run: |
+          before=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9999.$(date +%s)" "$APP/Contents/Info.plist"
+          echo "// update $(date)" >> "$APP/Contents/Resources/app.asar.unpacked.marker" 2>/dev/null || true
+          codesign --force --sign - --preserve-metadata=entitlements,flags --requirements '=designated => identifier "app.classmate.desktop"' "$APP"
+          after=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
+          echo "cdhash $before -> $after"
+          [ "$before" != "$after" ] || { echo "the signature didn't change"; exit 1; }
+          /tmp/run-classmate.sh /tmp/result-updated.json
+          cp /tmp/events.jsonl /tmp/events-updated.jsonl 2>/dev/null || touch /tmp/events-updated.jsonl
+          node --experimental-strip-types scripts/hands-e2e/check.mts updated works /tmp/result-updated.json /tmp/events-updated.jsonl
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hands-e2e
+          path: |
+            /tmp/result-*.json
+            /tmp/events-*.jsonl
+            /tmp/classmate.out
+            /tmp/classmate.err
+          retention-days: 7
