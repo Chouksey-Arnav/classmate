@@ -78,6 +78,10 @@ jobs:
           EOS
           chmod +x /tmp/run-classmate.sh
 
+      - name: Which typing method reaches a web page (from the terminal, which macOS trusts here)
+        continue-on-error: true
+        run: node --experimental-strip-types scripts/hands-e2e/type-variants.mts /tmp/events.jsonl
+
       - name: 1. Accessibility off for Classmate
         run: |
           tccutil reset Accessibility app.classmate.desktop || true
@@ -102,11 +106,11 @@ jobs:
       - name: 3. After an update (new build, same signing, switch kept)
         if: always()
         run: |
-          before=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
+          before=$(codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9999.$(date +%s)" "$APP/Contents/Info.plist"
           echo "// update $(date)" >> "$APP/Contents/Resources/app.asar.unpacked.marker" 2>/dev/null || true
           codesign --force --sign - --preserve-metadata=entitlements,flags --requirements '=designated => identifier "app.classmate.desktop"' "$APP"
-          after=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
+          after=$(codesign -dvvv "$APP" 2>&1 | sed -n 's/^CDHash=//p')
           echo "cdhash $before -> $after"
           [ "$before" != "$after" ] || { echo "the signature didn't change"; exit 1; }
           /tmp/run-classmate.sh /tmp/result-updated.json

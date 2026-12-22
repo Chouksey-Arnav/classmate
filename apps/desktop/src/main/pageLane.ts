@@ -11,10 +11,12 @@
 
 import { app, clipboard, dialog, systemPreferences } from 'electron';
 import { isBrowser } from '../shared/chores.ts';
-import { pickControl, type PageAsk } from '../shared/pageAsk.ts';
+import { pickControl, pickField, type PageAsk } from '../shared/pageAsk.ts';
 import { copiedLine, passageFor, riskyClick, type PageControl, type PageSnapshot } from '../shared/pageRead.ts';
 import { pageLastProblem, pressOrClick, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
 import { capabilityOf } from './distribution.ts';
+import { getHands } from './hands/index.ts';
+import { run, sleep } from './hands/run.ts';
 
 export type LaneResult = { done: string } | { fallback: string } | { problem: string; fix: 'accessibility' | 'accessibility-stale' };
 
@@ -104,6 +106,24 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     if (!passage) return { fallback: `nothing in the page text matched “${ask.what}”` };
     clipboard.writeText(passage);
     return { done: `${copiedLine(passage)} from ${page.title || host(page.url) || 'the page'}. It’s on your clipboard` };
+  }
+
+  if (ask.kind === 'type') {
+    // Their own words into the box they named: focus it (or click into it), bring the browser forward so the keys land
+    // there and not in Classmate, type exactly what they said. Never Enter: that would send or submit.
+    const f = pickField(page, ask);
+    if (!('control' in f)) return { fallback: 'none' in f ? f.none : f.unsure };
+    const box = f.control;
+    if (page.app) await run('open', ['-a', page.app], 5000).catch(() => undefined);
+    await sleep(150);
+    const r = await pressOrClick(box.n, box.label, page.app);
+    if (!r.ok) {
+      if (r.error === 'no-accessibility' || r.error === 'pointer-dropped') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
+      return { fallback: `focus the box: ${r.error}` };
+    }
+    await getHands().type(ask.text);
+    console.log(`[page-lane] typed ${ask.text.length} characters into [${box.n}] by ${r.by ?? 'accessibility'}`);
+    return { done: `Typed “${ask.text}” into ${nameOf(box)}. I didn’t press Enter, so nothing was sent` };
   }
 
   let pick = pickControl(page, ask);

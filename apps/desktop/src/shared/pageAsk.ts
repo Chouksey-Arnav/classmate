@@ -9,7 +9,9 @@ import { matchScore, type ControlRole, type PageControl, type PageSnapshot } fro
 export type PageAsk =
   /** `ordinal`: 1-based place among the links (or buttons), -1 for the last one. `role`: they said "link" or "button". */
   | { kind: 'click'; target: string; role?: 'link' | 'button'; ordinal?: number }
-  | { kind: 'copy'; what: string };
+  | { kind: 'copy'; what: string }
+  /** Type the student's own words into a named box on the page. Never presses Enter (that would send or submit). */
+  | { kind: 'type'; text: string; field: string };
 
 const ORD: Record<string, number> = {
   first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
@@ -53,6 +55,18 @@ export function pageAsk(raw: string): PageAsk | null {
     if (!what || VAGUE.test(what) || /^(?:link|url|address)$/i.test(what)) return null;
     // "copy that"/"copy this" means the selection (⌘C), and a bare word with no page hint could be anything.
     return onPage || /\b(?:paragraph|section|part|intro|introduction|conclusion|summary|definition|heading)\b/i.test(copy[1]) ? { kind: 'copy', what } : null;
+  }
+
+  // Typing their own words into a box: "type photosynthesis into the search box", "enter 42 in the quantity field".
+  // Only short text the student said themselves (the app types exactly that, it never writes anything): a long
+  // passage or "my answer"/"the essay" is something to write, which this lane never does.
+  const typing = t.match(/^(?:type|enter)\s+(?:in\s+)?(.+?)\s+(?:in|into|inside|in to)\s+(?:the\s+|this\s+|that\s+)?(.+?)\s+(box|field|bar|input|textbox|text box)$/i);
+  if (typing) {
+    const text = unquote(typing[1].trim());
+    const field = unquote(typing[2].trim());
+    if (!text || text.length > 80 || !field || VAGUE.test(text)) return null;
+    if (/^(?:(?:my|the|an?|this)\s+)?(?:answers?|essay|response|homework|paragraph|summary|it|that|this)$/i.test(text)) return null;
+    return { kind: 'type', text, field };
   }
 
   // Clicking. Verbs that always mean the page in front when a name follows ("click Next", "press Submit").
@@ -111,6 +125,24 @@ export type Pick =
 const PRESSABLE: ControlRole[] = ['link', 'button', 'tab', 'menu', 'checkbox'];
 
 /** The one control the request means, if the page makes that clear. */
+/** The box to type into: a field whose name matches (never a password field). "search" also finds the only search
+ *  box on a page whose box has no name. */
+export function pickField(p: PageSnapshot, ask: Extract<PageAsk, { kind: 'type' }>): Pick {
+  const pool = p.controls.filter((c) => c.role === 'field' && !c.secret && !/\(password field\)$/.test(c.label));
+  if (!pool.length) return { none: 'I don’t see a box to type in on this page.' };
+  const ranked = pool
+    .map((c) => ({ c, s: matchScore(c.label, ask.field) }))
+    .filter((x) => x.s >= 0 && x.s < 3)
+    .sort((a, b) => a.s - b.s || a.c.n - b.c.n);
+  if (!ranked.length) {
+    if (pool.length === 1 && /^(?:search|text|the)$/i.test(ask.field)) return { control: pool[0], sure: true };
+    return { none: `No box on this page is called “${ask.field.slice(0, 60)}”.` };
+  }
+  const tied = ranked.filter((x) => x.s === ranked[0].s);
+  if (tied.length > 1) return { unsure: `“${ask.field.slice(0, 60)}” matches ${tied.length} boxes on this page.` };
+  return { control: ranked[0].c, sure: true };
+}
+
 export function pickControl(p: PageSnapshot, ask: Extract<PageAsk, { kind: 'click' }>): Pick {
   const pool = p.controls.filter((c) => (ask.role === 'link' ? c.role === 'link' : ask.role === 'button' ? c.role === 'button' || c.role === 'menu' : PRESSABLE.includes(c.role)));
   if (ask.ordinal !== undefined) {
