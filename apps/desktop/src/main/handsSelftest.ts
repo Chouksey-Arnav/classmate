@@ -10,7 +10,8 @@
 import { app, systemPreferences } from 'electron';
 import { writeFileSync } from 'node:fs';
 import { getHands } from './hands/index.ts';
-import { clickFrame, pressOnPage, readBrowserPage } from './hands/page.ts';
+import { pressOnPage, readBrowserPage } from './hands/page.ts';
+import { clickFrame } from './pageClick.ts';
 import { checkHands } from './handsCheck.ts';
 import { openPage } from './launcher.ts';
 import { frameCenter } from '../shared/pageRead.ts';

@@ -12,7 +12,7 @@
 name: Desktop hands end to end (macOS)
 on:
   push:
-    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/main/handsSelftest.ts', 'apps/desktop/src/main/handsCheck.ts', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/scripts/hands-e2e/**', 'apps/desktop/build/unsigned.cjs', '.github/workflows/desktop-hands-e2e.yml']
+    paths: ['apps/desktop/src/main/hands/**', 'apps/desktop/src/main/handsSelftest.ts', 'apps/desktop/src/main/handsCheck.ts', 'apps/desktop/src/main/pageClick.ts', 'apps/desktop/src/shared/pageRead.ts', 'apps/desktop/scripts/hands-e2e/**', 'apps/desktop/build/unsigned.cjs', '.github/workflows/desktop-hands-e2e.yml']
   workflow_dispatch:
 jobs:
   e2e:

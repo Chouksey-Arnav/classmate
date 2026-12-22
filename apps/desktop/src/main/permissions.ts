@@ -239,6 +239,9 @@ export const CONTROL_DECLINED =
   'Auto mode is off: Classmate needs your OK to use your mouse and keyboard. Click Allow when it asks, or turn on “Use your mouse and keyboard” in Settings → Permissions.';
 
 let asking: Promise<boolean> | null = null;
+let onAllowed: (() => void) | null = null;
+/** What to show right after the student says yes (index.ts: Settings → Permissions, the mouse-and-keyboard list). */
+export const whenControlAllowed = (fn: () => void) => void (onAllowed = fn);
 /** True once the student said yes. Otherwise shows Classmate's own question (one at a time) and remembers the answer. */
 export function askForControl(): Promise<boolean> {
   if (isMas()) return Promise.resolve(false); // App Store copy: no hands, so never ask
@@ -263,8 +266,12 @@ export function askForControl(): Promise<boolean> {
     const { response } = await dialog.showMessageBox(opts);
     const yes = response === 0;
     setControl(yes ? 'allowed' : 'declined');
-    // A Mac also needs Accessibility; ask for it now, while the student is here, instead of failing on the first click.
-    if (yes && process.platform === 'darwin') void handsTrusted(true);
+    // A Mac also needs Accessibility (and Auto mode, Screen Recording); ask now, while the student is here, instead of
+    // failing on the first click, and show the one page that lists what's still missing.
+    if (yes && process.platform === 'darwin') {
+      void handsTrusted(true);
+      onAllowed?.();
+    }
     return yes;
   })().finally(() => (asking = null));
   return asking;

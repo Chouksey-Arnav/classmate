@@ -12,7 +12,7 @@ import type { Hands } from './types.ts';
 import { can, isMas } from '../distribution.ts';
 
 // One JXA program; the command comes in as JSON in argv[0].
-const POINTER = `
+export const POINTER = `
 ObjC.import('CoreGraphics');
 function run(argv) {
   var c = JSON.parse(argv[0]);
@@ -64,7 +64,7 @@ function run(argv) {
 // Keyboard through CoreGraphics too: Unicode text events (any character, emoji, accents) and virtual key codes for
 // shortcuts. This needs only Accessibility, not the separate "control System Events" Automation prompt, and types
 // a whole paragraph in one osascript launch instead of one per 200 characters.
-const KEYBOARD = `
+export const KEYBOARD = `
 ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 function run(argv) {
   var c = JSON.parse(argv[0]);
@@ -88,10 +88,10 @@ function run(argv) {
     }
     var t = c.text;
     for (var i = 0; i < t.length; ) {
-      if (t[i] === '\n') { tap(36, 0); i++; delay(0.02); continue; }
-      if (t[i] === '\t') { tap(48, 0); i++; delay(0.02); continue; }
-      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\n' && t[j] !== '\t') j++;
-      if (j < t.length && j - i > 1 && /[\uD800-\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
+      if (t[i] === '\\n') { tap(36, 0); i++; delay(0.02); continue; }
+      if (t[i] === '\\t') { tap(48, 0); i++; delay(0.02); continue; }
+      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\\n' && t[j] !== '\\t') j++;
+      if (j < t.length && j - i > 1 && /[\\uD800-\\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
       var chunk = t.slice(i, j);
       $.CGEventPost($.kCGHIDEventTap, chars(chunk, true).CGEvent);
       $.CGEventPost($.kCGHIDEventTap, chars(chunk, false).CGEvent);

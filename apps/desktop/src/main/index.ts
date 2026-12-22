@@ -46,7 +46,7 @@ import { checkHands } from './handsCheck.ts';
 import { installedApps } from './installedApps.ts';
 import { matchInstalledApp } from '../shared/apps.ts';
 import { linksNoteBody, linksNoteTitle, wantsLinks, withNoteLinks } from '../shared/linksNote.ts';
-import { CONTROL_DECLINED, HANDS_STALE, helpWithAccessibility, pageHandsMissing, handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, type PermissionKind } from './permissions.ts';
+import { CONTROL_DECLINED, HANDS_STALE, helpWithAccessibility, pageHandsMissing, handsMissing, missingPermissions, permissionStatusLive, requestAll, screenNeedsRestart, requestPermission, resetPermission, initBrowsersAsked, revokeControl, whenControlAllowed, type PermissionKind } from './permissions.ts';
 import { captureScreen } from './screen.ts';
 import { accountsConfigured, deleteAccount, devices, exportAccount, finishSignUp, recordFocus, refreshAccount, revokeDevice, setProfile, signOut, startAccountSync, startSignIn, verifyCode } from './account.ts';
 import { allVaultPasswords, encryptionWorks, getSecret, hasSecret, initSecrets, secureAvailable, setSecret, unlockVault } from './secrets.ts';
@@ -1799,6 +1799,8 @@ app.whenReady().then(async () => {
   // Camera/mic for our own pages only.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && wc.getURL().startsWith(process.env.ELECTRON_RENDERER_URL ?? 'file://')));
   registerIpc();
+  // Right after the yes to use the mouse and keyboard: if macOS still has switches to flip, show the one page listing them.
+  whenControlAllowed(() => void missingPermissions().then((m) => m.some((k) => k === 'accessibility' || k === 'screen') && openAppTab('settings:permissions')).catch(() => undefined));
   onChange((s) => broadcast('state', publicState(s)));
   const p = presence(); // loads hidden, so it appears instantly when summoned
   p.webContents.once('did-finish-load', showOrb);
