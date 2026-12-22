@@ -28,6 +28,7 @@ for (const b of ['safari', 'chrome']) {
   const checks: [string, boolean, string][] = [
     ['pointer click reached the page', of('click').some((e) => e.trusted), `${of('click').length} clicks`],
     ['typing reached the field', of('input').some((e) => String(e.value).includes('Hello from Classmate 123')), `last value "${lastInput}"`],
+    ['the clipboard was put back after typing', result.steps.some((s: { name: string; ok: boolean; result?: { clipboardRestored?: boolean } }) => s.name === `${b}: click a field and type` && s.ok && s.result?.clipboardRestored === true), ''],
     ['cmd+A then typing replaced the text', lastInput === 'replaced', `last value "${lastInput}"`],
     ['drag moved the box', of('dragend').some((e) => e.dx >= 150 && e.moves > 3), JSON.stringify(of('dragend').at(-1) ?? null)],
     ['scroll wheel scrolled the page', of('scroll').some((e) => e.y > 0), JSON.stringify(of('scroll').at(-1) ?? null)],
