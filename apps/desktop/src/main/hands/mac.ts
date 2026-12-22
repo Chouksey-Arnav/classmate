@@ -69,10 +69,9 @@ ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 function run(argv) {
   var c = JSON.parse(argv[0]);
   // A private event source: Classmate's key presses never change the keyboard state macOS keeps for the student's
-  // own keys. With the shared (HID system) source, a shortcut's Command flag stayed latched after it was pressed:
-  // the next typed letters arrived as Command shortcuts in Chrome, a click became Command-click (a link opening in a
-  // background tab instead of the page), and Classmate Voice's Shift double tap stopped being seen. Found on a real
-  // Mac by .github/workflows/desktop-hands-e2e.yml and the taps smoke test.
+  // own keys. With the shared (HID system) source, a shortcut's Command flag stayed latched after it was pressed: the
+  // next key events arrived as Command shortcuts in Chrome, and Classmate Voice's Shift double tap stopped being seen.
+  // Found on a real Mac by .github/workflows/desktop-hands-e2e.yml and the taps smoke test.
   var src = $.CGEventSourceCreate($.kCGEventSourceStatePrivate === undefined ? -1 : $.kCGEventSourceStatePrivate);
   // A shortcut is pressed like a person does it: modifier keys down, the key, modifier keys up.
   var MODS = [[0x100000, 55], [0x20000, 56], [0x80000, 58], [0x40000, 59]]; // Command, Shift, Option, Control

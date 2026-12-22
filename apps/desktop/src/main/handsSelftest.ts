@@ -102,13 +102,6 @@ export async function handsSelftest(outFile: string, base: string, browsers: str
       await sleep(250);
       return null;
     });
-    // 3b. A plain key after those shortcuts: it must arrive with no Command held (a latched modifier turns typing into
-    // shortcuts and clicks into Command-clicks).
-    await step(`${b}: plain key after shortcuts`, async () => {
-      await hands.key(parseCombo('Tab'));
-      await sleep(250);
-      return null;
-    });
     // 4. Drag a box 180 points right.
     await step(`${b}: drag`, async () => {
       const r = layout!.drag;
@@ -122,6 +115,13 @@ export async function handsSelftest(outFile: string, base: string, browsers: str
       const r = layout!.field;
       await hands.scroll('down', 5, { x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h + 60) });
       await sleep(500);
+      return null;
+    });
+    // 5b. A plain key after the shortcuts above: it must arrive with no Command held (a latched modifier turns typing into
+    // shortcuts and clicks into Command-clicks).
+    await step(`${b}: plain key after shortcuts`, async () => {
+      await hands.key(parseCombo('Tab'));
+      await sleep(250);
       return null;
     });
     // 6. Press a link through the page tree (no pointer). Last: it leaves the page.

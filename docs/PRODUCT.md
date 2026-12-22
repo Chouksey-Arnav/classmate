@@ -552,8 +552,13 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   and pointer clicks on a link's box all reach the page, in Safari and Chrome, and the switch survives an update (same
   signing, new code hash). With it off, nothing reaches the page. **Typing was broken on every Mac:** the text set with
   `CGEventKeyboardSetUnicodeString` arrived empty (JXA can't pass it a UniChar buffer), so each 16-character chunk typed
-  key code 0, an "a"; Chrome even read it as Command-A. Text is now sent as key events that carry their characters,
-  with no modifier flags (`hands/mac.ts`), and every hands script must parse in `npm test`.
+  key code 0, an "a"; Chrome even read it as Command-A. None of four key-event ways to carry text works from JXA, so
+  text is now **pasted** (Command-V) and the student's clipboard is put back item by item; the pasted text is marked
+  transient and concealed so clipboard managers skip it (`hands/mac.ts`). Any language, accent or emoji types on any
+  keyboard layout. Every hands script must parse in `npm test`.
+- **No stuck Command key.** Key presses used the shared keyboard state, so a shortcut's Command stayed latched: later
+  keys reached Chrome as Command shortcuts and Classmate Voice's Shift double tap went unseen. Keys now come from a
+  private event source, and shortcuts press and release their modifier keys like a person.
 - **macOS dropping input is checked for real** (`main/handsCheck.ts`): the pointer is moved a few points and read back.
   Off → "turn on Accessibility"; listed on but dropped (an older copy's switch) → Fix it, before an Auto run starts and
   in Settings → Permissions → **Test the mouse and keyboard**, instead of after two clicks that went nowhere.
