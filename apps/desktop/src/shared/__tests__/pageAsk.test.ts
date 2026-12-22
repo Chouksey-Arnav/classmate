@@ -82,3 +82,25 @@ test('pageAsk: keys, two-step jobs and "select all" are not page clicks', () => 
   assert.equal(pageAsk('click Next and then submit it'), null);
   assert.deepEqual(pageAsk('select the Unit 3 notes link'), { kind: 'click', target: 'Unit 3 notes', role: 'link' });
 });
+
+test('pageAsk: typing the student’s own short words into a named box, never an answer', () => {
+  assert.deepEqual(pageAsk('type photosynthesis into the search box'), { kind: 'type', text: 'photosynthesis', field: 'search' });
+  assert.deepEqual(pageAsk('Hey Classmate, type "cell division" in the Search bar please'), { kind: 'type', text: 'cell division', field: 'Search' });
+  assert.deepEqual(pageAsk('enter 42 in the quantity field'), { kind: 'type', text: '42', field: 'quantity' });
+  assert.equal(pageAsk('type my answer into the response box'), null);
+  assert.equal(pageAsk('type the essay in the text box'), null);
+  assert.equal(pageAsk(`type ${'word '.repeat(30)}into the search box`), null);
+  assert.equal(pageAsk('type hello'), null); // no box named: the chat's own <type>
+});
+
+test('pickField: finds the box by name, skips password fields, asks when two match', async () => {
+  const { pickField } = await import('../pageAsk.ts');
+  assert.equal((pickField(PAGE, { kind: 'type', text: 'x', field: 'search' }) as { control: { n: number } }).control.n, 6);
+  const two: PageSnapshot = { ...PAGE, controls: [{ n: 1, role: 'field', label: 'Email' }, { n: 2, role: 'field', label: 'Email' }, { n: 3, role: 'field', label: 'Password (password field)', secret: true }] };
+  assert.ok('unsure' in pickField(two, { kind: 'type', text: 'x', field: 'email' }));
+  assert.ok('none' in pickField(two, { kind: 'type', text: 'x', field: 'password' }));
+  // One box on the page: used for "search" only when it has no name.
+  const lone = (label: string): PageSnapshot => ({ ...PAGE, controls: [{ n: 1, role: 'field', label }] });
+  assert.ok('control' in pickField(lone(''), { kind: 'type', text: 'x', field: 'search' }));
+  assert.ok('none' in pickField(lone('Email'), { kind: 'type', text: 'x', field: 'search' }));
+});

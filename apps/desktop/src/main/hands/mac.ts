@@ -12,7 +12,7 @@ import type { Hands } from './types.ts';
 import { can, isMas } from '../distribution.ts';
 
 // One JXA program; the command comes in as JSON in argv[0].
-const POINTER = `
+export const POINTER = `
 ObjC.import('CoreGraphics');
 function run(argv) {
   var c = JSON.parse(argv[0]);
@@ -64,29 +64,73 @@ function run(argv) {
 // Keyboard through CoreGraphics too: Unicode text events (any character, emoji, accents) and virtual key codes for
 // shortcuts. This needs only Accessibility, not the separate "control System Events" Automation prompt, and types
 // a whole paragraph in one osascript launch instead of one per 200 characters.
-const KEYBOARD = `
+export const KEYBOARD = `
 ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 function run(argv) {
   var c = JSON.parse(argv[0]);
-  var src = $.CGEventSourceCreate($.kCGEventSourceStateHIDSystemState);
+  // A private event source: Classmate's key presses never change the keyboard state macOS keeps for the student's
+  // own keys. With the shared (HID system) source, a shortcut's Command flag stayed latched after it was pressed: the
+  // next key events arrived as Command shortcuts in Chrome, and Classmate Voice's Shift double tap stopped being seen.
+  // Found on a real Mac by .github/workflows/desktop-hands-e2e.yml and the taps smoke test.
+  var src = $.CGEventSourceCreate($.kCGEventSourceStatePrivate === undefined ? -1 : $.kCGEventSourceStatePrivate);
+  // A shortcut is pressed like a person does it: modifier keys down, the key, modifier keys up.
+  var MODS = [[0x100000, 55], [0x20000, 56], [0x80000, 58], [0x40000, 59]]; // Command, Shift, Option, Control
+  function post(code, down, flags) { var e = $.CGEventCreateKeyboardEvent(src, code, down); $.CGEventSetFlags(e, flags); $.CGEventPost($.kCGHIDEventTap, e); }
   function tap(code, flags) {
-    var d = $.CGEventCreateKeyboardEvent(src, code, true), u = $.CGEventCreateKeyboardEvent(src, code, false);
-    $.CGEventSetFlags(d, flags || 0); $.CGEventSetFlags(u, flags || 0);
-    $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
+    flags = flags || 0;
+    var held = 0, m;
+    for (m = 0; m < MODS.length; m++) if (flags & MODS[m][0]) { held |= MODS[m][0]; post(MODS[m][1], true, held); }
+    post(code, true, flags); post(code, false, flags);
+    for (m = MODS.length - 1; m >= 0; m--) if (flags & MODS[m][0]) { held &= ~MODS[m][0]; post(MODS[m][1], false, held); }
   }
   if (c.op === 'front') { var a = $.NSWorkspace.sharedWorkspace.frontmostApplication; return a ? ObjC.unwrap(a.localizedName) : ''; }
   if (c.op === 'key') { for (var r = 0; r < (c.repeat || 1); r++) { tap(c.code, c.flags); delay(0.012); } return 'ok'; }
   if (c.op === 'type') {
-    var t = c.text;
-    for (var i = 0; i < t.length; ) {
-      if (t[i] === '\\n') { tap(36, 0); i++; delay(0.02); continue; }
-      var j = i; while (j < t.length && j - i < 16 && t[j] !== '\\n') j++;
-      if (j < t.length && j - i > 1 && /[\\uD800-\\uDBFF]/.test(t[j - 1])) j--; // never split an emoji in half
-      var chunk = t.slice(i, j);
-      var d = $.CGEventCreateKeyboardEvent(src, 0, true), u = $.CGEventCreateKeyboardEvent(src, 0, false);
-      $.CGEventKeyboardSetUnicodeString(d, chunk.length, chunk); $.CGEventKeyboardSetUnicodeString(u, chunk.length, chunk);
-      $.CGEventPost($.kCGHIDEventTap, d); $.CGEventPost($.kCGHIDEventTap, u);
-      i = j; delay(c.delay || 0.008);
+    // Text goes in by pasting it, the way a person would with Command-V, then the student's clipboard is put back
+    // exactly as it was (every item, every type). Key events can't carry text from here: JXA can't hand
+    // CGEventKeyboardSetUnicodeString a character buffer, so on a real Mac every chunk typed key code 0, an "a"
+    // (and NSEvent-made key events arrived empty). Checked by .github/workflows/desktop-hands-e2e.yml. A paste also
+    // types any language, accent or emoji in one go on any keyboard layout. The text is marked transient and concealed
+    // (org.nspasteboard.*), so clipboard managers skip it: a password filled by Auto mode isn't kept in their history.
+    // Line breaks and tabs are real Return and Tab key presses between the pasted parts.
+    var pb = $.NSPasteboard.generalPasteboard;
+    var saved = [];
+    var items = pb.pasteboardItems;
+    var n = 0; try { n = items ? items.count : 0; } catch (e) {}
+    for (var i = 0; i < n; i++) {
+      var it = items.objectAtIndex(i), types = it.types, kept = [];
+      for (var k = 0; k < types.count; k++) { var ty = types.objectAtIndex(k), d = it.dataForType(ty); if (d && !d.isNil()) kept.push([ty, d]); }
+      saved.push(kept);
+    }
+    var STR = 'public.utf8-plain-text';
+    function put(s) {
+      pb.clearContents;
+      pb.declareTypesOwner($([STR, 'org.nspasteboard.TransientType', 'org.nspasteboard.ConcealedType']), $());
+      pb.setStringForType($(s), STR);
+      pb.setStringForType($(''), 'org.nspasteboard.TransientType');
+      pb.setStringForType($(''), 'org.nspasteboard.ConcealedType');
+    }
+    var parts = String(c.text).split(/(\\n|\\t)/);
+    for (var p = 0; p < parts.length; p++) {
+      var part = parts[p];
+      if (part === '\\n') { tap(36, 0); delay(0.03); continue; }
+      if (part === '\\t') { tap(48, 0); delay(0.03); continue; }
+      if (!part) continue;
+      put(part);
+      delay(0.03);
+      tap(9, 0x100000); // Command-V
+      delay(0.12 + Math.min(0.6, part.length / 4000));
+    }
+    delay(0.3); // let the app read the clipboard before it's put back
+    pb.clearContents;
+    if (saved.length) {
+      var objs = $.NSMutableArray.array;
+      for (var s2 = 0; s2 < saved.length; s2++) {
+        var ni = $.NSPasteboardItem.alloc.init;
+        for (var q = 0; q < saved[s2].length; q++) ni.setDataForType(saved[s2][q][1], saved[s2][q][0]);
+        objs.addObject(ni);
+      }
+      pb.writeObjects(objs);
     }
     return 'ok';
   }

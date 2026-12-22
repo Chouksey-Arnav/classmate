@@ -11,10 +11,13 @@
 
 import { app, clipboard, dialog, systemPreferences } from 'electron';
 import { isBrowser } from '../shared/chores.ts';
-import { pickControl, type PageAsk } from '../shared/pageAsk.ts';
+import { pickControl, pickField, type PageAsk } from '../shared/pageAsk.ts';
 import { copiedLine, passageFor, riskyClick, type PageControl, type PageSnapshot } from '../shared/pageRead.ts';
-import { pageLastProblem, pressOnPage, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
+import { pageLastProblem, readBrowserPage, runningPageBrowsers } from './hands/page.ts';
+import { pressOrClick } from './pageClick.ts';
 import { capabilityOf } from './distribution.ts';
+import { getHands } from './hands/index.ts';
+import { run, sleep } from './hands/run.ts';
 
 export type LaneResult = { done: string } | { fallback: string } | { problem: string; fix: 'accessibility' | 'accessibility-stale' };
 
@@ -78,7 +81,13 @@ async function readFront(frontApp: string | null): Promise<{ page: PageSnapshot 
       browser = open[response];
     } else if (open.length === 1) browser = open[0];
   }
-  const r = await readBrowserPage(browser);
+  let r = await readBrowserPage(browser);
+  if (!('page' in r) && r.error === 'no-page') {
+    // A tab that just opened: Chrome builds its page tree only once asked, which can take a couple of seconds (seen
+    // on a real Mac: the first read finds no page, a read a moment later does). One more look before giving up.
+    await sleep(1500);
+    r = await readBrowserPage(browser);
+  }
   if ('page' in r) return r;
   if (r.error === 'no-accessibility') {
     // Classmate itself is trusted but the helper that walks the page isn't: the switch is on for an older build.
@@ -106,6 +115,24 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     return { done: `${copiedLine(passage)} from ${page.title || host(page.url) || 'the page'}. It’s on your clipboard` };
   }
 
+  if (ask.kind === 'type') {
+    // Their own words into the box they named: focus it (or click into it), bring the browser forward so the keys land
+    // there and not in Classmate, type exactly what they said. Never Enter: that would send or submit.
+    const f = pickField(page, ask);
+    if (!('control' in f)) return { fallback: 'none' in f ? f.none : f.unsure };
+    const box = f.control;
+    if (page.app) await run('open', ['-a', page.app], 5000).catch(() => undefined);
+    await sleep(150);
+    const r = await pressOrClick(box.n, box.label, page.app);
+    if (!r.ok) {
+      if (r.error === 'no-accessibility' || r.error === 'pointer-dropped') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
+      return { fallback: `focus the box: ${r.error}` };
+    }
+    await getHands().type(ask.text);
+    console.log(`[page-lane] typed ${ask.text.length} characters into [${box.n}] by ${r.by ?? 'accessibility'}`);
+    return { done: `Typed “${ask.text}” into ${nameOf(box)}. I didn’t press Enter, so nothing was sent` };
+  }
+
   let pick = pickControl(page, ask);
   if (!('control' in pick)) return { fallback: 'none' in pick ? pick.none : pick.unsure };
   let c = pick.control;
@@ -121,7 +148,7 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     page = again.page;
   }
   const t0 = Date.now();
-  let r = await pressOnPage(c.n, c.label, page.app);
+  let r = await pressOrClick(c.n, c.label, page.app);
   if (!r.ok && r.error === 'moved') {
     // The page changed between the read and the press (it was still loading): read once more and find it again.
     const again = await readFront(page.app);
@@ -133,12 +160,12 @@ export async function pageLane(ask: PageAsk, frontApp: string | null): Promise<L
     c = pick.control;
     // A different control now, and one that needs a yes: don't ask twice in a row on a page that keeps moving.
     if ((c.label !== before.label || c.url !== before.url) && (!(c.label || '').trim() || riskyClick(c.label))) return { done: `The page changed, so I didn’t click “${nameOf(c)}”. Ask again if you still want it` };
-    r = await pressOnPage(c.n, c.label, page.app);
+    r = await pressOrClick(c.n, c.label, page.app);
   }
   if (!r.ok) {
-    if (r.error === 'no-accessibility') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
+    if (r.error === 'no-accessibility' || r.error === 'pointer-dropped') return systemPreferences.isTrustedAccessibilityClient(false) ? { problem: ACCESSIBILITY_STALE, fix: 'accessibility-stale' } : { problem: ACCESSIBILITY_OFF, fix: 'accessibility' };
     return { fallback: `press: ${r.error}${pageLastProblem ? ` (${pageLastProblem})` : ''}` };
   }
-  console.log(`[page-lane] pressed [${c.n}] “${nameOf(c)}” in ${Date.now() - t0} ms`);
+  console.log(`[page-lane] pressed [${c.n}] “${nameOf(c)}” by ${r.by ?? 'accessibility'} in ${Date.now() - t0} ms`);
   return { done: `Clicked “${nameOf(c).slice(0, 80)}”${host(page.url) ? ` on ${host(page.url)}` : ''}` };
 }

@@ -18,6 +18,10 @@ export type PageControl = {
   url?: string;
   /** A field's current text (never a password field's). */
   value?: string;
+  /** A password field: never typed into by the page lane. */
+  secret?: true;
+  /** Where it is on screen, [x, y, width, height] in the pointer's points (top-left origin), when the read asked. */
+  frame?: [number, number, number, number];
 };
 export type PageSnapshot = {
   /** The browser it came from ("Google Chrome"). */
@@ -51,7 +55,8 @@ export function cleanSnapshot(raw: unknown): PageSnapshot | null {
     const label = tidy(x.label, 140);
     const url = tidy(x.url, 400);
     const value = tidy(x.value, 140);
-    controls.push({ n, role, label, ...(url && /^https?:\/\//i.test(url) ? { url } : {}), ...(value ? { value } : {}) });
+    const frame = cleanFrame(x.frame);
+    controls.push({ n, role, label, ...(url && /^https?:\/\//i.test(url) ? { url } : {}), ...(value ? { value } : {}), ...(x.secret === true ? { secret: true as const } : {}), ...(frame ? { frame } : {}) });
   }
   const text: string[] = [];
   for (const t of r.text.slice(0, 2000)) {
@@ -59,6 +64,21 @@ export function cleanSnapshot(raw: unknown): PageSnapshot | null {
     if (line && line !== text[text.length - 1]) text.push(line);
   }
   return { app: tidy(r.app, 60), title: tidy(r.title, 200), url: tidy(r.url, 400), controls, text, truncated: r.truncated === true, ms: Math.max(0, Number(r.ms) || 0) };
+}
+
+/** A control's on-screen box from the script, or null if it isn't four sane numbers. */
+export function cleanFrame(f: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(f) || f.length !== 4) return null;
+  const v = f.map(Number);
+  if (!v.every((n) => Number.isFinite(n) && Math.abs(n) < 100_000)) return null;
+  if (v[2] < 1 || v[3] < 1) return null;
+  return v.map(Math.round) as [number, number, number, number];
+}
+
+/** Where a pointer click on a control should land: its middle (a link that wraps onto two lines: its first line). */
+export function frameCenter(f: [number, number, number, number]): { x: number; y: number } {
+  const [x, y, w, h] = f;
+  return { x: Math.round(x + w / 2), y: Math.round(y + Math.min(h, 40) / 2) };
 }
 
 const short = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 80);

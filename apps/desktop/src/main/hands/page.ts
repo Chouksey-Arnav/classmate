@@ -13,7 +13,7 @@
 // Rules that live in shared/pageRead.ts (pure, tested): checking the answer, numbering, matching words, which clicks
 // need the student's yes, and what to copy. This file only talks to the browser.
 
-import { cleanSnapshot, type PageSnapshot } from '../../shared/pageRead.ts';
+import { cleanFrame, cleanSnapshot, type PageSnapshot } from '../../shared/pageRead.ts';
 import { run } from './run.ts';
 import { can } from '../distribution.ts';
 
@@ -38,6 +38,7 @@ ObjC.bindFunction('AXUIElementCopyAttributeValue', ['int', ['id', 'id', 'id*']])
 ObjC.bindFunction('AXUIElementSetAttributeValue', ['int', ['id', 'id', 'id']]);
 ObjC.bindFunction('AXUIElementPerformAction', ['int', ['id', 'id']]);
 try { ObjC.bindFunction('AXUIElementSetMessagingTimeout', ['int', ['id', 'float']]); } catch (e) {}
+try { ObjC.bindFunction('CFCopyDescription', ['id', ['id']]); } catch (e) {}
 function run(argv) {
   var c = JSON.parse(argv[0] || '{}');
   var t0 = Date.now();
@@ -102,6 +103,20 @@ function run(argv) {
     return res;
   }
   function press(el) { try { return $.AXUIElementPerformAction(el, 'AXPress') === 0; } catch (e) { return false; } }
+  // Where a control is on screen, in the same top-left-origin points the pointer uses: [x, y, width, height]. AXPosition
+  // and AXSize are AXValues (a CGPoint / CGSize inside), which JXA can't open, so their description is read instead:
+  // "{value = x:120.000000 y:340.000000 type = kAXValueCGPointType}".
+  function desc(v) {
+    try { var d = ObjC.unwrap(v.description); if (d) return String(d); } catch (e) {}
+    try { return String(ObjC.unwrap($.CFCopyDescription(v)) || ''); } catch (e) { return ''; }
+  }
+  function frameOf(el) {
+    var p = desc(raw(el, 'AXPosition')).match(/x:(-?[0-9.]+) y:(-?[0-9.]+)/);
+    var s = desc(raw(el, 'AXSize')).match(/w:([0-9.]+) h:([0-9.]+)/);
+    if (!p || !s) return null;
+    var f = [Math.round(+p[1]), Math.round(+p[2]), Math.round(+s[1]), Math.round(+s[2])];
+    return f[2] > 0 && f[3] > 0 ? f : null;
+  }
 
   if (c.op === 'probe') {
     // The smoke test: the bridges load, and walking an app's window works (the frontmost app's, any app will do).
@@ -175,21 +190,32 @@ function run(argv) {
       var entry = { n: controls.length + 1, role: kind, label: label, named: !!label };
       if (kind === 'link') { var u = str(el, 'AXURL'); if (u) entry.url = u; }
       if (kind === 'field' && role !== 'AXSecureTextField') { var v = str(el, 'AXValue'); if (v) entry.value = v.slice(0, 140); }
-      if (kind === 'field' && role === 'AXSecureTextField') entry.label = (label || 'password') + ' (password field)';
+      if (kind === 'field' && role === 'AXSecureTextField') { entry.label = (label || 'password') + ' (password field)'; entry.secret = true; }
+      if (c.frames) { var fr = frameOf(el); if (fr) entry.frame = fr; }
       controls.push(entry);
       if (want && entry.n === want) {
         // The number names this one: check it's still the same thing (the page may have changed), then press it.
         var exp = String(c.expect || '').toLowerCase().replace(/\\s+/g, ' ').trim().slice(0, 40);
         var have = entry.label.toLowerCase().replace(/\\s+/g, ' ').trim();
         if (exp && have && have.indexOf(exp) < 0 && exp.indexOf(have.slice(0, 40)) < 0) return out({ ok: false, error: 'moved', found: entry.label });
-        if (kind === 'field') { on(el, 'AXFocused'); return out({ ok: true, pressed: entry }); }
-        var pressed = press(el);
-        if (!pressed) {
+        // Bring it into view first, so a pointer click (the fallback) lands on it and the student sees what was pressed.
+        try { $.AXUIElementPerformAction(el, 'AXScrollToVisible'); } catch (e) {}
+        if (kind === 'field') {
+          on(el, 'AXFocused');
+          delay(0.05);
+          var fo = raw(el, 'AXFocused'), focused = false;
+          try { focused = !!ObjC.unwrap(fo); } catch (e) {}
+          entry.frame = frameOf(el);
+          return out({ ok: true, pressed: entry, focused: focused });
+        }
+        var pressed = c.pointerOnly ? false : press(el);
+        if (!pressed && !c.pointerOnly) {
           // Some pages put the click on the text inside the link: press its first child that takes AXPress.
           var ks = kids(el);
           for (var j = 0; j < ks.length && !pressed; j++) pressed = press(ks[j]);
         }
-        return out(pressed ? { ok: true, pressed: entry } : { ok: false, error: 'press-failed', found: entry.label, url: entry.url || '' });
+        entry.frame = frameOf(el);
+        return out(pressed ? { ok: true, pressed: entry } : { ok: false, error: 'press-failed', found: entry.label, url: entry.url || '', frame: entry.frame });
       }
       ctl = entry;
       // A link's words are part of the sentence around it, so it doesn't end the paragraph.
@@ -214,7 +240,10 @@ function run(argv) {
 }`;
 
 export type PageError = 'unsupported' | 'store' | 'no-accessibility' | 'no-browser' | 'no-page' | 'failed';
-export type PressResult = { ok: true; label: string; role: string; url?: string } | { ok: false; error: 'moved' | 'press-failed' | PageError; found?: string; url?: string };
+export type Frame = [number, number, number, number];
+export type PressResult =
+  | { ok: true; label: string; role: string; url?: string; frame?: Frame; focused?: boolean; by?: 'accessibility' | 'pointer' }
+  | { ok: false; error: 'moved' | 'press-failed' | 'not-on-screen' | 'pointer-dropped' | PageError; found?: string; url?: string; frame?: Frame };
 
 /** Why the last read or press didn't work, in the script's own words, for the logs and Settings → Permissions → Test.
  *  A failure used to vanish into "Use the screen", so on a real Mac nobody could tell what went wrong. */
@@ -258,12 +287,12 @@ export async function runningPageBrowsers(): Promise<string[]> {
   }
 }
 
-/** The open tab, read from the browser itself, or why it couldn't be. */
-export async function readBrowserPage(browser?: string): Promise<{ page: PageSnapshot } | { error: PageError }> {
+/** The open tab, read from the browser itself, or why it couldn't be. `frames`: also where each control is on screen. */
+export async function readBrowserPage(browser?: string, frames = false): Promise<{ page: PageSnapshot } | { error: PageError }> {
   if (process.platform !== 'darwin') return { error: 'unsupported' };
   if (!can('pageAccessibility')) return { error: 'store' };
   try {
-    const r = await call({ op: 'read', ...(browser ? { browser } : {}) }, 12_000);
+    const r = await call({ op: 'read', ...(browser ? { browser } : {}), ...(frames ? { frames: true } : {}) }, 12_000);
     const page = cleanSnapshot(r);
     if (page) return { page };
     const e = String(r.error ?? '');
@@ -273,20 +302,24 @@ export async function readBrowserPage(browser?: string): Promise<{ page: PageSna
   }
 }
 
-/** Press control n on the open tab (no pointer). `expect` is its label from the read, so a changed page isn't pressed blind. */
-export async function pressOnPage(n: number, expect: string, browser?: string): Promise<PressResult> {
+/** Press control n on the open tab (no pointer). `expect` is its label from the read, so a changed page isn't pressed
+ *  blind. A field is focused instead of pressed (`focused` says whether the browser took it). `pointerOnly` skips
+ *  AXPress and only scrolls the control into view and answers where it is (for the end-to-end test). */
+export async function pressOnPage(n: number, expect: string, browser?: string, pointerOnly = false): Promise<PressResult> {
   if (process.platform !== 'darwin') return { ok: false, error: 'unsupported' };
   if (!can('pageAccessibility')) return { ok: false, error: 'store' };
   try {
-    const r = await call({ op: 'press', n, expect, ...(browser ? { browser } : {}) }, 12_000);
+    const r = await call({ op: 'press', n, expect, ...(browser ? { browser } : {}), ...(pointerOnly ? { pointerOnly: true } : {}) }, 12_000);
     if (r.ok === true && r.pressed && typeof r.pressed === 'object') {
       const p = r.pressed as Record<string, unknown>;
-      return { ok: true, label: String(p.label ?? ''), role: String(p.role ?? ''), ...(typeof p.url === 'string' && p.url ? { url: p.url } : {}) };
+      const frame = cleanFrame(p.frame);
+      return { ok: true, by: 'accessibility', label: String(p.label ?? ''), role: String(p.role ?? ''), ...(typeof p.url === 'string' && p.url ? { url: p.url } : {}), ...(frame ? { frame } : {}), ...(typeof r.focused === 'boolean' ? { focused: r.focused } : {}) };
     }
     const e = String(r.error ?? 'failed');
     const known = ['moved', 'press-failed', 'no-accessibility', 'no-browser', 'no-page'] as const;
     const error = (known as readonly string[]).includes(e) ? (e as (typeof known)[number]) : 'failed';
-    return { ok: false, error, ...(typeof r.found === 'string' ? { found: r.found } : {}), ...(typeof r.url === 'string' && r.url ? { url: r.url } : {}) };
+    const frame = cleanFrame(r.frame);
+    return { ok: false, error, ...(typeof r.found === 'string' ? { found: r.found } : {}), ...(typeof r.url === 'string' && r.url ? { url: r.url } : {}), ...(frame ? { frame } : {}) };
   } catch {
     return { ok: false, error: 'failed' };
   }

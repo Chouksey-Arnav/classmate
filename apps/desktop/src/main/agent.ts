@@ -23,7 +23,8 @@ import { credentialMatchesUrl, findCredential } from '../shared/vault.ts';
 import type { Run, RunStep } from '../shared/types.ts';
 import { claude, explainClaude } from './ai.ts';
 import { getHands, type Point } from './hands/index.ts';
-import { pageErrorText, pressOnPage, readBrowserPage } from './hands/page.ts';
+import { pageErrorText, readBrowserPage } from './hands/page.ts';
+import { pressOrClick } from './pageClick.ts';
 import { openTarget, openUrl } from './launcher.ts';
 import { findQuickLink } from '../../../mobile/src/lib/apps.ts';
 import { captureScreen, pointerToShot, shotToPointer, type Shot } from './screen.ts';
@@ -673,7 +674,7 @@ export class Agent {
       if (!ok) return 'The student said no to that click. Don’t do it. Leave it for them, note it with save_note, and carry on with anything else or finish.';
     }
     const t0 = Date.now();
-    let r = await pressOnPage(c.n, c.label, snap.app);
+    let r = await pressOrClick(c.n, c.label, snap.app);
     if (!r.ok && r.error === 'moved') {
       // The page changed since the read: read it again and press the same thing by its words.
       const fresh = await this.livePage();
@@ -683,15 +684,18 @@ export class Agent {
       if ('error' in again) return fail(again.error);
       c = again.control;
       if (!c.label.trim() || riskyClick(c.label)) return `The page changed and “${name()}” now looks final. Call click_on_page again so the student can say yes first.`;
-      r = await pressOnPage(c.n, c.label, snap.app);
+      r = await pressOrClick(c.n, c.label, snap.app);
     }
     let note = '';
-    if (!r.ok && r.error === 'press-failed' && c.url) {
+    if (!r.ok && r.error === 'pointer-dropped') {
+      // The press fell back to a real click and the pointer never moved: macOS is dropping Classmate's input.
+      return this.handsBlocked();
+    } else if (!r.ok && (r.error === 'press-failed' || r.error === 'not-on-screen') && c.url) {
       // The page wouldn't take the press: open the link's address instead (lands in a new tab).
       await openUrl(c.url);
       note = ' (the page didn’t take the click, so I opened its address in a new tab)';
     } else if (!r.ok) {
-      return fail(r.error === 'press-failed' ? `“${name()}” didn’t take the click. Click it on the screen instead.` : pageErrorText[r.error === 'moved' ? 'failed' : r.error]);
+      return fail(r.error === 'press-failed' || r.error === 'not-on-screen' ? `“${name()}” didn’t take the click. Click it on the screen instead.` : pageErrorText[r.error === 'moved' || r.error === 'pointer-dropped' ? 'failed' : r.error]);
     }
     this.hooks.step({ kind: 'action', text: `Clicked “${name().slice(0, 80)}”` });
     this.shot = null;

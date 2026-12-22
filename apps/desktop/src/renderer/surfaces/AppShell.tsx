@@ -2191,6 +2191,23 @@ function PermissionSettings({ platform }: { platform: string }) {
         <Lock size={14} className="mt-0.5 shrink-0 text-ink" />
         <div><b className="font-medium text-ink">We don’t see any of your information.</b> Classmate only looks when you ask{noHands ? '' : ' (or while Auto mode is doing a job you started)'}. “Hey Classmate” is heard on this computer and nothing is recorded in the background. Your questions go straight from this computer to the AI you picked. Nothing is sold or used for ads.</div>
       </div>
+      {mac && !noHands && (() => {
+        // Everything Classmate's mouse and keyboard need, in one place: what's left, in the order to switch it on.
+        // Clicking and typing need your OK and Accessibility; Auto mode also needs Screen Recording to see; reading the
+        // page address (Chrome, Safari…) is only for automatic sign-ins.
+        const need = (['control', 'accessibility', 'screen', 'browsers'] as const).filter((k) => p[k] !== 'granted' && p[k] !== 'restricted' && !(k === 'browsers' && p[k] === 'unknown'));
+        return (
+          <div className={`mb-3 flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed ${need.some((k) => k !== 'browsers') ? 'bg-ember-soft text-ink' : 'bg-paper text-ink-muted'}`}>
+            <MousePointer2 size={14} className="mt-0.5 shrink-0 text-ink" />
+            <div>
+              <b className="font-medium text-ink">Mouse and keyboard.</b>{' '}
+              {need.length === 0
+                ? 'All set: Classmate can click, type, scroll and drag in your apps when you ask. Test it below anytime.'
+                : <>Still to switch on: {need.map((k) => PERM_TEXT[k].label).join(', ')}. Click <b>Turn on</b> on each row below; Classmate opens the right page in System Settings and this list updates by itself.{need.length === 1 && need[0] === 'browsers' ? ' Clicking and typing already work; this one is only for automatic sign-ins.' : ''}</>}
+            </div>
+          </div>
+        );
+      })()}
       {storeLimits.length > 0 && (
         <div className="mb-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
           <b className="font-medium text-ink">Not in the App Store version.</b> Apple’s rules for App Store apps keep these off:
@@ -2221,8 +2238,8 @@ function PermissionSettings({ platform }: { platform: string }) {
         <div className="mt-2 flex items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-muted">
           <MousePointer2 size={14} className={`mt-0.5 shrink-0 ${test.ok === false ? 'text-ember' : 'text-ink'}`} />
           <div className="flex-1">
-            <b className="font-medium text-ink">Test clicking on a web page.</b>{' '}
-            {test.line ?? 'Open Chrome or Safari on any page, then click Test. Classmate reads the page the way it does before a click and tells you if anything is in the way.'}
+            <b className="font-medium text-ink">Test the mouse and keyboard.</b>{' '}
+            {test.line ?? 'Click Test: Classmate nudges the pointer a few points to check macOS lets its clicks and typing through, then reads the page in Chrome or Safari (if one is open) the way it does before a click, and tells you if anything is in the way.'}
           </div>
           <span className="flex shrink-0 items-center gap-2">
             {test.fix === 'accessibility-stale' && <button className={ghost} disabled={fix.accessibility === 'busy'} onClick={() => void repair('accessibility')}>{fix.accessibility === 'busy' ? 'Fixing…' : 'Fix it'}</button>}
