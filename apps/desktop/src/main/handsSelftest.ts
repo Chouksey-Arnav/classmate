@@ -87,10 +87,10 @@ export async function handsSelftest(outFile: string, base: string, browsers: str
       await hands.click('left', 1, p);
       await sleep(250);
       // Typing pastes: the student's own clipboard must come back exactly as it was.
-      clipboard.writeText('the student’s clipboard 42');
+      await clipboard.writeText('the student’s clipboard 42');
       await hands.type('Hello from Classmate 123');
       await sleep(250);
-      const after = clipboard.readText();
+      const after = await clipboard.readText();
       if (after !== 'the student’s clipboard 42') throw new Error(`the clipboard wasn't put back: "${after.slice(0, 60)}"`);
       return { at: p, clipboardRestored: true };
     });
