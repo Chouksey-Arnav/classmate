@@ -52,9 +52,34 @@ export function start(root) {
       showFilm(); tx += (px - tx) * (1 - exp(-2.6 * dt)); ty += (py - ty) * (1 - exp(-2.6 * dt)); const out = clamp(scrollY / film.offsetHeight);
       reel.style.transform = `translate(${-tx * 9}px, ${-ty * 6}px) scale(${1.018 - out * 0.1})`; reel.style.borderRadius = `${Math.min(out * 160, 40)}px`; say.style.transform = `translate(${tx * 4}px, ${ty * 3 - out * 90}px)`; say.style.opacity = 1 - part(out, 0.35, 0.8);
     }
+    if (!calm) stepFall(dt);
     if (glide) { carry += glide * innerHeight * dt; const step = floor(carry); carry -= step; if (step) { const open = through(close) < 1; scrollBy({ top: step, behavior: 'instant' }); if (open && through(close) >= 1) glide = 0; } }
   };
   on(window, 'pointermove', (e) => { if (e.pointerType === 'mouse') { px = (e.clientX / innerWidth) * 2 - 1; py = (e.clientY / innerHeight) * 2 - 1; } }, { passive: true });
+
+  // ---------- pages fall out of the film as you scroll, and one of them lands in the sample chat as its first message ----------
+  const fall = $('.lp-fall'), HINGES = 9, spread = (a, b, k) => a + (b - a) * k; let landed = calm, drop = 0;
+  // a page is a chain of strips, each hinged on the one above it, so it curls like paper
+  const sheet = (src) => { const page = document.createElement('div'), hinges = []; let into = page; for (let i = 0; i < HINGES; i++) { const h = document.createElement('i'); h.style.backgroundImage = `url(${src})`; h.style.backgroundPositionY = `${(i / (HINGES - 1)) * 100}%`; into.append(h); hinges.push(h); into = h; } fall.append(page); return { page, hinges }; };
+  // where each page starts and ends (share of the screen), how big it is, how it's turned at the start and how far it curls
+  const pages = calm ? [] : [
+    { ...sheet('/film/note.jpg'), x: 0.8, y: -0.34, big: 1.5, turn: [38, -52, 34], curl: 13, from: 0.02, to: 1.16 },
+    { ...sheet('/film/note1.jpg'), x: 0.56, y: -0.5, endX: 0.3, endY: 1.5, big: 1.15, turn: [-30, 44, -62], curl: -15, from: 0.05, to: 0.95 },
+    { ...sheet('/film/note2.jpg'), x: 0.96, y: -0.62, endX: 0.9, endY: 1.65, big: 1.9, turn: [44, 30, 58], curl: 17, from: 0.12, to: 1.1 },
+  ];
+  const stepFall = (dt) => {
+    const y = scrollY / film.offsetHeight, wide = innerWidth, high = innerHeight; if (y > 2.2 && landed) { fall.style.visibility = 'hidden'; return; } fall.style.visibility = 'visible';
+    drop += (y - drop) * (1 - exp(-9 * dt)); if (abs(y - drop) < 1e-4) drop = y;
+    const chat = $('.lp-chat', works).getBoundingClientRect(), w = Math.min(230, (chat.width - 40) * 0.46), h = w * 1.3;
+    pages.forEach((p, n) => {
+      const k = clamp((drop - p.from) / (p.to - p.from)), lands = n === 0, home = [chat.right - 20 - w / 2, chat.bottom - 18 - h / 2];
+      const settle = lands ? ease(k) : k, sway = Math.sin(k * 7.5 + n * 2) * (1 - settle), left = spread(p.x * wide, lands ? home[0] : p.endX * wide, settle) + sway * wide * 0.05, top = spread(p.y * high, lands ? home[1] : p.endY * high, lands ? spread(k, settle, 0.7) : k), size = lands ? spread(p.big, 1, settle) : p.big, loose = lands ? 1 - settle : 1;
+      const [rx, ry, rz] = p.turn, wave = Math.cos(k * 9 + n);
+      p.page.style.transform = `translate3d(${left - w / 2}px, ${top - h / 2}px, 0) scale(${size}) rotateX(${(rx * wave + k * 16) * loose}deg) rotateY(${ry * Math.sin(k * 6 + 1 + n) * loose}deg) rotateZ(${(rz * (1 - k * 1.4) + sway * 14) * loose}deg)`;
+      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`; p.hinges.forEach((el, i) => { if (i) el.style.transform = `rotateX(${p.curl * loose * Math.sin(k * 8 + i * 0.35 + n)}deg)`; });
+      p.page.style.visibility = k <= 0 || k >= 1 ? 'hidden' : 'visible'; if (lands) { const now = k >= 1; if (now !== landed) { landed = now; stepWorks(); } }
+    });
+  };
 
   // ---------- what goes in, what comes out ----------
   const works = $('.lp-works'), says = $$('.lp-says > div', works), items = $$('.lp-item', works), nodes = $$('.lp-path span', works), rail = $('.lp-path i', works), dot = $('.lp-path u', works), replyWords = $$('[data-words] i', works), pickMe = $('[data-pick]', works), quiz = $('.lp-quiz', works);
@@ -71,7 +96,7 @@ export function start(root) {
     if (calm) { replyWords.forEach((w) => w.classList.add('on')); return; }
     const p = through(works), stage = p < 0.27 ? 0 : p < 0.6 ? 1 : 2, from = [0, 0.07, p < 0.34 ? 0.15 : 9, 0.3, 0.45, 0.61];
     says.forEach((s, i) => { s.classList.toggle('on', i === stage); s.classList.toggle('past', i < stage); }); nodes.forEach((n, i) => n.classList.toggle('on', i <= stage));
-    const line = clamp(p / 0.92); rail.style.scale = `${line} 1`; dot.style.left = `${line * 100}%`; items.forEach((n, i) => n.classList.toggle('on', p >= from[i])); items[0].classList.toggle('read', p > 0.15);
+    const line = clamp(p / 0.92); rail.style.scale = `${line} 1`; dot.style.left = `${line * 100}%`; items.forEach((n, i) => n.classList.toggle('on', i ? p >= from[i] : landed || p > 0.12)); items[0].classList.toggle('read', p > 0.15);
     const many = ease((p - 0.31) / 0.12) * replyWords.length; replyWords.forEach((w, i) => w.classList.toggle('on', i < many)); pickMe.classList.toggle('pick', p > 0.53);
     // the quiz answers itself as you scroll, unless you tap first
     const n = p < 0.74 ? 0 : p < 0.86 ? 1 : 2, done = [0.68, 0.8, 0.92]; let changed = n !== asked;
@@ -113,5 +138,5 @@ export function start(root) {
 
   drawQuiz(0); scrolled(); showFilm(); raf = requestAnimationFrame(frame);
 
-  return () => { stop.abort(); cancelAnimationFrame(raf); seen.disconnect(); };
+  return () => { stop.abort(); cancelAnimationFrame(raf); seen.disconnect(); fall.replaceChildren(); };
 }

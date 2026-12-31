@@ -152,6 +152,7 @@ export default function Home() {
           </div>
         </section>
 
+        <div className="lp-fall" aria-hidden />
         <section className="lp-works lp-pinned" id="features">
           <div className="lp-hold">
             <div className="lp-wrap lp-room">
@@ -291,7 +292,7 @@ export default function Home() {
             </li>
             <li>
               <b className="you">Always yours</b>
-              <Ink>You take the test. You hit submit.</Ink>
+              <Ink>You take the test. You decide what gets handed in.</Ink>
             </li>
             <li>
               <b className="no">Never</b>
