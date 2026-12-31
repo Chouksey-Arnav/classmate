@@ -60,12 +60,12 @@ export function start(root) {
   // ---------- pages fall out of the film as you scroll, and one of them lands in the sample chat as its first message ----------
   const fall = $('.lp-fall'), HINGES = 9, spread = (a, b, k) => a + (b - a) * k; let landed = calm, drop = 0;
   // a page is a chain of strips, each hinged on the one above it, so it curls like paper
-  const sheet = (src) => { const page = document.createElement('div'), hinges = []; let into = page; for (let i = 0; i < HINGES; i++) { const h = document.createElement('i'); h.style.backgroundImage = `url(${src})`; h.style.backgroundPositionY = `${(i / (HINGES - 1)) * 100}%`; into.append(h); hinges.push(h); into = h; } fall.append(page); return { page, hinges }; };
+  const sheet = (src) => { const page = document.createElement('div'), hinges = []; let into = page; page.append(document.createElement('s')); for (let i = 0; i < HINGES; i++) { const h = document.createElement('i'); h.style.setProperty('--page-img', `url(${src})`); h.style.backgroundPosition = `0 0, 0 ${(i / (HINGES - 1)) * 100}%`; into.append(h); hinges.push(h); into = h; } fall.append(page); return { page, hinges }; };
   // where each page starts and ends (share of the screen), how big it is, how it's turned at the start and how far it curls
   const pages = calm ? [] : [
-    { ...sheet('/film/note.jpg'), x: 0.8, y: -0.34, big: 1.5, turn: [38, -52, 34], curl: 13, from: 0.02, to: 1.16 },
-    { ...sheet('/film/note1.jpg'), x: 0.56, y: -0.5, endX: 0.3, endY: 1.5, big: 1.15, turn: [-30, 44, -62], curl: -15, from: 0.05, to: 0.95 },
-    { ...sheet('/film/note2.jpg'), x: 0.96, y: -0.62, endX: 0.9, endY: 1.65, big: 1.9, turn: [44, 30, 58], curl: 17, from: 0.12, to: 1.1 },
+    { ...sheet('/film/note.jpg'), x: 0.8, y: -0.34, big: 1.5, turn: [38, -46, 34], curl: 9, from: 0.06, to: 1.16 },
+    { ...sheet('/film/note1.jpg'), x: 0.6, y: -0.5, endX: 0.44, endY: 1.5, big: 1.15, turn: [-28, 40, -54], curl: -10, from: 0.04, to: 0.9 },
+    { ...sheet('/film/note2.jpg'), x: 0.93, y: -0.5, endX: 0.98, endY: 1.7, big: 1.75, turn: [36, 30, 50], curl: 11, from: 0.01, to: 0.62 },
   ];
   const stepFall = (dt) => {
     const y = scrollY / film.offsetHeight, wide = innerWidth, high = innerHeight; if (y > 2.2 && landed) { fall.style.visibility = 'hidden'; return; } fall.style.visibility = 'visible';
@@ -76,7 +76,8 @@ export function start(root) {
       const settle = lands ? ease(k) : k, sway = Math.sin(k * 7.5 + n * 2) * (1 - settle), left = spread(p.x * wide, lands ? home[0] : p.endX * wide, settle) + sway * wide * 0.05, top = spread(p.y * high, lands ? home[1] : p.endY * high, lands ? spread(k, settle, 0.7) : k), size = lands ? spread(p.big, 1, settle) : p.big, loose = lands ? 1 - settle : 1;
       const [rx, ry, rz] = p.turn, wave = Math.cos(k * 9 + n);
       p.page.style.transform = `translate3d(${left - w / 2}px, ${top - h / 2}px, 0) scale(${size}) rotateX(${(rx * wave + k * 16) * loose}deg) rotateY(${ry * Math.sin(k * 6 + 1 + n) * loose}deg) rotateZ(${(rz * (1 - k * 1.4) + sway * 14) * loose}deg)`;
-      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`; p.hinges.forEach((el, i) => { if (i) el.style.transform = `rotateX(${p.curl * loose * Math.sin(k * 8 + i * 0.35 + n)}deg)`; });
+      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`; let bend = rx * wave * loose;
+      p.hinges.forEach((el, i) => { const a = i ? p.curl * loose * Math.sin(k * 8 + i * 0.35 + n) : 0; bend += a; if (i) el.style.transform = `rotateX(${a}deg)`; const dark = Math.round(clamp(abs(Math.sin(bend * 0.0175)) * 0.3 + (bend > 0 ? 0.04 : 0)) * loose * 40) / 40; if (el.dark !== dark) { el.dark = dark; el.style.setProperty('--dark', dark); } });
       p.page.style.visibility = k <= 0 || k >= 1 ? 'hidden' : 'visible'; if (lands) { const now = k >= 1; if (now !== landed) { landed = now; stepWorks(); } }
     });
   };
