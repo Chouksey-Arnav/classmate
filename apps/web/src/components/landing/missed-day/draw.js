@@ -6,7 +6,7 @@ import { LIGHT, pack, programs } from './paint';
 import { KID, CLASSMATES, paletteAt, cameraAt, shiftAt, studentAt, strokeAt, dotAt, wipeAt, cardsAt, slabsAt, pagesAt } from './story';
 
 const makeWorld = (gl, { art, small = false }) => {
-  const inst = gl.getExtension('ANGLE_instanced_arrays'); if (!inst) return null; gl.getExtension('OES_element_index_uint');
+  const inst = gl.getExtension('ANGLE_instanced_arrays'); if (!inst || !gl.getExtension('OES_element_index_uint')) return null;
   const build = (vertex, fragment) => { const p = gl.createProgram(); for (const [kind, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const s = gl.createShader(kind); gl.shaderSource(s, (kind === gl.VERTEX_SHADER ? 'precision highp float;\n' : '') + code); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); } gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const places = {}, spots = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const u = gl.getActiveUniform(p, i), name = u.name.replace('[0]', ''); places[name] = { at: gl.getUniformLocation(p, u.name), type: u.type }; } for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i++) { const a = gl.getActiveAttrib(p, i); spots[a.name] = gl.getAttribLocation(p, a.name); } return { p, places, spots }; };
   const prog = {}, cast = {}; for (const [name, [v, f]] of Object.entries(programs)) { prog[name] = build(v, f); if (!['sky', 'wipe', 'tiles'].includes(name)) cast[name] = build(v, pack); }

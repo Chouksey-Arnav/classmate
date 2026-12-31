@@ -17,7 +17,7 @@ export const metadata: Metadata = {
       'http://localhost:3000',
   ),
   title: 'Classmate for Mac and Windows: a study partner that sits on your screen',
-  description: 'Say “Hey Classmate” and it’s over whatever you’re working on: the next step on the problem you’re stuck on, your tasks and reminders, and the slow setup done while you’re away. Free test build for Mac and Windows. Guided steps, never shortcuts.',
+  description: 'Say “Hey Classmate” and it’s over whatever you’re working on: the next step on the problem you’re stuck on, your tasks and reminders, and the slow setup done while you’re away. Free test build for Mac and Windows.',
   openGraph: { title: 'Classmate', description: 'Your study companion, ready.', images: ['/mark.png'] },
 };
 
