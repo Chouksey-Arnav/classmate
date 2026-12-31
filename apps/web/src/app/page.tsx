@@ -285,15 +285,15 @@ export default function Home() {
             <Up>You still do the learning.</Up>
           </div>
           <ul className="lp-rules">
-            <li className="lp-rise">
+            <li>
               <b className="ok">Classmate does</b>
               <Ink>Explains it step by step. Makes the notes, the plan and the practice quiz.</Ink>
             </li>
-            <li className="lp-rise">
+            <li>
               <b className="you">Always yours</b>
               <Ink>You take the test. You hit submit.</Ink>
             </li>
-            <li className="lp-rise">
+            <li>
               <b className="no">Never</b>
               <Ink>Submits, sends or buys without asking. Sells your data. Shows you ads.</Ink>
             </li>
@@ -344,8 +344,8 @@ export default function Home() {
               </li>
             </ol>
             <div className="lp-rise" id="faq">
-              {FAQ.map(([q, a]) => (
-                <details key={q}>
+              {FAQ.map(([q, a], i) => (
+                <details key={q} open={i === 0}>
                   <summary>{q}</summary>
                   <p>{a}</p>
                 </details>
