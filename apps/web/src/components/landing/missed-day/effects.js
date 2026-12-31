@@ -54,7 +54,7 @@ export function start(root) {
       const goal = through(story); q += (goal - q) * (1 - exp(-9 * dt)); if (abs(goal - q) < 1e-5) q = goal; words(q); paint(dt);
       late += ((gap > 0.021 ? 1 : 0) - late) * 0.05; if (late > 0.7) { if (shrink > 0.42) { shrink *= 0.82; late = 0; } else if (gap > 0.06 && ++lost > 90) asStills(); }
     }
-    if (glide) { carry += glide * innerHeight * dt; const step = floor(carry); carry -= step; if (step) scrollBy({ top: step, behavior: 'instant' }); }
+    if (glide) { carry += glide * innerHeight * dt; const step = floor(carry); carry -= step; if (step) { const open = through(close) < 1; scrollBy({ top: step, behavior: 'instant' }); if (open && through(close) >= 1) glide = 0; } }
   };
   on(window, 'pointermove', (e) => { px = (e.clientX / innerWidth) * 2 - 1; py = 1 - (e.clientY / innerHeight) * 2; }, { passive: true });
 
@@ -90,7 +90,7 @@ export function start(root) {
     if (near(works)) stepWorks();
     if (calm) { fills.forEach((f) => f.words.forEach((w) => w.classList.add('on'))); typed.textContent = message; return; }
     for (const f of fills) if (near(f.el)) { const n = through(f.el) * 1.18 * f.words.length; f.words.forEach((w, i) => w.classList.toggle('on', i < n)); }
-    for (const el of tips) { const k = ease((innerHeight * 0.52 - el.parentElement.getBoundingClientRect().top) / (innerHeight * 0.5)); el.style.transform = `rotateX(${k * 26}deg) scale(${1 - k * 0.04})`; el.style.opacity = 1 - k * 0.35; }
+    for (const el of tips) { const k = ease((innerHeight * 0.52 - el.parentElement.getBoundingClientRect().top) / (innerHeight * 0.5)); el.style.transform = `perspective(1400px) rotateX(${k * 24}deg) scale(${1 - k * 0.04})`; el.style.opacity = 1 - k * 0.35; }
     cards.forEach((c, i) => { const next = cards[i + 1]; if (next) c.style.transform = `scale(${1 - 0.05 * clamp((innerHeight * 0.95 - next.getBoundingClientRect().top) / (innerHeight * 0.8))})`; });
     if (!near(close)) return;
     const p = through(close); typed.textContent = message.slice(0, Math.round(clamp((p - 0.04) / 0.38) * message.length));
@@ -102,7 +102,7 @@ export function start(root) {
   const seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { threshold: 0.25 }); $$('.lp-rise, .lp-stack > li').forEach((el) => seen.observe(el));
   const face = $('[data-clock]'); let rest = 18 * 60 + 42; const tick = setInterval(() => { rest = rest > 1 ? rest - 1 : 1500; face.textContent = `${floor(rest / 60)}:${String(rest % 60).padStart(2, '0')}`; }, 1000);
 
-  // ---------- for filming: G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops ----------
+  // ---------- for filming: G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops, and it stops by itself on the ending line ----------
   const speeds = { 1: 0.16, 2: 0.24, 3: 0.36, 4: 0.55 };
   on(window, 'keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName || '')) return; const k = e.key.toLowerCase(); if (k === 'g') glide = glide ? 0 : speeds[2]; else if (speeds[k] && glide) glide = speeds[k]; else if (k === 'h') root.classList.toggle('quiet'); else if (k === 'escape') glide = 0; });
   for (const type of ['wheel', 'touchstart', 'pointerdown']) on(window, type, () => { glide = 0; }, { passive: true });

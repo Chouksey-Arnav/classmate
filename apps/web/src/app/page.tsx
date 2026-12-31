@@ -179,8 +179,10 @@ export default function Home() {
                       <div className="lp-item">
                         <div>
                           <p className="lp-bot" data-words>
-                            {words(REPLY).map(({ w, hot }, i) => (
-                              <span key={i}>{hot ? <b><i>{w} </i></b> : <i>{w} </i>}</span>
+                            {words(REPLY).map(({ w, hot }, i, all) => (
+                              <span key={i}>
+                                {hot ? <b><i>{w}</i>{all[i + 1].hot && ' '}</b> : <i>{w}</i>}{!(hot && all[i + 1].hot) && ' '}
+                              </span>
                             ))}
                           </p>
                         </div>
@@ -384,6 +386,23 @@ export default function Home() {
           </ul>
         </section>
 
+        <section className="lp-close lp-pinned" id="get">
+          <div className="lp-hold">
+            <div className="lp-mail">
+              <small>To: my teacher</small>
+              <p aria-label="Hi, I was absent yesterday. Did I miss anything important?" />
+            </div>
+            <div className="lp-answer">
+              <Mark />
+              <h2 className="lp-big">
+                <span>Yeah, probably.</span>
+                <span>But now you’ve got a Classmate.</span>
+              </h2>
+              <Download compact />
+            </div>
+          </div>
+        </section>
+
         <section className="lp-start lp-pad" id="install">
           <div className="lp-wrap">
             <div className="lp-top">
@@ -417,23 +436,6 @@ export default function Home() {
                   <p>{a}</p>
                 </details>
               ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="lp-close lp-pinned" id="get">
-          <div className="lp-hold">
-            <div className="lp-mail">
-              <small>To: my teacher</small>
-              <p aria-label="Hi, I was absent yesterday. Did I miss anything important?" />
-            </div>
-            <div className="lp-answer">
-              <Mark />
-              <h2 className="lp-big">
-                <span>Yeah, probably.</span>
-                <span>But now you’ve got a Classmate.</span>
-              </h2>
-              <Download compact />
             </div>
           </div>
         </section>

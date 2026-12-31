@@ -588,4 +588,5 @@ for a two minute pitch, so a stranger has to get it with no explanation.
   "Guided steps, never shortcuts" came off the page because Auto's default makes it untrue.
 - **No timed download popup on the landing page.** It landed on top of the story. Locked features still open it.
 - **Falls back to seven pictures** (`public/story`) with Reduce Motion, without WebGL, or when a computer can't keep up.
-- **Filming keys:** G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops.
+- **Filming keys:** G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops. It stops by itself on the ending
+  line; install steps and the FAQ sit below that on purpose, so they never have to be on camera.
