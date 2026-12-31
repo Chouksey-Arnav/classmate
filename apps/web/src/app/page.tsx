@@ -226,13 +226,13 @@ export default function Home() {
           <div className="lp-versus">
             <article className="lp-them" data-tip>
               <h3>A typical answer bot</h3>
-              <p>Why did my potato slice shrink in salt water?</p>
+              <p>From Tuesday’s lab: why did the potato slice shrink in salt water?</p>
               <p className="lp-a">Because of osmosis.</p>
               <p className="lp-verdict">Copied in a second. Gone by the test.</p>
             </article>
             <article className="lp-us lp-rise">
               <h3>Classmate, in Learn mode</h3>
-              <p>Why did my potato slice shrink in salt water?</p>
+              <p>From Tuesday’s lab: why did the potato slice shrink in salt water?</p>
               <p className="lp-a">Look at where the salt is. Which side has more, the water or the potato? So which way will the water move?</p>
               <p className="lp-chips">
                 <span>Out of the potato</span>
@@ -321,46 +321,46 @@ export default function Home() {
 
         <section className="lp-wrap lp-pad">
           <div className="lp-top">
-            <h2 className="lp-rise">And it’s there the rest of the week.</h2>
+            <h2 className="lp-rise">Then it helps you catch up on the rest.</h2>
           </div>
           <div className="lp-rest">
             <article className="lp-rise">
               <div className="lp-field">
                 <div className="lp-tile">
-                  <span>I got 3x = 29. What went wrong?</span>
+                  <span>From Tuesday’s math sheet</span>
                   <code>3x + 7 = 22</code>
                   <code>3x + 7 − 7 = 22 − 7</code>
                   <span>Undo the +7 on both sides. What’s 3x now?</span>
                 </div>
               </div>
               <div>
-                <h3>Stuck on a problem</h3>
+                <h3>Stuck on the makeup work</h3>
                 <p>It looks at your screen or your paper and finds where your work went off track.</p>
               </div>
             </article>
             <article className="lp-rise lp-f2" style={at({ '--d': 1 })}>
               <div className="lp-field">
                 <div className="lp-tile">
-                  <span className="lp-row done">Read chapter 6</span>
-                  <span className="lp-row">Chem worksheet</span>
-                  <span className="lp-row">Submit English, 9 PM</span>
+                  <span className="lp-row done">Tuesday’s bio notes</span>
+                  <span className="lp-row">Tuesday’s math sheet</span>
+                  <span className="lp-row">Turn in the lab, 9 PM</span>
                 </div>
               </div>
               <div>
-                <h3>Tasks and reminders</h3>
-                <p>Say “remind me at 9 to submit English” and it chimes at 9.</p>
+                <h3>Keep track of what you owe</h3>
+                <p>Say “remind me at 9 to turn in the lab” and it chimes at 9.</p>
               </div>
             </article>
             <article className="lp-rise lp-f3" style={at({ '--d': 2 })}>
               <div className="lp-field">
                 <div className="lp-tile">
-                  <span>Focus, round 2 of 4</span>
+                  <span>Tuesday’s math, round 2 of 4</span>
                   <strong data-clock>18:42</strong>
                 </div>
               </div>
               <div>
-                <h3>Focus timer</h3>
-                <p>It remembers how long you like to work and how long you like to rest.</p>
+                <h3>Time to get it done</h3>
+                <p>The focus timer remembers how long you like to work and how long you like to rest.</p>
               </div>
             </article>
           </div>
@@ -368,7 +368,7 @@ export default function Home() {
 
         <section className="lp-wrap lp-pad lp-tight" id="guardrails">
           <div className="lp-top">
-            <h2 className="lp-rise">You’re still the student.</h2>
+            <h2 className="lp-rise">You still do the learning.</h2>
           </div>
           <ul className="lp-rules">
             <li className="lp-rise">
