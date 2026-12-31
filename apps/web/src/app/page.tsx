@@ -116,9 +116,9 @@ export default function Home() {
         <section className="lp-film" aria-label="Classmate in eight seconds">
           <div className="lp-reel" aria-hidden>
             <picture>
-              <source media="(prefers-reduced-motion: reduce) and (max-width: 760px)" srcSet="/film/end-phone.jpg" />
+              <source media="(prefers-reduced-motion: reduce) and (max-width: 760px), (prefers-reduced-motion: reduce) and (max-aspect-ratio: 1/1)" srcSet="/film/end-phone.jpg" />
               <source media="(prefers-reduced-motion: reduce)" srcSet="/film/end.jpg" />
-              <source media="(max-width: 760px)" srcSet="/film/start-phone.jpg" />
+              <source media="(max-width: 760px), (max-aspect-ratio: 1/1)" srcSet="/film/start-phone.jpg" />
               <img src="/film/start.jpg" alt="" fetchPriority="high" />
             </picture>
             <video data-film="/film/film" muted playsInline preload="none" tabIndex={-1} />
