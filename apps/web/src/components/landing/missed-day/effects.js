@@ -60,7 +60,7 @@ export function start(root) {
   // ---------- pages fall out of the film as you scroll, and one of them lands in the sample chat as its first message ----------
   const fall = $('.lp-fall'), HINGES = 9, spread = (a, b, k) => a + (b - a) * k; let landed = calm, drop = 0;
   // a page is a chain of strips, each hinged on the one above it, so it curls like paper
-  const sheet = (src) => { const page = document.createElement('div'), hinges = []; let into = page; page.append(document.createElement('s')); for (let i = 0; i < HINGES; i++) { const h = document.createElement('i'); h.style.setProperty('--page-img', `url(${src})`); h.style.backgroundPosition = `0 0, 0 ${(i / (HINGES - 1)) * 100}%`; into.append(h); hinges.push(h); into = h; } fall.append(page); return { page, hinges }; };
+  const sheet = (src) => { const page = document.createElement('div'), shade = document.createElement('s'), hinges = []; let into = page; for (let i = 0; i < HINGES; i++) { const h = document.createElement('i'); h.style.setProperty('--page-img', `url(${src})`); h.style.backgroundPosition = `0 0, 0 ${(i / (HINGES - 1)) * 100}%`; into.append(h); hinges.push(h); into = h; } fall.append(shade, page); return { page, shade, hinges }; };
   // where each page starts and ends (share of the screen), how big it is, how it's turned at the start and how far it curls
   const pages = calm ? [] : [
     { ...sheet('/film/note.jpg'), x: 0.8, y: -0.34, big: 1.5, turn: [38, -46, 34], curl: 9, from: 0.06, to: 1.16 },
@@ -76,11 +76,13 @@ export function start(root) {
       const settle = lands ? ease(k) : k, sway = Math.sin(k * 7.5 + n * 2) * (1 - settle), left = spread(p.x * wide, lands ? home[0] : p.endX * wide, settle) + sway * wide * 0.05, top = spread(p.y * high, lands ? home[1] : p.endY * high, lands ? spread(k, settle, 0.7) : k), size = lands ? spread(p.big, 1, settle) : p.big, loose = lands ? 1 - settle : 1;
       const [rx, ry, rz] = p.turn, wave = Math.cos(k * 9 + n);
       p.page.style.transform = `translate3d(${left - w / 2}px, ${top - h / 2}px, 0) scale(${size}) rotateX(${(rx * wave + k * 16) * loose}deg) rotateY(${ry * Math.sin(k * 6 + 1 + n) * loose}deg) rotateZ(${(rz * (1 - k * 1.4) + sway * 14) * loose}deg)`;
-      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`;
+      // the shadow lies flat behind the page, on its own, so a curled strip never cuts through it
+      p.shade.style.transform = `translate(${left - w / 2 + 8}px, ${top - h / 2 + 26 * size}px) scale(${size * (0.9 + 0.1 * abs(wave))}) rotate(${(rz * (1 - k * 1.4) + sway * 14) * loose}deg)`; p.shade.style.opacity = loose;
+      for (const el of [p.page, p.shade]) { el.style.width = `${w}px`; el.style.height = `${h}px`; el.style.visibility = k <= 0 || k >= 1 ? 'hidden' : 'visible'; }
       // each strip is as dark as it is tilted, blended into its neighbours so the page looks bent and not folded
       let bend = rx * wave * loose; const dark = p.hinges.map((el, i) => { const a = i ? p.curl * loose * Math.sin(k * 8 + i * 0.35 + n) : 0; bend += a; if (i) el.style.transform = `rotateX(${a}deg)`; return clamp(abs(Math.sin(bend * 0.0175)) * 0.3 + (bend > 0 ? 0.04 : 0)) * loose; });
-      const mix = dark.map((d, i) => Math.round((d + (dark[i - 1] ?? d)) * 40) / 80); mix.push(dark[HINGES - 1]); p.hinges.forEach((el, i) => { const key = `${mix[i]} ${mix[i + 1]}`; if (el.key !== key) { el.key = key; el.style.setProperty('--dark', mix[i]); el.style.setProperty('--dark2', mix[i + 1]); } }); p.page.firstChild.style.opacity = loose;
-      p.page.style.visibility = k <= 0 || k >= 1 ? 'hidden' : 'visible'; if (lands) { const now = k >= 1; if (now !== landed) { landed = now; stepWorks(); } }
+      const mix = dark.map((d, i) => Math.round((d + (dark[i - 1] ?? d)) * 40) / 80); mix.push(dark[HINGES - 1]); p.hinges.forEach((el, i) => { const key = `${mix[i]} ${mix[i + 1]}`; if (el.key !== key) { el.key = key; el.style.setProperty('--dark', mix[i]); el.style.setProperty('--dark2', mix[i + 1]); } });
+      if (lands) { const now = k >= 1; if (now !== landed) { landed = now; stepWorks(); } }
     });
   };
 
