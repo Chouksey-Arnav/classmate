@@ -589,6 +589,8 @@ first screen has to explain the whole app by itself. Everything under it is for 
 - **How the film was made:** modelled, animated and rendered in Blender, with cloth simulation for the clothes. The
   student's body started from MakeHuman's base mesh, which its makers released as CC0 (public domain); the clothes, hair,
   classroom, pages, logo and movement are our own. See `public/film/CREDITS.txt`. Nothing comes from any other website.
+- **The pages carry on down.** As you scroll off the film, three pages of notes fall out of it, and one lands in the sample
+  chat as its first message. They're plain page elements (strips hinged like paper), no 3D library, off with Reduce Motion.
 - **Below the film:** how it works with a sample chat and a real three question quiz, Classmate next to an answer bot, the
   planned part (gathering notes from classmates, labelled "Planned, not in the app yet"), the rules, the email, install, FAQ.
 - **"Next, it gets the notes for you" is planned, not built.** It's the one exception to "don't advertise a feature that
