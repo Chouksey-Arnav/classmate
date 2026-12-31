@@ -1,0 +1,8 @@
+The film on Classmate's landing page
+
+Made for Classmate in Blender. The clothes, hair, shoes, classroom, pages, logo model, movement and light are original.
+
+The student's and classmates' bodies start from the MakeHuman base mesh and its shape files
+(https://github.com/makehumancommunity/makehuman, makehuman/data), released by their authors under CC0 1.0, a public
+domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
+CC0 asks for no credit. This note is here so anyone can check where the shapes came from.

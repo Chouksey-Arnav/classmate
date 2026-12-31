@@ -575,19 +575,26 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page tells one story: the missed day (Dec 31, 2026)
-`apps/web/src/app/page.tsx`, motion in `apps/web/src/components/landing/missed-day/`. It's made to be scrolled on camera
-for a two minute pitch, so a stranger has to get it with no explanation.
-- **The story:** a student drifts out of class, the class moves on, the logo's strokes catch three pages of notes and
-  turn them into one idea, three questions walk the student back, and the strokes settle into the logo. Everything in
-  the scene is worked out from the scroll position, so it plays backwards too. The student, the class and the notes are
-  original, built from maths when the page loads: no model files and no 3D library.
+## The landing page opens on a film: the missed day (Dec 31, 2026)
+`apps/web/src/app/page.tsx`, motion in `apps/web/src/components/landing/missed-day/`. Most people never scroll, so the
+first screen has to explain the whole app by itself. Everything under it is for people who want more.
+- **The film (8 seconds, muted, plays once):** a student lifts out of their seat while class goes on (you miss a day),
+  loose pages of notes get pulled into the logo (Classmate reads the notes), one card comes out (the next step), and the
+  student lands back in the seat with it (caught up). Then a quiet 3 second loop holds the last moment.
+- **The words don't wait for it.** The headline and both buttons are page text and are there from the first frame. Four
+  captions with progress bars follow the film, so it works with no sound. There's a pause and replay button.
+- **Files:** `public/film`. `film.mp4` and `idle.mp4` are for wide screens; the `-phone` ones are a closer crop for phones.
+  With Reduce Motion no video loads and `end.jpg` shows. If a browser won't autoplay, the first picture stays with a Play
+  button. Off screen it pauses.
+- **How the film was made:** modelled, animated and rendered in Blender, with cloth simulation for the clothes. The
+  student's body started from MakeHuman's base mesh, which its makers released as CC0 (public domain); the clothes, hair,
+  classroom, pages, logo and movement are our own. See `public/film/CREDITS.txt`. Nothing comes from any other website.
+- **Below the film:** how it works with a sample chat and a real three question quiz, Classmate next to an answer bot, the
+  planned part (gathering notes from classmates, labelled "Planned, not in the app yet"), the rules, the email, install, FAQ.
 - **"Next, it gets the notes for you" is planned, not built.** It's the one exception to "don't advertise a feature that
-  isn't built", allowed because every card says Planned. Take the label off only when it ships.
+  isn't built", allowed because the section says Planned. Take the label off only when it ships.
 - **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.
   "Guided steps, never shortcuts" came off the page because Auto's default makes it untrue.
 - **No timed download popup on the landing page.** It landed on top of the story. Locked features still open it.
-- **Falls back to seven pictures** (`public/story`) that change as you scroll, without WebGL or when a computer can't
-  keep up. With Reduce Motion they're a plain list.
-- **Filming keys:** G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops. It stops by itself on the ending
-  line; install steps and the FAQ sit below that on purpose, so they never have to be on camera.
+- **For filming the page:** press G at the top to play the film and then glide down (1 to 4 set the speed), H to hide the
+  menu and the film's button, Esc to stop. It stops by itself on the ending line.

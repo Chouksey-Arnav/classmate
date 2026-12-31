@@ -1,5 +1,5 @@
 'use client';
-// Starts the landing page's motion once the page is on screen. The 3D code loads on its own, after the text.
+// Starts the landing page's motion once the page is on screen. The code loads on its own, after the text.
 import { useEffect } from 'react';
 
 export function MissedDay() {
