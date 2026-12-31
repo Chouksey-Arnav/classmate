@@ -33,9 +33,10 @@ export function start(root) {
   const fromStart = () => { done = false; stopped = false; film.classList.remove('resting'); idle.pause(); main.currentTime = 0; play(main); };
   if (!calm) {
     // one file for wide screens and a closer crop for phones; the loop only loads once the film is running
-    const kind = matchMedia('(max-width: 760px), (max-aspect-ratio: 1/1)').matches ? '-phone.mp4' : '.mp4';
-    main.src = main.dataset.film + kind; main.preload = 'auto'; button.hidden = false;
-    on(main, 'playing', () => { film.classList.add('rolling'); if (!idle.src) { idle.src = idle.dataset.film + kind; idle.preload = 'auto'; } });
+    const upright = matchMedia('(max-width: 760px), (max-aspect-ratio: 1/1)'), file = (v) => v.dataset.film + (upright.matches ? '-phone.mp4' : '.mp4');
+    on(upright, 'change', () => { const at = main.currentTime; main.src = file(main); if (idle.src) idle.src = file(idle); if (!done) main.currentTime = at; if (!stopped) play(done ? idle : main); });
+    main.src = file(main); main.preload = 'auto'; button.hidden = false;
+    on(main, 'playing', () => { film.classList.add('rolling'); if (!idle.src) { idle.src = file(idle); idle.preload = 'auto'; } });
     on(main, 'ended', () => { done = true; idle.currentTime = 0; play(idle); if (glideAfter) { glide = glideAfter; glideAfter = 0; } });
     on(idle, 'playing', () => { if (done) film.classList.add('resting'); });
     on(button, 'click', () => { if (done) fromStart(); else if (main.paused) { stopped = false; play(main); } else { stopped = true; main.pause(); } });
