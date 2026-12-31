@@ -142,7 +142,7 @@ export default function Home() {
               {PARTS.map(([from, text]) => (
                 <li key={text} data-from={from}>
                   <i />
-                  {text}
+                  <span>{text}</span>
                 </li>
               ))}
             </ol>
