@@ -46,7 +46,7 @@ const wear = (look) => {
       d = soft(d, max(egg(p, [0, .06, .115], [.115, .075, .035]), -1), .02);        // pocket
       return d + .003 * sin(p[1] * 46 + p[0] * 20) * clamp((abs(p[0]) - .18) * 9);  // folds along the sleeve
     } },
-    { name: 'trousers', color: look.legs, use: [0, 7, 8, 10, 11], lo: [-.28, -.84, -.2], hi: [.28, .06, .2], sdf: (p) => soft(soft(leg(p, -1), leg(p, 1), .03), cone(p, [-.045, -.07, 0], [.045, -.07, 0], .102, .102), .05) + .0025 * sin(p[1] * 60) * clamp((-p[1] - .6) * 8) },
+    { name: 'trousers', color: look.legs, use: [0, 7, 8, 10, 11], lo: [-.28, -.84, -.2], hi: [.28, .06, .2], sdf: (p) => soft(soft(leg(p, -1), leg(p, 1), .03), cone(p, [-.045, -.07, 0], [.045, -.07, 0], .102, .102), .05) + .0025 * sin(p[1] * 60) * clamp((-p[1] - .6) * 8) + .034 * clamp((p[1] + .2) / .1) }, // tucked in under the hoodie,
     { name: 'shoes', color: look.shoes, use: [9, 12], lo: [-.24, -.86, -.16], hi: [.24, -.66, .26], fine: .8, sdf: (p) => { let d = 9; for (const f of [9, 12]) d = min(d, soft(cone(p, tip(f, 0, .0, -.02), tip(f, 0, -.012, .125), .062, .05), cone(p, tip(f, 0, .06, 0), tip(f, 0, .02, 0), .058, .06), .03)); return max(d, -(p[1] + .815)); } },
     { name: 'sole', color: look.sole, use: [9, 12], lo: [-.26, -.87, -.18], hi: [.26, -.76, .28], fine: .8, sdf: (p) => { let d = 9; for (const f of [9, 12]) { const a = tip(f, 0, -.035, -.03), b = tip(f, 0, -.035, .13), q = [p[0], 0, p[2]]; const s = cone(q, [a[0], 0, a[2]], [b[0], 0, b[2]], .066, .056); d = min(d, max(s, abs(p[1] + .8) - .016)); } return d; } },
     { name: 'head', color: look.skin, use: [1, 2], lo: [-.2, .4, -.2], hi: [.2, .9, .22], fine: .85, sdf: (p) => {
