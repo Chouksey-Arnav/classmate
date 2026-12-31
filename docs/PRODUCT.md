@@ -574,3 +574,18 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
 - **App Store:** this all works in the direct download (DMG) only. The Mac App Store copy has no hands (Dec 19, see
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
+
+## The landing page tells one story: the missed day (Dec 31, 2026)
+`apps/web/src/app/page.tsx`, motion in `apps/web/src/components/landing/missed-day/`. It's made to be scrolled on camera
+for a two minute pitch, so a stranger has to get it with no explanation.
+- **The story:** a student drifts out of class, the class moves on, the logo's strokes catch three pages of notes and
+  turn them into one idea, three questions walk the student back, and the strokes settle into the logo. Everything in
+  the scene is worked out from the scroll position, so it plays backwards too. The student, the class and the notes are
+  original, built from maths when the page loads: no model files and no 3D library.
+- **"Next, it gets the notes for you" is planned, not built.** It's the one exception to "don't advertise a feature that
+  isn't built", allowed because every card says Planned. Take the label off only when it ships.
+- **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.
+  "Guided steps, never shortcuts" came off the page because Auto's default makes it untrue.
+- **No timed download popup on the landing page.** It landed on top of the story. Locked features still open it.
+- **Falls back to seven pictures** (`public/story`) with Reduce Motion, without WebGL, or when a computer can't keep up.
+- **Filming keys:** G glides down at a steady speed (1 to 4 set it), H hides the menu, Esc stops.
