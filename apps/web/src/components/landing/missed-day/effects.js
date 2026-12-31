@@ -76,8 +76,10 @@ export function start(root) {
       const settle = lands ? ease(k) : k, sway = Math.sin(k * 7.5 + n * 2) * (1 - settle), left = spread(p.x * wide, lands ? home[0] : p.endX * wide, settle) + sway * wide * 0.05, top = spread(p.y * high, lands ? home[1] : p.endY * high, lands ? spread(k, settle, 0.7) : k), size = lands ? spread(p.big, 1, settle) : p.big, loose = lands ? 1 - settle : 1;
       const [rx, ry, rz] = p.turn, wave = Math.cos(k * 9 + n);
       p.page.style.transform = `translate3d(${left - w / 2}px, ${top - h / 2}px, 0) scale(${size}) rotateX(${(rx * wave + k * 16) * loose}deg) rotateY(${ry * Math.sin(k * 6 + 1 + n) * loose}deg) rotateZ(${(rz * (1 - k * 1.4) + sway * 14) * loose}deg)`;
-      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`; let bend = rx * wave * loose;
-      p.hinges.forEach((el, i) => { const a = i ? p.curl * loose * Math.sin(k * 8 + i * 0.35 + n) : 0; bend += a; if (i) el.style.transform = `rotateX(${a}deg)`; const dark = Math.round(clamp(abs(Math.sin(bend * 0.0175)) * 0.3 + (bend > 0 ? 0.04 : 0)) * loose * 40) / 40; if (el.dark !== dark) { el.dark = dark; el.style.setProperty('--dark', dark); } });
+      p.page.style.width = `${w}px`; p.page.style.height = `${h}px`;
+      // each strip is as dark as it is tilted, blended into its neighbours so the page looks bent and not folded
+      let bend = rx * wave * loose; const dark = p.hinges.map((el, i) => { const a = i ? p.curl * loose * Math.sin(k * 8 + i * 0.35 + n) : 0; bend += a; if (i) el.style.transform = `rotateX(${a}deg)`; return clamp(abs(Math.sin(bend * 0.0175)) * 0.3 + (bend > 0 ? 0.04 : 0)) * loose; });
+      const mix = dark.map((d, i) => Math.round((d + (dark[i - 1] ?? d)) * 40) / 80); mix.push(dark[HINGES - 1]); p.hinges.forEach((el, i) => { const key = `${mix[i]} ${mix[i + 1]}`; if (el.key !== key) { el.key = key; el.style.setProperty('--dark', mix[i]); el.style.setProperty('--dark2', mix[i + 1]); } }); p.page.firstChild.style.opacity = loose;
       p.page.style.visibility = k <= 0 || k >= 1 ? 'hidden' : 'visible'; if (lands) { const now = k >= 1; if (now !== landed) { landed = now; stepWorks(); } }
     });
   };
@@ -110,7 +112,7 @@ export function start(root) {
   const close = $('.lp-close'), mail = $('.lp-mail', close), typed = $('.lp-mail p', close), answer = $('.lp-answer', close), message = typed.getAttribute('aria-label'), strokes = $$('.lp-answer path', close).map((el) => ({ el, long: el.getTotalLength() })), point = $('.lp-answer circle', close), nav = $('.lp-nav');
   let lastY = scrollY;
   function scrolled() {
-    const y = scrollY; nav.classList.toggle('solid', y > film.offsetHeight - 90); if (abs(y - lastY) > 1) { nav.classList.toggle('away', y > lastY && y > 200); lastY = y; }
+    const y = scrollY; nav.classList.toggle('solid', y > film.offsetHeight - 90); if (abs(y - lastY) > 1) { nav.classList.toggle('away', y > lastY && y > 24); lastY = y; }
     if (near(works)) stepWorks();
     if (calm) { typed.textContent = message; inks.forEach(([, list]) => list.forEach((w) => w.classList.add('on'))); return; }
     for (const el of tips) { const k = ease((innerHeight * 0.52 - el.parentElement.getBoundingClientRect().top) / (innerHeight * 0.5)); el.style.transform = `perspective(1400px) rotateX(${k * 24}deg) scale(${1 - k * 0.04})`; el.style.opacity = 1 - k * 0.35; }
