@@ -11,8 +11,8 @@ import '@/components/landing/missed-day/landing.css';
 // "Desktop app". The one exception is the "Next" section, which says "Planned, not in the app yet" above every word of
 // it: take that label off only when the feature ships. No invented users, schools or stats. No "first AI agent".
 //
-// The motion lives in components/landing/missed-day (start with effects.js). Without WebGL, on a very slow computer or
-// with Reduce Motion, the 3D story becomes seven pictures (public/story) with the same words.
+// The motion lives in components/landing/missed-day (start with effects.js). Without WebGL or on a very slow computer the
+// 3D story becomes seven pictures (public/story) that change as you scroll; with Reduce Motion they're a plain list.
 
 const FAQ: [string, string][] = [
   [

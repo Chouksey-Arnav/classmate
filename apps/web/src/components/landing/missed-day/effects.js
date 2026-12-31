@@ -34,7 +34,10 @@ export function start(root) {
 
   // ---------- the scene: drawn only while it's on screen, with fewer pixels when the computer falls behind ----------
   let world = null, gl = null, art = null, q = 0, clock = 0, before = 0, late = 0, shrink = 1, lost = 0, raf = 0, px = 0, py = 0, tx = 0, ty = 0, glide = 0, carry = 0;
-  const asStills = () => { world = null; story.classList.add('stills'); scrolled(); }; // no WebGL, a very slow computer, or Reduce Motion
+  // No WebGL, or a computer that can't keep up: seven pictures that change as you scroll, under the same words. With Reduce Motion: the same pictures in a plain list.
+  const pictures = $$('.lp-stillset figure', view), turns = [0, 0.155, 0.31, 0.48, 0.597, 0.688, 0.852]; let slides = false;
+  const asStills = () => { world = null; slides = !calm; story.classList.remove('live'); story.classList.add(calm ? 'stills' : 'slides'); $$('img', view).forEach((im) => { im.loading = 'eager'; }); if (slides) { q = through(story); flip(q); words(q); } scrolled(); };
+  const flip = (p) => pictures.forEach((el, i) => { const next = turns[i + 1] ?? 1.01, here = i ? part(p, turns[i] - 0.012, turns[i] + 0.012) : 1; el.style.opacity = p > next + 0.02 ? 0 : here; el.firstElementChild.nextElementSibling.style.transform = `scale(${1.07 - 0.07 * clamp((p - turns[i]) / (next - turns[i]))})`; });
   const begin = () => {
     if (!running) return;
     if (!calm) {
@@ -50,6 +53,7 @@ export function start(root) {
   };
   const frame = (now) => {
     raf = requestAnimationFrame(frame); const gap = (now - before) / 1000; before = now; if (gap > 0.5) return; const dt = min(gap, 0.05); clock += dt;
+    if (slides && near(story, 0.02)) { const goal = through(story); q += (goal - q) * (1 - exp(-9 * dt)); flip(q); words(q); }
     if (world && near(story, 0.02)) {
       const goal = through(story); q += (goal - q) * (1 - exp(-9 * dt)); if (abs(goal - q) < 1e-5) q = goal; words(q); paint(dt);
       late += ((gap > 0.021 ? 1 : 0) - late) * 0.05; if (late > 0.7) { if (shrink > 0.42) { shrink *= 0.82; late = 0; } else if (gap > 0.06 && ++lost > 90) asStills(); }
@@ -86,7 +90,7 @@ export function start(root) {
   const close = $('.lp-close'), mail = $('.lp-mail', close), typed = $('.lp-mail p', close), answer = $('.lp-answer', close), message = typed.getAttribute('aria-label'), strokes = $$('.lp-answer path', close).map((el) => ({ el, long: el.getTotalLength() })), point = $('.lp-answer circle', close), nav = $('.lp-nav');
   let lastY = scrollY;
   function scrolled() {
-    const y = scrollY; nav.classList.toggle('solid', y > story.offsetHeight - 90); if (abs(y - lastY) > 1) { nav.classList.toggle('away', y > lastY && y > 200); lastY = y; }
+    const y = scrollY; nav.classList.toggle('solid', y > (calm ? 20 : story.offsetHeight - 90)); if (abs(y - lastY) > 1) { nav.classList.toggle('away', y > lastY && y > 200); lastY = y; }
     if (near(works)) stepWorks();
     if (calm) { fills.forEach((f) => f.words.forEach((w) => w.classList.add('on'))); typed.textContent = message; return; }
     for (const f of fills) if (near(f.el)) { const n = through(f.el) * 1.18 * f.words.length; f.words.forEach((w, i) => w.classList.toggle('on', i < n)); }
