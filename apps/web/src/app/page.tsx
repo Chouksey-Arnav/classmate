@@ -50,20 +50,20 @@ const FAQ: [string, string][] = [
 // The four things Classmate does, and the stop where you see each one happen.
 const JOBS: [string, string, number][] = [
   ['Knows what’s due', 'Pulls in your Google Classroom.', 3],
-  ['Gets you started', 'Say one sentence and it’s open.', 4],
-  ['Teaches the next step', 'Sees the page you’re stuck on.', 5],
+  ['Gets you started', 'Say what you need and it opens.', 4],
+  ['Teaches the next step', 'Looks at your page when you ask.', 5],
   ['Checks you know it', 'Makes quizzes from your notes.', 6],
 ];
 // The day, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
 const DAY: { stop: number; shot: string; tone: 'light' | 'dark'; time: string; title: string; text: string; note?: string; list?: string[] }[] = [
-  { stop: 1, shot: 'late', tone: 'light', time: 'Without it, 12:20 pm', title: 'Everyone knew but you.', text: 'Your calendar waited for you to type it in. A chatbot waited for you to ask. Nobody was keeping track.' },
+  { stop: 1, shot: 'late', tone: 'light', time: 'Without Classmate, 12:20 pm', title: 'Everyone knew but you.', text: 'Your calendar waited for you to type it in. A chatbot waited for you to ask. So lunch turned into homework.' },
   { stop: 2, shot: 'rewind', tone: 'dark', time: 'The day before', title: 'So run that day again.', text: 'This time, with Classmate.' },
   { stop: 3, shot: 'class', tone: 'light', time: '2:10 pm', title: 'You forget.\nIt doesn’t.', text: 'New homework in Google Classroom lands on your list with its due date, and Classmate reminds you.', note: 'Your school has to allow the connection. If it doesn’t, just tell Classmate what’s due.' },
-  { stop: 4, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'Say it, and you’re started.', text: 'Ask for your doc, your list or a timer, and it’s there before you can put it off.' },
-  { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'Show it the question you’re stuck on. It finds where you got lost and asks the one thing that gets you moving. You do the rest.' },
-  { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it tells you why tonight, so the test doesn’t have to.' },
-  { stop: 7, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks after class if there’s homework', 'Fits homework around your game', 'Shows you where you solved this before', 'Study calls with people in your class'] },
-  { stop: 8, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'The homework’s done, and this time you actually get it.' },
+  { stop: 4, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'Say it, and it opens.', text: 'Ask out loud for your doc, a timer or something new on your list. All that’s left is question 1.' },
+  { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'In Learn mode, you show it the question you’re stuck on. It asks you something smaller, and you work your way there.', note: 'It looks at your screen only when you ask.' },
+  { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it shows you why tonight, before the real test.' },
+  { stop: 7, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'You did the homework last night, and you know it.' },
+  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks after class, in case nobody posted it', 'Fits homework around your games', 'Finds one like it you already solved', 'Study calls with people in your class'] },
 ];
 // A typical chatbot, next to Classmate in Learn mode.
 const VERSUS: [string, string][] = [
@@ -135,7 +135,7 @@ export default function Home() {
               </picture>
               <div>
                 <h1>The AI that already knows your homework.</h1>
-                <p>Classmate keeps up with your classes, so you never start by explaining. It’s free, for high school students on Mac and Windows.</p>
+                <p>Classmate connects to your Google Classroom, so it knows what’s due. Then it helps you start, get unstuck and learn it. Free, for high school students on Mac and Windows.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
                     Get Classmate, free
@@ -169,8 +169,8 @@ export default function Home() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
               <div>
-                <h2>{'One day.\nOne Classmate.'}</h2>
-                <p>A chatbot answers a question and waits for the next one. Classmate stays with you the whole day.</p>
+                <h2>{'From due\nto done.'}</h2>
+                <p>Google Classroom lists it. A chatbot answers it. Classmate helps you do it, then checks that you learned it.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
                     Get Classmate, free
@@ -286,7 +286,7 @@ export default function Home() {
         <section className="lp-wrap lp-pad">
           <div className="lp-top">
             <Up>Why not just use a chatbot?</Up>
-            <p className="lp-lede lp-rise">A chatbot is good when you already know what to ask. Most homework goes wrong before that.</p>
+            <p className="lp-lede lp-rise">Google Classroom lists the work. A chatbot answers what you ask. Classmate does the part in between: getting you started, unstuck and ready for the test.</p>
           </div>
           <div className="lp-table lp-rise" role="table" aria-label="A chatbot next to Classmate">
             <div role="row">
@@ -342,7 +342,7 @@ export default function Home() {
         <section className="lp-start lp-pad" id="install">
           <div className="lp-wrap">
             <div className="lp-top">
-              <Up>Free while it’s in testing.</Up>
+              <Up>Free, and still in testing.</Up>
               <p className="lp-lede lp-rise">For Mac and Windows. It’s a test build, so your computer asks you to approve it the first time.</p>
               <div className="lp-rise">
                 <Download />

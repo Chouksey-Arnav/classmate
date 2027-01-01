@@ -8,7 +8,7 @@ import { STOPS } from './timing.js';
 // (u, 0 to 1), of the time, and of how long you have been standing there (age), so the app does its job in front of you
 // however fast you got there. You move between places through doorways: the clock, a door, a window, a page, a screen,
 // the moon, a lit window again.
-export const PLACES = ['lunch', 'rewind', 'class', 'sky', 'desk', 'gap', 'quiz', 'house', 'next'];
+export const PLACES = ['lunch', 'rewind', 'class', 'sky', 'desk', 'gap', 'quiz', 'next', 'house', 'day'];
 // where the journey stops to let you look. The last one is at the very end.
 export { STOPS };
 const C = Object.fromEntries(Object.entries({ ember: '#d85934', green: '#4f7a62', tick: '#2f7d5b', gold: '#f0c25a', cream: '#fffdf7', ink: '#22262d', steel: '#cfd3d6', bread: '#d9a566', leaf: '#6fa04a', cheese: '#f3bd4a', apple: '#c8402f', brown: '#6a4a34', milk: '#f4f6f8', blue: '#5b86ad', mint: '#e6f0ec', wood: '#e2b04a', pink: '#e8927c', sky: '#b9cfe0', night: '#1b2340' }).map(([k, h]) => [k, hex(h)]));
@@ -71,7 +71,7 @@ export function makeStory(R, { people: meta, art, ui }) {
     const wave = 0;
     M.pose({ ...S('maya'), lean: 0.12 + shake, tilt: wave * -0.10, look: told || gasp ? aEye : notice > 0.45 ? [0, 0.75, 0.0] : joke > 0.5 ? nEye : [0.62, 0.7, 0.0], face: { smile: 0.8 + laugh * 0.2, open: laugh * 0.8 + (told ? chat(t, 2) * 0.8 : mb > 0.75 ? 0.5 : 0), worry: step ? 0 : notice * 0.5, brow: notice * 0.4 }, handL: eat(M, 'maya', 'L', local('maya', 0.14, TOP + 0.07, 0.34), mb), handR: wave > 0.02 ? { to: lerp(local('maya', -0.16, TOP + 0.05, 0.33), local('maya', -0.24, 1.06 + Math.sin(t * 9) * 0.02, 0.26), wave), point: norm([-0.55 + Math.sin(t * 9) * 0.25, 0.9, 0.3]), palm: [-0.5, 0.1, 0.9], curl: 0.1 } : { to: local('maya', -0.16, TOP + 0.05, 0.33), point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
     // him: scribbling in a hurry, checking the clock, then the five things turn up
-    const spot = [-0.5, 1.1, 0.2], clock = ease(0.62, 0.72, fract(t / 5.5)) * (1 - ease(0.84, 0.92, fract(t / 5.5))) * (step || gasp ? 0 : 1);
+    const spot = [-0.5, 1.1, 0.2], clock = ease(0.62, 0.72, fract(t / 4.5)) * (1 - ease(0.84, 0.92, fract(t / 4.5))) * (step || gasp ? 0 : 1);
     const line = fract(t * 0.55), write = [0.00 + line * 0.14 + Math.sin(t * 31) * 0.014, TOP + 0.040 + Math.max(0, line - 0.9) * 0.25, -0.03 - fract(t * 0.11) * 0.06 + Math.cos(t * 27) * 0.012], ab = next ? bite(t / 5.9) : calm > 0.9 ? bite(t / 6.2 + 0.2) : 0;
     const gaze = clock > 0.5 ? CLOCK : next ? (!after && swing(t / 7.5) > 0.35 ? KNOWN : laugh > 0.4 || swing(t / 6) > 0.5 ? mEye : lEye) : gasp && !told ? [0, 1.3, 2.4] : gasp ? mEye : [0, 0.66, -0.02];
     const reachOut = 0;
@@ -85,9 +85,8 @@ export function makeStory(R, { people: meta, art, ui }) {
     things.push(...held(L, 'R', lb, 0.5), ...held(N, 'R', nb, 0.5), ...apple(local('leo', 0.12, TOP + 0.075, 0.38)), ...carton(local('noor', 0.15, TOP + 0.012, 0.47), 0.4), ...carton(local('leo', -0.14, TOP + 0.012, 0.42), 1.2), ...carton(local('maya', 0.13, TOP + 0.012, 0.72), 0.3), ...sandwich(local('maya', -0.05, TOP + 0.012, 0.66), euler(0.5), 0.5), ...carton([TX + 0.15, TOP + 0.012, TZ - 0.08], -0.3, 0.9));
     things.push(...apple(M.grip('L', 0.055, 0, 0.065), 0.95), ...apple([TX + 0.05, TOP + 0.075, TZ + 0.07]));
     things.push(...(ab > 0 || next || calm > 0.9 ? held(A, 'L', ab, 0.52) : sandwich([TX - 0.10, TOP + 0.012, TZ], euler(0.25), 0.52)));
-    const sheet = next || calm > 0.5 ? 'done' : 'rush';
-    things.push(page(null, [mix(0.07, -0.02, good), TOP + 0.006, mix(-0.02, -0.05, good)], both(spin(UP, -0.08), TO_HIM), mix(0.30, 0.25, good), sheet, [0.02, 0.0, 0.4], { in: undefined }));
-    if (!next && !step) things.push(...pencil(A)); else things.push(thing('pencil', [0.27, TOP + 0.012, -0.10], both(spin(UP, 0.5), [[1, 0, 0], [0, 0, 1], [0, -1, 0]]), 1, { col: C.wood }), thing('tip', [0.27, TOP + 0.012, -0.10], both(spin(UP, 0.5), [[1, 0, 0], [0, 0, 1], [0, -1, 0]]), 1, { col: C.ink }));
+    if (good < 0.97) things.push(page(undefined, [0.07, TOP + 0.006, -0.02], both(spin(UP, -0.08), TO_HIM), 0.30 * ease(0.97, 0.45, good), 'rush', [0.02, 0.0, 0.4]));
+    if (!next) things.push(...pencil(A));
     things.push(thing('pack', [-0.50, 0.02, -0.62], euler(0.5), 1.05, { col: C.blue, rough: 0.8 }), thing('strap', [-0.50, 0.02, -0.62], euler(0.5), 1.05, { col: C.ink }));
     return { things, glows, crew, A };
   };
@@ -96,12 +95,12 @@ export function makeStory(R, { people: meta, art, ui }) {
   const LAMP = { key: norm([-0.5, 0.7, 0.5]), keyCol: [1.0, 0.68, 0.42], sky: [0.34, 0.27, 0.30], ground: [0.34, 0.22, 0.15], rim: [0.3, 0.2, 0.24], mid: [0.2, 0.9, 0], reach: 1.9 };
   const VALLEY = { key: norm([-0.62, 0.55, 0.5]), keyCol: [1.18, 0.78, 0.50], sky: [0.33, 0.31, 0.47], ground: [0.38, 0.26, 0.24], rim: [0.3, 0.18, 0.16], mid: [0.4, 0.6, 0], reach: 3.2, fog: [0.62, 0.38, 0.44], fogAt: [9, 0.030, 0.85, 0] };
   const EVENING = { key: norm([-0.2, 0.75, 0.62]), keyCol: [0.85, 0.62, 0.42], sky: [0.38, 0.30, 0.26], ground: [0.34, 0.24, 0.17], rim: [0.45, 0.30, 0.2], mid: [0, 1.5, -0.4], reach: 2.5, noShadow: false };
-  const KNOWN = [0.02, 1.90, 0.2], CLOCK = [1.55, 2.95, -6.925], CLOCK_R = 0.60;
+  const KNOWN = [-0.10, 1.765, 0.2], CLOCK = [1.55, 2.95, -6.925], CLOCK_R = 0.60;
   const clockFace = (hour, minute, show) => [[0.30, 0.052, hour / 12 + minute / 720], [0.47, 0.034, minute / 60]].map(([l, w, a], i) => { const Q = spin([0, 0, 1], -a * TAU); return thing('hand', add(CLOCK, add(turn(Q, [0, l * 0.42, 0]), [0, 0, 0.014 + i * 0.012])), Q, [w / 0.05 * show, l * show, 0.4], { col: C.ink }); }).concat(thing('disc', add(CLOCK, [0, 0, 0.034]), ID, 0.036 * show, { col: C.ember }));
   // ---------- the app's own screens, as real panels ----------
   // 1000 pixels of drawing are one unit wide in the scene
   const U = (name) => ({ ui: ui[name] });
-  const PANES = { tasks: [0.76, 0.8, 0.05], r1: [0.68, 0.15, 0.03], added: [0.68, 0.15, 0.04], learn: [1.04, 1, 0.06], v1: [0.76, 0.126, 0.062], doc: [0.78, 0.62, 0.04], quiz: [1.1, 0.4, 0.06], A: [0.53, 0.128, 0.032], why: [1.14, 0.15, 0.05], day: [0.3, 0.33, 0.03], w1: [0.48, 0.16, 0.05], l: [0.66, 0.12, 0.06], known: [1.04, 0.33, 0.05], stone: [0.78, 0.34, 0.06] };
+  const PANES = { tasks: [0.76, 0.8, 0.05], r1: [0.68, 0.15, 0.03], added: [0.68, 0.15, 0.04], learn: [1.04, 1, 0.06], v1: [0.76, 0.126, 0.062], doc: [0.78, 0.62, 0.04], quiz: [1.1, 0.4, 0.06], A: [0.53, 0.128, 0.032], why: [1.14, 0.15, 0.05], day: [0.3, 0.33, 0.03], w1: [0.48, 0.16, 0.05], l: [0.66, 0.12, 0.06], before: [0.6, 0.56, 0.05], known: [1.04, 0.33, 0.05], stone: [0.78, 0.34, 0.06] };
   for (const [k, [w, h, r]] of Object.entries(PANES)) { R.shape('pane-' + k, pane(w, h, r, k === 'stone' ? 0.78 : 0.045)); R.shape('tile-' + k, tile(w, h, r)); }
   R.shape('pane-box', pane(1, 1, 0.02, 1));
   const shade = (o) => ({ rough: 0.62, glow: o.glow ?? 0.16, noShadow: true });
@@ -119,11 +118,11 @@ export function makeStory(R, { people: meta, art, ui }) {
   const worlds = {
     // 12:20. Everyone is eating. He is doing homework he forgot about.
     lunch(st) {
-      const { u, t, tall } = st, a = st.age[1], ask = run(0.5, 0.9, a) * (1 - ease(0.55, 0.62, u)), tell = run(2.3, 2.7, a) * (1 - ease(0.55, 0.62, u)), l = lunch({ ...st, ask: a > 0.3 && u < 0.6 ? 1 : 0, tell: a > 2.1 && u < 0.6 ? 1 : 0, good: 1 - ease(0.07, 0.22, u) }, false), leave = ease(0.5, 0.9, u);
+      const { u, t, tall } = st, a = st.age[1], ask = run(0.5, 0.9, a) * (1 - ease(0.55, 0.62, u)), tell = run(2.3, 2.7, a) * (1 - ease(0.55, 0.62, u)), l = lunch({ ...st, ask: a > 0.3 && a < 4.4 && u < 0.6 ? 1 : 0, tell: a > 2.1 && a < 4.4 && u < 0.6 ? 1 : 0, good: 1 - ease(0.07, 0.22, u) }, false), leave = ease(0.5, 0.9, u);
       if (ask > 0.01) l.things.push(...speak(undefined, add(tall ? [-0.34, 1.72, 0.1] : [-0.60, 1.72, 0.0], [0, Math.sin(t * 1.3) * 0.012, 0]), 0.60 * Math.max(0.01, pop(ask * 0.9) * ask), 'due', -1));
       if (tell > 0.01) l.things.push(...speak(undefined, add(tall ? [0.50, 1.98, -0.15] : [0.44, 1.80, -0.1], [0, Math.sin(t * 1.3 + 1) * 0.012, 0]), 0.60 * Math.max(0.01, pop(tell * 0.9) * tell), 'mon', 1));
       // the first thing you see: it already has his homework. Scroll and it's gone, and so is his lunch
-      const here = 1 - ease(0.03, 0.15, u); if (here > 0.01) { const k = pop(t * 0.9 - 0.5, 0.45), P = add(KNOWN, [0, Math.sin(t * 1.1) * 0.014 + (1 - here) * 0.5, 0]); if (k > 0.01) { l.things.push(...panel(place(P, euler(Math.sin(t * 0.55) * 0.05 - st.pointer[0] * 0.12, 0.02 + st.pointer[1] * 0.06), (tall ? 1.16 : 1.5) * k * here), 'known', 'known', { glow: 0.22 })); l.glows.push({ at: add(P, [0, 0, -0.25]), size: [1.5, 0.8], col: [1, 0.72, 0.42], alpha: 0.30 * clamp(k) * here }); } }
+      const here = 1 - ease(0.03, 0.15, u); if (here > 0.01) { const k = pop(t * 0.9 - 0.5, 0.45), P = add(KNOWN, [0, Math.sin(t * 1.1) * 0.014 + (1 - here) * 0.5, 0]); if (k > 0.01) { l.things.push(...panel(place(P, euler(Math.sin(t * 0.55) * 0.05 - st.pointer[0] * 0.12, 0.02 + st.pointer[1] * 0.06), (tall ? 1.16 : 1.34) * k * here), 'known', 'known', { glow: 0.22 })); l.glows.push({ at: add(P, [0, 0, -0.25]), size: [1.5, 0.8], col: [1, 0.72, 0.42], alpha: 0.30 * clamp(k) * here }); } }
       // the clock spins back as we fly at it
       const wind = ease(0.56, 0.97, u), show = 1 - ease(0.88, 0.96, u); l.things.push(...clockFace(12 + 21 / 60 - wind * 20, 21 - wind * 1200, show));
       for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13 * (1 - leave * 0.4));
@@ -137,7 +136,7 @@ export function makeStory(R, { people: meta, art, ui }) {
     // the clock runs backwards and he falls back through the day
     rewind(st) {
       const { u, t, dt, tall } = st, A = who('rewind', 'arnav'), things = [], glows = [], LN = 38, a = st.age[0], back = t * 0.5;
-      for (let i = 0; i < 13; i++) { const z = -i * 2.9 - 1.5, r = 2.35 + Math.sin(i * 1.7) * 0.25, turnBy = -(t * (0.20 + (i % 3) * 0.07) + u * 2.2) * (i % 2 ? 1 : 1.25) + i; for (let k = 0; k < 12; k++) { const q = (k / 12) * TAU + turnBy, big = k % 3 === 0; things.push(thing('hand', [Math.cos(q) * r, Math.sin(q) * r, z], spin([0, 0, 1], q - Math.PI / 2), [big ? 2.0 : 1.1, big ? 0.46 : 0.26, 3], { col: big ? C.gold : C.steel, rough: 0.4, glow: big ? 0.28 : 0.06, noShadow: true })); } }
+      for (let i = 0; i < 13; i++) { const z = -i * 2.9 - 1.5, r = 2.35 + Math.sin(i * 1.7) * 0.25, turnBy = -(t * (0.20 + (i % 3) * 0.07) + u * 2.2) * (i % 2 ? 1 : 1.25) + i; for (let k = 0; k < 12; k++) { const q = (k / 12) * TAU + turnBy, big = k % 3 === 0; const clear = tall ? 1 : 1 - 0.97 * ease(0.35, 0.75, -Math.cos(q)) * ease(0.75, 0.45, Math.abs(Math.sin(q))) * ease(-9, -13, z); things.push(thing('hand', [Math.cos(q) * r, Math.sin(q) * r, z], spin([0, 0, 1], q - Math.PI / 2), [(big ? 2.0 : 1.1) * clear, (big ? 0.46 : 0.26) * clear, 3 * clear], { col: big ? C.gold : C.steel, rough: 0.4, glow: big ? 0.28 : 0.06, noShadow: true })); } }
       // everything from that lunch goes by, the wrong way
       const names = ['rush', 'old', 'sheet', 'done'];
       for (let i = 0; i < 46; i++) { const z = -fract(i / 46 + back * 0.035 + u * 0.35) * LN, q = i * 0.91 + t * 0.06, r = (1.35 + 0.55 * Math.sin(i * 2.3)) * (1 + 0.9 * ease(-20, -17, z) * ease(-10, -13, z)), near = ease(0, -1.4, z) * ease(-LN, -LN + 5, z), p = [Math.cos(q) * r * (tall ? 0.8 : 1.2), Math.sin(q) * r, z], s = (0.34 + 0.16 * Math.sin(i * 5.1)) * near, Q = euler(t * 0.5 + i, t * 0.4 + i * 2, i); if (s < 0.02) continue;
@@ -213,7 +212,7 @@ export function makeStory(R, { people: meta, art, ui }) {
       if (got[0] > 0) { const [m, p, k] = fly(0); things.push(...panel(m, 'doc', 'doc')); glows.push({ at: add(p, [0, 0, -0.2]), size: 0.9, col: [1, 0.8, 0.5], alpha: 0.2 * k }); }
       if (got[1] > 0) { const [m, p, k] = fly(1); things.push(...panel(m, 'added', 'added')); glows.push({ at: add(p, [0, 0, -0.1]), size: 0.6, col: [0.6, 1, 0.75], alpha: 0.16 * k }); }
       if (got[2] > 0) { const [m, p, k] = fly(2); things.push(thing('disc', [0, 0, -0.03], ID, [0.27, 0.27, 0.3], { in: m, col: C.cream, rough: 0.5 }), thing('coin', [0, 0, 0.005], ID, 0.215, { in: m, art: U('timer'), ...shade({}) })); const left = 60 - Math.floor(clamp((a - 7.7) / 20) * 60); for (let i = 0; i < 60; i++) { const q = -i / 60 * TAU + Math.PI / 2; things.push(thing('hand', [Math.cos(q) * 0.242, Math.sin(q) * 0.242, 0.006], spin([0, 0, 1], q - Math.PI / 2), [0.16, 0.030, 0.4], { in: m, col: i < left * clamp(k * 1.1) ? C.ember : C.steel, glow: i < left ? 0.35 : 0, noShadow: true })); } glows.push({ at: add(p, [0, 0, -0.15]), size: 0.8, col: [1, 0.5, 0.25], alpha: 0.32 * k }); }
-      say.forEach(([x, y], i) => { const k = pop((a - x) * 2.2, 0.45) * (1 - run(y + 0.25, y + 0.55, a)); if (k > 0.01 && a > x) { const q = tall ? [0.0, 1.50, 0.35] : [0.06, 1.66, 0.10]; things.push(...panel(place(add(q, [0, run(y + 0.25, y + 0.55, a) * 0.3, 0]), euler(0.05), (tall ? 0.92 : 1.0) * Math.max(0.01, k)), 'v1', 'v' + (i + 1), { col: [0.008, 0.009, 0.011], glow: 0.3, back: 0 })); glows.push({ at: add(q, [0, 0, -0.1]), size: 0.55, col: [1, 0.5, 0.3], alpha: 0.3 * clamp(k) }); } });
+      say.forEach(([x, y], i) => { const off = i < 2 ? run(y + 0.25, y + 0.55, a) : 0, k = pop((a - x) * 2.2, 0.45) * (1 - off); if (k > 0.01 && a > x) { const q = tall ? [0.0, 1.50, 0.35] : [0.06, 1.66, 0.10]; things.push(...panel(place(add(q, [0, off * 0.3, 0]), euler(0.05), (tall ? 0.92 : 1.0) * Math.max(0.01, k)), 'v1', 'v' + (i + 1), { col: [0.008, 0.009, 0.011], glow: 0.3, back: 0 })); glows.push({ at: add(q, [0, 0, -0.1]), size: 0.55, col: [1, 0.5, 0.3], alpha: 0.3 * clamp(k) }); } });
       // the worksheet comes up off the desk, and we go in
       const card = [tall ? 0 : 0.0, 1.22, 1.0], cs = 0.62, rest = [0.42, T + 0.004, 0.32], pg = add(lerp(rest, card, lift), [0, Math.sin(lift * Math.PI) * 0.2, 0]), lay = both(spin(UP, 0.15 * (1 - lift)), [[1, 0, 0], turn(spin([1, 0, 0], -(1 - lift) * Math.PI / 2), [0, 1, 0]), turn(spin([1, 0, 0], -(1 - lift) * Math.PI / 2), [0, 0, 1])]);
       if (u < 0.86) things.push(page(undefined, pg, lay, mix(0.27, cs, lift), 'sheet', undefined, { glow: 0.06 + 0.25 * lift, noShadow: lift > 0.2 }));
@@ -226,7 +225,7 @@ export function makeStory(R, { people: meta, art, ui }) {
     // 7:45, inside question 7. There's a gap between where he is and the answer. Classmate puts down one step at a
     // time. He makes the last jump himself.
     gap(st) {
-      const { u, t, dt, tall } = st, A = who('gap', 'arnav'), things = [], glows = [], a = st.age[0], S = [[-0.48, 0.06], [0.72, 0.18]], wob = (i) => Math.sin(t * 1.2 + i * 2) * 0.012;
+      const { u, t, dt, tall } = st, A = who('gap', 'arnav'), things = [], glows = [], a = st.age[0] - 1.5, S = [[-0.48, 0.06], [0.72, 0.18]], wob = (i) => Math.sin(t * 1.2 + i * 2) * 0.012;
       const hops = [[2.7, 3.35, -1.62, 0, S[0][0], S[0][1]], [5.9, 6.55, S[0][0], S[0][1], S[1][0], S[1][1]], [9.1, 9.95, S[1][0], S[1][1], 2.72, 0.30]];
       let x = -1.62, y = 0, air = 0, h = 0; for (const [b, c, x0, y0, x1, y1] of hops) if (a >= b) { h = clamp((a - b) / (c - b)); const e = h * h * (3 - 2 * h); x = mix(x0, x1, mix(h, e, 0.4)); y = mix(y0, y1, e); air = Math.sin(h * Math.PI) * (x1 - x0 > 1.6 ? 0.85 : 0.5); }
       const flying = h > 0 && h < 1, there = a > 9.95, think = !flying && !there, stand = there ? 0 : a < 2.7 ? 0 : 1, gy = y + (stand && !flying ? wob(a > 5.9 ? 1 : 0) : 0), crouch = hops.reduce((m, [b, c]) => Math.max(m, run(b - 0.28, b - 0.02, a) * (1 - run(b, b + 0.12, a)), run(c, c + 0.08, a) * (1 - run(c + 0.1, c + 0.4, a))), 0) * 0.13;
@@ -235,7 +234,7 @@ export function makeStory(R, { people: meta, art, ui }) {
       A.pose({ root, yaw: mix(mix(0.55, 0.1, run(9.85, 10.35, a)), 0.9, hops.reduce((m, [b, c]) => Math.max(m, run(b - 0.18, b + 0.10, a) * (1 - run(c - 0.10, c + 0.35, a))), 0)), floor: gy, lean: flying ? 0.2 : crouch * 1.5, cock: think ? 0.10 : 0, look, face: { smile: there ? 1 : flying ? 0.9 : a > 2.2 ? 0.45 : -0.15, open: flying ? 0.7 : cheer ? 0.8 : 0, worry: a < 2 ? 0.8 : 0, brow: flying || cheer ? 0.9 : 0.3 }, footL: feet(1), footR: feet(-1), handL: flying || cheer ? jump(1) : { to: [x + 0.20, root[1] + 0.0, 0.26], curl: 0.45 }, handR: flying || cheer ? jump(-1) : think && a < 8.9 ? { to: [x - 0.02, root[1] + 0.46, 0.33], point: norm([0.5, 0.85, 0.2]), palm: norm([0.3, 0.1, -1]), curl: 0.9, index: 0.3, elbow: [-0.6, -0.8, 0.3] } : { to: [x - 0.20, root[1], 0.24], curl: 0.45 } }, t, dt);
       things.push(...panel(m, 'learn', 'learn', { glow: 0.1 }));
       // one question at a time, and the answer is always his
-      const talk = [['b1', 0.960, 0.210, -0.005, -0.005, 0.7, 3.8], ['m1', 0.52, 0.14, 0.215, -0.235, 2.0, 3.7], ['b2', 0.960, 0.210, -0.005, -0.005, 4.0, 7.0], ['m2', 0.30, 0.14, 0.325, -0.235, 5.2, 6.9], ['b3', 0.960, 0.210, -0.005, -0.005, 7.2, 99], ['m3', 0.62, 0.14, 0.165, -0.235, 8.4, 99]], shut = 1 - ease(0.60, 0.67, u);
+      const talk = [['b1', 0.960, 0.210, -0.005, -0.005, 0.7, 3.8], ['m1', 0.52, 0.14, 0.215, -0.235, 2.0, 3.7], ['b2', 0.960, 0.210, -0.005, -0.005, 4.0, 7.0], ['m2', 0.30, 0.14, 0.325, -0.235, 5.2, 6.9], ['b3', 0.960, 0.210, -0.005, -0.005, 7.2, 99], ['m3', 0.62, 0.14, 0.165, -0.235, 8.4, 99], ['m0', 0.70, 0.14, 0.125, -0.06, -1.2, 0.35]], shut = 1 - ease(0.60, 0.67, u);
       for (const [name, w, hh, px, py, from, to] of talk) { const k = pop((a - from) * 1.7, 0.4), bye = run(to, to + 0.22, a); if (a > from && bye < 1 && shut > 0.01) things.push(bit(m, name, w, hh, px, py - (1 - clamp(k)) * 0.06 + bye * 0.05, 0.027, (clamp(k) * 0.4 + 0.6) * shut, { glow: 0.1, alpha: 0.999 * (1 - bye) * shut })); }
       // each thing he works out becomes a stone to stand on
       S.forEach(([sx, sy], i) => { const from = [2.0, 5.2][i], k = a > from ? pop((a - from) * 1.25, 0.5) : 0; if (k > 0.01) { const mm = place([sx, sy - 0.17 + wob(i) - (1 - clamp(k, 0, 1.2)) * 2.4, 0.1], euler(0, 0, (1 - clamp(k)) * 0.6), [1, 1, 1]); things.push(thing('pane-stone', [0, 0, 0], ID, 1, { in: mm, col: C.gold, rough: 0.55 }), thing('flat', [0, 0, 0.392], ID, [0.70, 0.235, 1], { in: mm, art: U('w' + (i + 1)), rough: 0.8, glow: 0.1, noShadow: true })); glows.push({ at: [sx, sy - 0.5, 0.1], size: 0.9, col: [1, 0.75, 0.35], alpha: 0.35 * clamp(k) }); } });
@@ -257,14 +256,14 @@ export function makeStory(R, { people: meta, art, ui }) {
       B.forEach(([x, y, z, w, col], i) => { const R_ = euler([0.12, -0.16, 0.08][i]); things.push(thing('slab', [x, y, z], R_, [w, 1.12, w * 2.4], { col, rough: 0.7 }), thing('slab', add([x, y, z], turn(R_, [0, 0, 0.05 * w])), R_, [w * 0.97, 0.84, w * 2.3], { col: [0.92, 0.87, 0.76], rough: 1 })); });
       for (let i = 0; i < 8; i++) { const x = [-5.5, -3.4, 4.6, 6.6, 2.8, -7.5, 8.8, 0.8][i], z = -4 - fract(i * 0.6) * 7, n = 3 + i % 4; for (let k = 0; k < n; k++) things.push(thing('slab', [x + Math.sin(i * 3 + k) * 0.12, -1.6 + k * 0.42, z], euler(Math.sin(i + k * 2) * 0.3), [1.9 + fract(i * 0.3 + k * 0.5) * 0.6, 1.18, 4.4], { col: mul([C.blue, C.green, C.ember, C.gold][(i + k) % 4], 0.55), rough: 0.9, noShadow: true })); }
       const Q = tall ? [0.0, 2.52, -0.5] : [1.13, 2.20, -0.1], qs = tall ? 1.36 : 1.72, made = run(0.2, 1.4, a), opt = tall ? [[-0.37, 1.98], [0.37, 1.98], [-0.37, 1.78], [0.37, 1.78]] : [[0.665, 1.70], [1.595, 1.70], [0.665, 1.455], [1.595, 1.455]], spot = [tall ? 0.37 : 1.595, tall ? 1.98 : 1.70, 0.2];
-      A.pose({ root: [cx, top + 0.115, 0.32], yaw: tall ? 0 : 0.42, hip: -0.1, lean: 0.10, cock: think ? 0.16 : 0, look: a < 1.4 ? add(Q, [-0.6, 0, 0.3]) : yes && a < 7 ? add(Q, [0.2, -0.4, 0.3]) : Q, face: { smile: yes ? 1 : 0.35, open: yes && a < 5.6 ? 0.8 : 0, brow: yes ? 0.9 : think ? 0.5 : 0.2 }, footL: { to: [cx + 0.14 + Math.sin(t * 1.7) * 0.01, top - 0.28, 0.62 + Math.sin(t * 2.1) * 0.06], tip: 0.2 }, footR: { to: [cx - 0.08, top - 0.28, 0.60 + Math.sin(t * 2.1 + 1.6) * 0.06], tip: 0.2 },
-        handL: pick > 0.02 && a < 5.4 ? { to: [cx + 0.42, top + 0.72, 0.52], point: norm([0.9, 0.35, -0.1]), palm: [0, -1, 0.2], curl: 0.95, index: 0 } : yes && a < 7 ? { to: [cx + 0.36, top + 1.02, 0.34], point: [0.2, 0.95, 0.1], palm: [0, 0, 1], curl: 0.95 } : { to: [cx + 0.24, top + 0.06, 0.34], palm: [0, -1, 0], curl: 0.3 }, handR: think ? { to: [cx + 0.03, top + 0.53, 0.53], point: norm([0.5, 0.85, 0.2]), palm: norm([0.3, 0.1, -1]), curl: 0.9, index: 0.3, elbow: [-0.6, -0.8, 0.3] } : { to: [cx - 0.22, top + 0.06, 0.34], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
+      A.pose({ root: [cx, top + 0.115, 0.52], yaw: tall ? 0 : 0.42, hip: -0.1, lean: 0.10, cock: think ? 0.16 : 0, look: a < 1.4 ? add(Q, [-0.6, 0, 0.3]) : yes && a < 7 ? add(Q, [0.2, -0.4, 0.3]) : Q, face: { smile: yes ? 1 : 0.35, open: yes && a < 5.6 ? 0.8 : 0, brow: yes ? 0.9 : think ? 0.5 : 0.2 }, footL: { to: [cx + 0.11 + Math.sin(t * 1.7) * 0.01, top - 0.28, 0.84 + Math.sin(t * 2.1) * 0.06], tip: 0.2 }, footR: { to: [cx - 0.08, top - 0.28, 0.82 + Math.sin(t * 2.1 + 1.6) * 0.06], tip: 0.2 },
+        handL: pick > 0.02 && a < 5.4 ? { to: [cx + 0.42, top + 0.72, 0.72], point: norm([0.9, 0.35, -0.1]), palm: [0, -1, 0.2], curl: 0.95, index: 0 } : yes && a < 7 ? { to: [cx + 0.36, top + 1.02, 0.54], point: [0.2, 0.95, 0.1], palm: [0, 0, 1], curl: 0.95 } : { to: [cx + 0.24, top + 0.06, 0.52], palm: [0, -1, 0], curl: 0.3 }, handR: think ? { to: [cx + 0.03, top + 0.53, 0.73], point: norm([0.5, 0.85, 0.2]), palm: norm([0.3, 0.1, -1]), curl: 0.9, index: 0.3, elbow: [-0.6, -0.8, 0.3] } : { to: [cx - 0.22, top + 0.06, 0.52], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
       // his own notes lift up and turn into the quiz
       const nk = made, np = add(lerp([cx - 0.5, 0.75, 0.9], add(Q, [0, -0.1, 0.1]), nk), [0, Math.sin(nk * Math.PI) * 0.4, Math.sin(nk * Math.PI) * 0.5]); if (nk < 0.98) things.push(thing('page', np, euler(nk * 3.1, -0.2 + nk * 0.2, 0.1), mix(0.62, 0.9, nk), { art: U('notes'), two: true, rough: 0.85, curl: [0.1, 0.05, t], glow: 0.14 }));
       const qk = run(1.05, 1.5, a), float = Math.sin(t * 0.9) * 0.015; if (qk > 0.01) { things.push(...panel(place(add(Q, [0, float, 0]), euler((tall ? 0 : -0.14) + (1 - qk) * 1.4), qs * Math.max(0.02, qk)), 'quiz', 'quiz', { glow: 0.3 })); glows.push({ at: add(Q, [0, 0, -0.3]), size: 1.6, col: [1, 0.72, 0.42], alpha: 0.3 * qk }); }
       ['A', yes ? 'B1' : 'B', 'C', 'D'].forEach((name, i) => { const k = pop((a - 1.6 - i * 0.16) * 2, 0.45); if (a > 1.6 + i * 0.16) { const good = i === 1 && yes, s = (tall ? 1.32 : 1.70) * Math.max(0.01, k) * (good ? 1 + 0.06 * Math.exp(-(a - 4.6) * 2) : 1); things.push(...panel(place([opt[i][0], opt[i][1] + float, Q[2] + 0.1 + (good ? 0.10 : 0)], euler(tall ? 0 : -0.14), s), 'A', name, { glow: yes && i !== 1 ? 0.02 : 0.3, back: yes && i !== 1 ? 0 : 0.05 })); } });
-      if (pick > 0 && a < 4.75) { const p = lerp([cx + 0.5, top + 0.76, 0.5], spot, pick); glows.push({ at: p, size: 0.3, col: [1, 0.6, 0.3], alpha: 0.9 }); }
-      if (yes) { const k = run(5.0, 5.4, a), g = clamp((a - 4.6) * 1.2); things.push(...panel(place(tall ? [0, 1.52 + float, -0.3] : [1.14, 1.19 + float, 0.0], euler(tall ? 0 : -0.14), (tall ? 1.2 : 1.58) * Math.max(0.01, k)), 'why', 'why', { glow: 0.3 })); if (g < 1) glows.push({ at: spot, size: 0.3 + g * 0.9, col: [0.4, 1, 0.6], alpha: (1 - g) * 0.6 }); confetti(things, add(spot, [0, 0.1, 0.1]), a - 4.6, t, 22, 0.8); }
+      if (pick > 0 && a < 4.75) { const p = lerp([cx + 0.5, top + 0.76, 0.7], spot, pick); glows.push({ at: p, size: 0.3, col: [1, 0.6, 0.3], alpha: 0.9 }); }
+      if (yes) { const k = run(5.0, 5.4, a), g = clamp((a - 4.6) * 1.2); things.push(...panel(place(tall ? [0, 1.52 + float, -0.3] : [1.14, 1.19 + float, 0.0], euler(tall ? 0 : -0.14), (tall ? 1.2 : 1.58) * Math.max(0.01, k)), 'why', 'why', { glow: 0.3 })); if (g < 1) glows.push({ at: spot, size: 0.3 + g * 0.9, col: [0.4, 1, 0.6], alpha: (1 - g) * 0.6 }); confetti(things, add(spot, [-0.3, 0.1, -1.5]), a - 4.6, t, 30, 1.5); }
       const MO = [-1.3, 5.3, -13], MR = 1.15, kk = ease(0.62, 1, u); glows.push({ at: add(MO, [0, 0, -0.4]), size: 5.5, col: [0.55, 0.62, 1], alpha: 0.34 }, { at: add(MO, [0, 0, -0.4]), size: 2.4, col: [1, 0.92, 0.75], alpha: 0.5 });
       for (let i = 0; i < 22; i++) cloud(glows, [(fract(i * 0.618) - 0.5) * 19 + Math.sin(t * 0.05 + i) * 0.4, -1.35 - fract(i * 0.37) * 0.35, -10 + i * 0.55], 4.6, lerp([0.08, 0.08, 0.24], [0.20, 0.17, 0.40], fract(i * 0.43)), 0.62);
       const star = fract(t / 7), sp = [-6 + star * 26, 6.5 - star * 9, -14]; if (star < 0.16) for (let i = 0; i < 8; i++) glows.push({ at: add(sp, [-i * 0.14, i * 0.048, 0]), size: 0.14 * (1 - i / 8), col: [1, 1, 1], alpha: 0.8 * Math.sin(star / 0.16 * Math.PI) });
@@ -286,9 +285,9 @@ export function makeStory(R, { people: meta, art, ui }) {
       // after class it asks; the evening fits round a game; the page where he did it before; a call with someone in his class
       const hang = (i, x, y) => [x, y + Math.sin(t * 1.2 + i * 1.7) * 0.02, 0.42], s0 = Math.max(0.01, shown[0]), s1 = Math.max(0.01, shown[1]), s2 = Math.max(0.01, shown[2]), s3 = Math.max(0.01, shown[3]);
       if (shown[0] > 0.01) things.push(...phone(place(hang(0, -0.46, 2.50), euler(0.22 + Math.sin(t) * 0.05), 0.98 * s0), 'ask', { glow: 0.35 }));
-      if (shown[1] > 0.01) { const m = place(hang(1, 0.66, 2.46), euler(-0.16), 0.92 * s1); things.push(...block(mult(m, place([0, -0.36, 0])), 'bA', C.ember, { glow: 0.1 }), ...block(mult(m, place([0.03, 0, 0])), 'bG', C.green, { glow: 0.1 }), ...block(mult(m, place([-0.01, 0.36, 0])), 'bB', C.ember, { glow: 0.1 })); }
-      if (shown[2] > 0.01) { const m = place(hang(2, -0.52, 0.86), euler(0.2), 0.68 * s2); things.push(page(m, [0, 0, 0], ID, 1, 'old', [0.05, 0.03, t * 0.7], { glow: 0.3 }), ...tag(mult(m, place([0, 0.72, 0.08], ID, 1.15)), [0, 0, 0], 1)); }
-      if (shown[3] > 0.01) { things.push(...bubble(undefined, hang(3, 0.52, 0.98), 0.92 * s3, 's2', -1)); const c = clamp(shown[3]), heads = ['arnav', 'maya', 'noor', 'leo'].map((k) => add(people.find((q) => q.mesh === k).P[at.head], [0, 0.1, 0.5])); for (let i = 0; i < 4; i++) { const p0 = heads[i], p1 = heads[(i + 1) % 4]; for (let k = 0; k < 9; k++) { const x = fract(k / 9 + t * 0.10), p = add(lerp(p0, p1, x), [0, 0, 0.25 + Math.sin(x * Math.PI) * 0.25]); glows.push({ at: p, size: 0.055, col: [1, 0.74, 0.42], alpha: c * Math.sin(x * Math.PI) * 0.9 }); } } }
+      if (shown[1] > 0.01) { const m = place(hang(1, 0.58, 2.46), euler(-0.16), 0.80 * s1); things.push(...block(mult(m, place([0, 0.36, 0])), 'bA', C.ember, { glow: 0.1 }), ...block(mult(m, place([0.03, 0, 0])), 'bG', C.green, { glow: 0.1 }), ...block(mult(m, place([-0.01, -0.36, 0])), 'bB', C.ember, { glow: 0.1 })); }
+      if (shown[2] > 0.01) { things.push(...panel(place(hang(2, -0.46, 0.94), euler(0.16), 1.15 * s2), 'before', 'before', { glow: 0.3 })); }
+      if (shown[3] > 0.01) { things.push(...panel(place(hang(3, 0.58, 0.52), euler(-0.10), 1.25 * s3), 'r1', 'call', { glow: 0.3 })); const c = clamp(shown[3]), heads = ['arnav', 'maya', 'noor', 'leo'].map((k) => add(people.find((q) => q.mesh === k).P[at.head], [0, 0.1, 0.5])); for (let i = 0; i < 4; i++) { const p0 = heads[i], p1 = heads[(i + 1) % 4]; for (let k = 0; k < 9; k++) { const x = fract(k / 9 + t * 0.10), p = add(lerp(p0, p1, x), [0, 0, 0.25 + Math.sin(x * Math.PI) * 0.25]); glows.push({ at: p, size: 0.055, col: [1, 0.74, 0.42], alpha: c * Math.sin(x * Math.PI) * 0.9 }); } } }
       const W = [0, 3.53, 0.19], s = st.aside, far = tall ? 8.8 : 6.3, keys = tall ? [[0, [0, 1.95, far + 2], [0, 1.95, 0], 0, 0.72], [0.28, [-0.6, 2.3, far], [0, 1.9, 0], s, 0.8], [0.5, [0.15, 1.9, far * 0.9], [0, 1.85, -0.3], s, 0.8], [0.64, [0, 2.1, far * 0.8], [0, 2.0, -0.3], s, 0.78], [0.9, [0, 3.50, 1.5], add(W, [0, 0, -2]), 0, 0.72], [1, W, add(W, [0, 0, -2]), 0, 0.72]]
         : [[0, [0, 1.95, far + 2], [0, 1.95, 0], 0, 0.72], [0.28, [-1.9, 2.5, far * 0.95], [0, 1.8, 0], s * 0.9, 0.72], [0.5, [0.35, 1.85, far * 0.86], [0.05, 1.78, -0.3], s * 0.92, 0.70], [0.64, [0.1, 2.1, far * 0.78], [0, 2.0, -0.3], s * 0.8, 0.70], [0.9, [0, 3.50, 1.5], add(W, [0, 0, -2]), 0, 0.72], [1, W, add(W, [0, 0, -2]), 0, 0.72]];
       glows.push({ at: add(W, [0, 0, 0.05]), size: 0.55, col: [1, 0.8, 0.5], alpha: 0.5 * (1 - ease(0.86, 0.95, u)) }, { at: [2.5, 4.9, -5], size: 1.7, col: [0.55, 0.65, 1], alpha: 0.28 }); things.push(thing('ball', [2.5, 4.9, -5.2], ID, 0.42, { col: [1, 0.96, 0.84], glow: 1.1, rough: 1, noShadow: true }));
@@ -297,15 +296,27 @@ export function makeStory(R, { people: meta, art, ui }) {
         door: { shape: 'coin', pos: W, R: ID, s: 0.172, from: 0.66, cover: [thing('coin', W, ID, 0.172, { col: [1, 0.85, 0.6], glow: 1.5, rough: 1, alpha: 1 - ease(0.88, 0.95, u) })] } };
     },
 
-    // 12:20 the next day. Same table. Then we pull back, and the whole day is there at once.
+    // 12:20 the next day. Same table, and nothing on it but lunch. Then the clock takes us on to that evening.
     next(st) {
-      const { u, t, dt, tall } = st, l = lunch({ ...st, ask: 0, tell: 0 }, true), s = st.aside, far = ease(0.40, 0.80, u), RX = tall ? 6.6 : 9.6, RY = tall ? 11 : 8.4, mid = [0, -RY + 1.6, 0];
+      const { u, t, tall } = st, l = lunch({ ...st, ask: 0, tell: 0 }, true), s = st.aside, wind = ease(0.60, 0.97, u);
+      l.things.push(...clockFace(12 + 21 / 60 + wind * 8, 21 + wind * 480, 1 - ease(0.88, 0.96, u)));
+      for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13);
+      const over = [0.93, add(CLOCK, [0, 0, 1.3]), add(CLOCK, [0, 0, -2]), 0, 0.72], inside = [1, CLOCK, add(CLOCK, [0, 0, -2]), 0, 0.72], keys = tall
+        ? [[0, [0, 1.62, 3.9], [0, 1.62, 0], 0, 0.72], [0.30, [0.02, 1.6, 4.5], [0, 1.05, -0.3], s, 0.88], [0.52, [0, 1.58, 4.3], [0, 1.05, -0.4], s, 0.86], [0.64, [-0.2, 1.6, 3.4], [0.2, 1.4, -1], s, 0.84], [0.80, [0.9, 2.4, -0.6], [1.4, 2.8, -6], 0, 0.8], over, inside]
+        : [[0, [0, 1.62, 3.9], [0, 1.62, 0], 0, 0.72], [0.28, [-0.55, 1.66, 3.5], [0.02, 1.22, -0.4], s, 0.68], [0.52, [-0.05, 1.56, 3.05], [0.04, 1.22, -0.4], s, 0.68], [0.64, [0.1, 1.6, 2.4], [0.3, 1.40, -1.2], s, 0.68], [0.80, [0.8, 2.3, -0.9], [1.4, 2.8, -6], 0.1, 0.72], over, inside];
+      return { entry: { pos: keys[0][1], k: 0.7 }, scene: { light: SUN, back: NOON, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust: { box: [7, 3, 8], mid: [0, 1.5, -2], t, col: [1, 0.9, 0.7], alpha: 0.3, n: 260, px: 6 } }, keys,
+        door: { shape: 'coin', pos: CLOCK, R: ID, s: CLOCK_R, from: 0.5, cover: [thing('coin', CLOCK, ID, CLOCK_R, { art: art.clock, rough: 0.8, alpha: 1 - ease(0.74, 0.90, u) })] } };
+    },
+
+    // Out of the window: one mark, and as we pull back the whole day is there round it, the hours where they happened.
+    day(st) {
+      const { u, t, dt, tall } = st, l = lunch({ ...st, ask: 0, tell: 0 }, true), s = st.aside, RX = tall ? 6.6 : 9.6, RY = tall ? 11 : 8.4, mid = [0, -RY + 1.6, 0];
       l.things.push(...clockFace(12.34, 20.5, 1), thing('coin', CLOCK, ID, CLOCK_R, { art: art.clock, rough: 0.8, noShadow: true }));
       for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13);
-      if (u > 0.36) l.things.push(thing('pane-box', [-0.45, -0.14, -2.3], ID, [9.5, 0.24, 9.4], { col: [0.72, 0.62, 0.50], rough: 0.9, noShadow: true }));
-      const scene = { light: { ...SUN, fog: [0, 0, 0] }, back: { low: lerp(NOON.low, [0.085, 0.058, 0.155], ease(0.36, 0.56, u)), high: lerp(NOON.high, [0.008, 0.012, 0.05], ease(0.36, 0.56, u)) }, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust: far > 0.3 ? { box: [90, 60, 20], mid: [0, -6, -26], t: t * 0.2, col: [0.95, 0.95, 1], alpha: far, n: 700, px: 26, rise: 0 } : { box: [7, 3, 8], mid: [0, 1.5, -2], t, col: [1, 0.9, 0.7], alpha: 0.3 * (1 - far * 3), n: 260, px: 6 } }, more = [];
-      if (u > 0.36) {
-        const show = ease(0.40, 0.56, u), full = { ...st, aside: 0, age: [99, 99], t, dt, u: 0.5 }, hour = (h) => [Math.sin(h / 12 * TAU) * RX, mid[1] + Math.cos(h / 12 * TAU) * RY, 0], tabs = [], sky = [];
+      l.things.push(thing('pane-box', [-0.45, -0.14, -2.3], ID, [9.5, 0.24, 9.4], { col: [0.72, 0.62, 0.50], rough: 0.9, noShadow: true }));
+      const scene = { light: { ...SUN, fog: [0, 0, 0] }, back: { low: [0.085, 0.058, 0.155], high: [0.008, 0.012, 0.05] }, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust: { box: [90, 60, 20], mid: [0, -6, -26], t: t * 0.2, col: [0.95, 0.95, 1], alpha: 1, n: 700, px: 26, rise: 0 } }, more = [];
+      {
+        const show = ease(0.30, 0.62, u), full = { ...st, aside: 0, age: [99, 99], t, dt, u: 0.5 }, hour = (h) => [Math.sin(h / 12 * TAU) * RX, mid[1] + Math.cos(h / 12 * TAU) * RY, 0], tabs = [], sky = [];
         // the hour it happened, how big to make it, what to put in the middle, and which way it turns
         const spots = [['class', 2, 0.94, [0.55, 0.2, 0], -0.16, 'l1'], ['desk', 4, 1.40, [0.25, 0.1, 0], -0.16, 'l2'], ['gap', 6, 0.92, [0.95, 0.6, 0], 0, 'l3'], ['quiz', 8, 1.50, [0.35, 0.1, 0], 0.16, 'l4'], ['house', 10, 1.04, [0, 0.6, 0], 0.16, 'l5']];
         spots.forEach(([name, h, k, off, yaw, lab], i) => {
@@ -314,15 +325,15 @@ export function makeStory(R, { people: meta, art, ui }) {
           more.push({ light: { ...S.light, noShadow: true, fog: [0, 0, 0], fogAt: [1e3, 0, 0, 0] }, sets: (S.sets || []).map((q) => ({ ...q, name: { gap: 'gapsmall', rooms: 'roomssmall' }[q.name] || q.name, m: G })), people: S.people.map((q) => ({ ...q, m: G })), things: S.things.filter(keep).map((o) => ({ ...o, m: mult(G, o.m), noShadow: true })), glows: S.glows.filter((g) => (g.kind || 0) === 0 && g.at[2] > -2.5 && Math.abs(g.at[0]) < 4 && g.at[1] < 3.5).map((g) => ({ ...g, at: at_(g.at), size: g.size.length ? g.size.map((v) => v * k) : g.size * k })) });
           const base = { class: [[0.7, -0.11, -0.05], [8.6, 0.2, 4.9]], desk: [[0.1, -0.15, -0.3], [5.2, 0.2, 3.6]], house: [[0, -0.16, -0.6], [3.9, 0.24, 2.2]] }[name]; if (base) tabs.push({ ...thing('pane-box', base[0], ID, base[1], { col: [0.66, 0.55, 0.46], rough: 0.9, noShadow: true }), m: mult(G, place(base[0], ID, base[1])) });
           sky.push({ at: add(c, [0, 0.6, -4]), size: [8, 6], col: lerp(S.light.keyCol, [1, 0.7, 0.5], 0.5), alpha: 0.20 * show });
-          tabs.push(...panel(place(add(c, [0, -2.55, 3.4]), ID, tall ? 8.5 : 7.4), 'l', lab, { glow: 0.25, col: i === 4 ? [0.86, 0.80, 1] : C.cream }));
+          tabs.push(...panel(place(add(c, [0, -2.6, 3.4]), ID, tall ? 8.5 : 8.6), 'l', lab, { glow: 0.25, col: i === 4 ? [0.86, 0.80, 1] : C.cream }));
         });
-        tabs.push(...panel(place([0, tall ? -1.3 : -1.25, 3.6], ID, (tall ? 8.5 : 7.4) * show), 'l', 'l0', { glow: 0.25 }));
+        tabs.push(...panel(place([0, tall ? -1.3 : -1.25, 3.6], ID, (tall ? 8.5 : 8.6) * show), 'l', 'l0', { glow: 0.25 }));
         // one line of light runs through the whole day, and one mark sits in the middle of it
         for (let k = 0; k < 110; k++) { const a = k / 110 * TAU, head = fract(a / TAU - t * 0.07), b = 0.22 + 0.78 * Math.max(0, 1 - (1 - head) * 3.5); sky.push({ at: [Math.sin(a) * RX, mid[1] + Math.cos(a) * RY, -1.2], size: 0.30 + 0.22 * b, col: [1, 0.50, 0.24], alpha: b * show }); }
         sky.push({ at: add(mid, [0, 0, -2]), size: 9, col: [1, 0.5, 0.28], alpha: 0.30 * show }); more.unshift({ light: { ...SUN, noShadow: true }, glows: sky });
-        const mk = clamp((u - 0.52) / 0.34), mp = place(add(mid, [0, 0, 2]), euler(Math.sin(t * 0.5) * 0.3 + st.pointer[0] * 0.4, -st.pointer[1] * 0.3), tall ? 4.2 : 5.0); more.push({ light: { ...SUN, sky: [0.6, 0.55, 0.6], noShadow: true }, things: [...tabs, ...mark(mp, mk).map((o) => (o.col === C.ink ? { ...o, col: C.cream, glow: 0.25 } : { ...o, glow: 0.2 }))] });
+        const mk = clamp(0.10 + u / 0.34), mp = place(add(mid, [0, 0, 2]), euler(Math.sin(t * 0.5) * 0.3 + st.pointer[0] * 0.4, -st.pointer[1] * 0.3), tall ? 4.2 : 5.0); more.push({ light: { ...SUN, sky: [0.6, 0.55, 0.6], noShadow: true }, things: [...tabs, ...mark(mp, mk).map((o) => (o.col === C.ink ? { ...o, col: C.cream, glow: 0.25 } : { ...o, glow: 0.2 }))] });
       }
-      const end = tall ? [0, mid[1] - 2, 62] : [0.3, mid[1] - 0.2, 37.5], keys = [[0, [0.0, 1.62, 3.9], [0, 1.62, 0], 0, 0.72], [0.30, tall ? [0.02, 1.6, 4.5] : [-0.35, 1.62, 3.3], tall ? [0, 1.05, -0.3] : [0.02, 1.22, -0.4], s, tall ? 0.88 : 0.68], [0.42, tall ? [0, 1.7, 5.2] : [-0.3, 1.8, 4.6], [0, 1.25, -0.4], s, tall ? 0.86 : 0.68], [0.66, tall ? [0.5, -1, 24] : [1.5, -0.5, 16], [0, -1.6, 0], s, 0.68], [1, end, add(mid, [0, tall ? -2 : -0.65, 0]), s, 0.66]];
+      const end = tall ? [0, mid[1] - 2, 62] : [0.3, mid[1] + 0.1, 37.9], m2 = add(mid, [0, 0, 2]), keys = [[0, add(m2, [0, 0, 9]), m2, 0, 0.72], [0.35, add(m2, [-1.2, 0.5, 11]), m2, 0, 0.72], [0.68, add(m2, [1.2, 0.3, 21]), mid, s * 0.6, 0.68], [1, end, add(mid, [0, tall ? -2 : -0.35, 0]), s, 0.66]];
       return { entry: { pos: keys[0][1], k: 6 }, scene, more, keys };
     },
   };
@@ -335,12 +346,12 @@ export function makeStory(R, { people: meta, art, ui }) {
   };
   const through = (cam, door, entry) => ({ ...cam, pos: add(entry.pos, unturn(door.R, sub(cam.pos, door.pos)), entry.k), R: both([[door.R[0][0], door.R[1][0], door.R[2][0]], [door.R[0][1], door.R[1][1], door.R[2][1]], [door.R[0][2], door.R[1][2], door.R[2][2]]], cam.R) });
   const ready = (cam, st) => { cam.vp = mult(lens(cam.fov, cam.aspect, st.near || 0.03, 120, st.tall ? 0 : cam.shift, st.tall ? cam.shift : 0), view(cam.pos, cam.R)); return cam; };
-  const NEEDS = { lunch: 'lunch', class: 'class', desk: 'desk', gap: 'gap', house: 'rooms', next: 'lunch' }, can = (k) => !NEEDS[PLACES[k]] || R.has(NEEDS[PLACES[k]]), ages = STOPS.map(() => 0);
+  const NEEDS = { lunch: 'lunch', class: 'class', desk: 'desk', gap: 'gap', house: 'rooms', next: 'lunch', day: 'lunch' }, can = (k) => !NEEDS[PLACES[k]] || R.has(NEEDS[PLACES[k]]), ages = STOPS.map(() => 0);
 
   return {
     ages, can,
     // middle keeps the scene in the middle of the picture, for the stills that stand in when nothing can move.
-    // where: 0 to 9, the whole part is the place and the rest is how far into it.
+    // where: 0 to 10, the whole part is the place and the rest is how far into it.
     frame({ where, t, dt, pointer = [0, 0], aspect, width, height, px = 1, gl, middle }) {
       const last = PLACES.length - 1, i = Math.min(last, Math.floor(where)), u = clamp(where - i), tall = aspect < 0.9, side = middle ? 0 : tall ? 0.22 : aspect < 1.25 ? 0.16 : 0.34;
       // the clock of each stop starts when you get there, hurries when you leave and is forgotten once you are far away

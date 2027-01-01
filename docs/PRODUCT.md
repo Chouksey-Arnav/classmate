@@ -584,12 +584,13 @@ the animations but it went too fast and made Classmate look like a homework trac
   when you ask.
 - **The story is one school day lived twice.** Lunch with it, lunch without it, then the clock runs back: class (the homework
   lands on the list), the sky over his game and dinner, his desk (he says it and it opens), a valley made of the worksheet (one
-  question at a time puts down a stone, and he makes the last jump), a quiz under the moon, a house with what's planned, the
-  next day's lunch, and then every place at once, set round a clock.
+  question at a time puts down a stone, and he makes the last jump), a quiz under the moon, the next day's lunch, a house that
+  evening with what's planned, and then every place at once, set round a clock. What's planned comes after the story ends, so
+  the good ending never leans on something that isn't built.
 - **Ten stops.** `timing.js` lists them. Scrolling flies to the next one at a set top speed, and letting go between two takes
   you on to the nearest finished one (`ride.js`). What happens at a stop runs on its own clock once you arrive, so a fast
   scroller still sees it.
-- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the nine places and the doorways
+- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the ten places and the doorways
   between them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
 - **For filming:** G plays the whole day at reading speed (about 90 seconds), Shift and G plays a short cut (about 15 seconds:
   the list, the next step, the quiz, the whole day), H hides the menu, Esc stops.
