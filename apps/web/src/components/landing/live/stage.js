@@ -5,27 +5,25 @@ import { startRide } from './ride.js';
 
 // Runs everything live on the page. There is one picture, fixed behind the page, and two sections you can see it through: the
 // first screen (.lp-hero) and the story at the bottom (.lp-story). The part between them slides over it. Everything is fetched from
-// /landing. The files are squeezed (gzip) and unpacked here by the browser. Only the first place is needed to start; the
-// others arrive in the order you reach them.
+// /landing. The files are squeezed (gzip) and unpacked here by the browser. The classroom is needed to start; the
+// place you go to after it arrives while you look.
 const BASE = '/landing/';
 
 const unpack = async (name) => new Response((await fetch(BASE + name)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 const picture = async (name, width) => createImageBitmap(await (await fetch(BASE + name)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(width ? { resizeWidth: width, resizeHeight: width / 2, resizeQuality: 'high' } : {}) });
 // one file holds a list of what's inside, then the numbers
 const open = (buffer) => { const n = new DataView(buffer).getUint32(0, true), list = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, n))), at = 4 + n + ((4 - (n % 4)) % 4); return { list, data: (from, size) => buffer.slice(at + from, at + from + size) }; };
-// the small model at the very end: a place without the land around it
-const SMALL = { gap: ['gapsmall', [-4, 4.2, -1.5, 2.2, -3.3, 2.4]] };
 
 /** Starts both. Resolves to null when this browser can't draw it, so the still pictures stay. */
 export async function startStory(root) {
   const canvas = root.querySelector('.lp-live'), gl = canvas.getContext('webgl', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
   if (!gl || !('DecompressionStream' in window)) return null;
   const set = async (name) => { const [pack, pic] = await Promise.all([unpack(name + '.bin'), picture(name + '.webp')]), { list, data } = open(pack); return { meta: list, data: data(0, list.nv * 12 + list.ni * 2), pic }; };
-  const phone = Math.min(innerWidth, innerHeight) < 600, [pack, art, ui, lunch] = await Promise.all([unpack('people.bin'), picture('art.webp'), picture('ui.webp', phone ? 2048 : 0), set('lunch')]), { list, data } = open(pack);
-  const draw = makeRenderer(gl, { people: { meta: list.people, data: data(0, list.bytes) }, sets: { lunch }, art, ui, shadow: phone ? 1024 : 2048 });
+  const phone = Math.min(innerWidth, innerHeight) < 600, [pack, art, ui, room] = await Promise.all([unpack('people.bin'), picture('art.webp'), picture('ui.webp', phone ? 2048 : 0), set('class')]), { list, data } = open(pack);
+  const draw = makeRenderer(gl, { people: { meta: list.people, data: data(0, list.bytes) }, sets: { class: room }, art, ui, shadow: phone ? 1024 : 2048 });
   for (const [name, [v, nv, i, ni]] of Object.entries(list.props)) draw.shape(name, { v: new Float32Array(data(list.bytes + v, nv * 36)), i: new Uint16Array(data(list.bytes + i, ni * 2)) });
   const story = makeStory(draw, { people: list.people, art: list.art, ui: list.ui });
-  (async () => { for (const name of ['class', 'desk', 'gap']) { const s = await set(name); if (gone) return; draw.room(name, s); if (SMALL[name]) draw.piece(SMALL[name][0], name, s, SMALL[name][1]); } })().catch(() => {});
+  set('gap').then((s) => { if (!gone) draw.room('gap', s); }).catch(() => {});
 
   const ride = startRide(root, { ages: story.ages });
   let gone = false, raf = 0, before = 0, t = 0, px = 0, py = 0, tx = 0, ty = 0, sharp = 1, slow = 0, since = 0, pace = 0.016, tried = 0, settled = false, held = -1;

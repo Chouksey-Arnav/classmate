@@ -35,7 +35,7 @@ export function startRide(root, { ages, still }) {
   };
 
   const words = () => {
-    const at = STOPS.findIndex((s, i) => Math.abs(where - s) < (i === last ? 0.24 : 0.15)), k = at < 0 && Math.abs(where - 1.42) < 0.42 ? 'way' : at; if (k === shown) return; shown = k;
+    const at = STOPS.findIndex((s, i) => Math.abs(where - s) < (i === last ? 0.24 : 0.15)), k = at; if (k === shown) return; shown = k;
     caps.forEach((el) => el.classList.toggle('on', el.dataset.stop === String(k))); const cap = caps.find((el) => el.dataset.stop === String(k)); if (cap) section.dataset.tone = cap.dataset.tone;
     section.classList.toggle('end', k === last); const passed = at >= 0 ? at : STOPS.filter((s) => s < where + 0.16).length - 1; dots.forEach((el) => { el.classList.toggle('on', +el.dataset.go === k); el.classList.toggle('past', +el.dataset.go < passed); });
   };
@@ -51,8 +51,8 @@ export function startRide(root, { ages, still }) {
       const g = goal(), d = g - where;
       if (where < 0 || view !== 'story' || still) { where = g; speed = 0; }
       else if (!cutTo) {
-        // the trip back through time, the sky over his afternoon and the last pull back take their time
-        const most = 0.66 * Math.max(1, Math.abs(d) / 2.6) * (where > 0.95 && where < 1.9 ? 0.55 : where > 2.95 && where < 4 ? 0.66 : where > 8.1 ? 0.72 : 1), want = clamp(d * 2.6, -most, most); speed += (want - speed) * (1 - Math.exp(-dt * 4.2)); where += speed * dt; if (Math.abs(d) < 0.0006 && Math.abs(speed) < 0.004) { where = g; speed = 0; } where = clamp(where, 0, STOPS[last]);
+        // backing out of the classroom, at the start and at the end, takes its time
+        const most = 0.66 * Math.max(1, Math.abs(d) / 2.6) * (where < 0.95 ? 0.62 : where > 6.05 ? 0.55 : 1), want = clamp(d * 2.6, -most, most); speed += (want - speed) * (1 - Math.exp(-dt * 4.2)); where += speed * dt; if (Math.abs(d) < 0.0006 && Math.abs(speed) < 0.004) { where = g; speed = 0; } where = clamp(where, 0, STOPS[last]);
       }
       // the first scene waits until it's really in front of you
       if (ages && from > innerHeight * 0.3) ages[0] = 0;

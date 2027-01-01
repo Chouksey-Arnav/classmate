@@ -103,13 +103,6 @@ export function makeRenderer(gl, { people, sets = {}, art, ui, shadow = 1024 }) 
 
   return {
     shape, room, has: (name) => !!rooms[name],
-    // a smaller piece of a room that is already loaded, cut to a box: [x0, x1, y0, y1, z0, z1]. whole drops what sticks out instead of trimming it
-    piece(name, from, { data, meta }, cut, whole) {
-      const p = new Int16Array(data.slice(0, meta.nv * 12)), i = new Uint16Array(data, meta.nv * 12, meta.ni), k = 32767 / meta.size, yes = [], out_ = (v, a) => (p[v * 6 + a] < cut[a * 2] * k ? -1 : p[v * 6 + a] > cut[a * 2 + 1] * k ? 1 : 0);
-      for (let t = 0; t < i.length; t += 3) { const v = [i[t], i[t + 1], i[t + 2]]; if ([0, 1, 2].every((a) => { const o = v.map((q) => out_(q, a)); return whole ? o.every((q) => !q) : Math.abs(o[0] + o[1] + o[2]) < 3; })) yes.push(...v); }
-      for (let v = 0; v < meta.nv; v++) for (let a = 0; a < 3; a++) p[v * 6 + a] = Math.max(cut[a * 2] * k, Math.min(cut[a * 2 + 1] * k, p[v * 6 + a]));
-      rooms[name] = { ...rooms[from], v: buf(p), i: buf(new Uint16Array(yes), gl.ELEMENT_ARRAY_BUFFER), n: yes.length };
-    },
     // first, each world's shadows; do this before anything goes on screen
     shadows(s, slot) {
       const L = s.light, r = L.reach || 2.2, mid = L.mid || [0, 0.8, 0], eye = add(mid, L.key, r * 2.5), z = norm(L.key), x = norm(cross([0, 1, 0.01], z)), y = cross(z, x); s.slot = slot; s.sm = mult(box(r, r, 0.1, r * 5), view(eye, [x, y, z])); if (L.noShadow) return;

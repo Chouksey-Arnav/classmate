@@ -575,33 +575,37 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page says what Classmate does, then shows it in live 3D (rebuilt Jan 1, 2027)
+## The landing page makes one point, then shows it in live 3D (rebuilt Jan 1, 2027)
 `apps/web/src/app/page.tsx`, with the live picture in `apps/web/src/components/landing/live/` and the rest of the page's motion in
-`apps/web/src/components/landing/missed-day/`. Arnav asked for a page that anyone understands, even someone who knows nothing
-about the app: the main things at the top, the animation at the bottom, and not much scrolling.
-- **Order:** the first screen, "Why not just use a chatbot?", the 3D story, install and questions. About 12 screens of
-  scrolling, down from about 24.
-- **The first screen says all of it:** what it is, the four jobs (remembers, reminds, teaches, quizzes), and what setup needs.
-  The student behind the words acts out each job in turn, five seconds each. Pressing one shows it.
+`apps/web/src/components/landing/missed-day/`. Arnav asked for a page that explains the whole value, for anyone, with the main
+things at the top, the animation at the bottom, and not much scrolling. Four jobs in a list didn't do that, because any study app
+can claim them.
+- **The one point: AI can explain any lesson, but it wasn't in your class.** So Classmate starts from what your class did, and the
+  four things it does follow from that: it starts with your class, teaches you what you missed, checks you know it, and keeps track
+  of what's due.
+- **"Starts from your class" means the student shows it.** A photo, a page held up to the camera, or what's on the screen, or
+  Google Classroom where the school allows it. It doesn't ask classmates for notes: wherever that comes up, it says planned.
+- **Order:** the first screen, "What do you do when you miss a class?" with one lesson from start to finish, the 3D story, install
+  and questions. About 11 screens of scrolling.
 - **Words a stranger knows.** No course names, no US school terms, no slogans. Headlines say what happens.
-- **The story is one homework, without Classmate and with it.** Seven stops: you forgot and rush it at lunch; the day runs
-  again and you tell Classmate once; it reminds you at 7:30; it asks smaller questions until you get there; it quizzes you from
-  your notes; both lunches side by side; the whole day round the logo. It should make sense with the words covered.
-- **Classmate always looks the same** in the pictures: a dark pill with the logo, with cards dropping out from under it. People
-  talk in cream bubbles.
+- **The story is one missed Tuesday.** Seven stops: the empty chair; a chatbot that wasn't there either; the pages from that class
+  flying across to him; the one line they all share becoming one card; small questions; a quiz; his chair again, with him in it.
+  The first four are one long shot that backs out of the classroom. It should make sense with the words covered.
+- **Classmate always looks the same** in the pictures: a dark pill with the logo, with cards dropping out from under it. Another
+  chatbot is the same shape in plain grey, with no one's name on it. People talk in cream bubbles.
 - **How it moves.** `timing.js` lists the stops. Scrolling flies to the next one at a set top speed, and letting go between two
   takes you on to the nearest (`ride.js`). What happens at a stop runs on its own clock once you arrive.
 - **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the places and the doorways between
   them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
-- **For filming:** G plays the whole page (about 110 seconds), Shift and G plays a short cut (about 17 seconds), H hides the
-  menu, Esc stops.
+- **For filming:** G plays the whole page (about 100 seconds), Shift and G plays a 15 second cut on the pitch's four beats, H
+  hides the menu, Esc stops.
 - **Files:** `public/landing`, loaded after the page's text. Everything is our own, see `public/landing/CREDITS.txt`.
 - **When it can't run:** with no WebGL the same scroll moves through still pictures; with Reduce Motion they're one under
   another. Phones get pictures of their own. Redraw the stills when a scene changes.
 - **What isn't built is in one place,** the "Planned next" list under the comparison, in words only. Move one out only when it
   ships.
-- **Google Classroom is not part of the main promise.** The story has the student say the homework out loud, which works for
-  everyone. The first question in the FAQ says Classroom can connect if the school allows it, and that Canvas can't yet.
+- **Google Classroom is not part of the main promise.** The first question in the FAQ says it can connect if the school allows it,
+  and that Canvas can't yet.
 - **Setup is said up front.** The first screen says it needs a free Google AI key, because "free, just talk to it" followed by a
   surprise key felt like a trick to test readers.
 - **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.

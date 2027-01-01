@@ -3,15 +3,16 @@ import { LOOKS } from './draw.js';
 import { makePerson } from './rig.js';
 import { BEAT, STOPS } from './timing.js';
 
-// Two things are drawn here. hello: the first screen of the page, where one student and Classmate act out the four things
-// the app does, over and over. And the story at the bottom of the page: one homework, forgotten, then the same day again with
-// Classmate, then both lunches side by side.
+// Two things are drawn here, and both are about one idea: AI can explain any lesson, but it wasn't in your class.
+// hello is the first screen of the page. The classroom floats in the sky behind a student who wasn't there, and the four things
+// the app does happen in turn. The story at the bottom is one missed Tuesday: the empty chair, a chatbot that wasn't there
+// either, the pages from that class coming across to him, the one idea they share, learning it, and his chair again, filled.
 // Each place is a function of how far you have scrolled into it (u, 0 to 1), of the time, and of how long you have been
-// standing there (age), so things happen in front of you however fast you got there. You move between places through
-// doorways: the clock, a door, a window, a page, a screen, the moon.
+// standing there (age), so things happen in front of you however fast you got there. The first four places are one long shot
+// out of the classroom. After that you move between places through doorways: a card, a screen, the moon.
 // Two rules keep it readable without any words beside it. People speak in cream bubbles. Classmate is always the same dark
 // pill with the logo on it, as in the real app, and everything it shows drops out from under that pill.
-export const PLACES = ['lunch', 'rewind', 'class', 'sky', 'desk', 'gap', 'quiz', 'next', 'day'];
+export const PLACES = ['empty', 'outside', 'pages', 'one', 'gap', 'quiz', 'ready'];
 // where the journey stops to let you look. The last one is at the very end.
 export { STOPS };
 const C = Object.fromEntries(Object.entries({ ember: '#d85934', green: '#4f7a62', tick: '#2f7d5b', gold: '#f0c25a', cream: '#fffdf7', ink: '#22262d', steel: '#cfd3d6', bread: '#d9a566', leaf: '#6fa04a', cheese: '#f3bd4a', apple: '#c8402f', brown: '#6a4a34', milk: '#f4f6f8', blue: '#5b86ad', mint: '#e6f0ec', wood: '#e2b04a', pink: '#e8927c', sky: '#b9cfe0', night: '#1b2340' }).map(([k, h]) => [k, hex(h)]));
@@ -47,69 +48,18 @@ export function makeStory(R, { people: meta, art, ui }) {
   const mouthOf = (q) => (q.P[at.head] ? add(q.P[at.head], turn(q.R[at.head], sub([0, 1.222, 0.20], J[at.head]))) : null);
   const thing = (shape, pos, R_ = ID, s = 1, o = {}) => ({ shape, m: within(o.in, place(pos, R_, s)), ...o });
   // ---------- the things Classmate is made of ----------
-  const phone = (m, screen, o = {}) => [thing('phone', [0, 0, 0], ID, 1, { in: m, col: C.ink, rough: 0.32 }), thing('screen', [0, 0, 0.030], ID, 1, { in: m, art: art[screen], rough: 0.5, glow: o.glow ?? 0.22, noShadow: true })];
-  const block = (m, name, col, o = {}) => [thing('slab', [0, 0, 0], ID, o.size || 1, { in: m, col, rough: 0.55, glow: o.glow }), ...(name ? [thing('label', [o.aside || 0, 0, (o.size ? o.size[2] : 1) * 0.15 + 0.003], ID, o.face || 1, { in: m, art: art[name], rough: 0.6, glow: o.glow ?? 0.06, noShadow: true })] : [])];
-  const ball = (m, pos, r, rot) => [thing('ball', pos, rot, r, { in: m, col: C.cream, rough: 0.5 }), thing('spots', pos, rot, r, { in: m, col: C.ink, rough: 0.5, noShadow: true })];
-  const tag = (m, pos, s = 1) => [thing('slab', pos, ID, [0.92 * s, 0.56 * s, 0.2 * s], { in: m, col: C.ember, rough: 0.5 }), thing('flat', add(pos, [0, 0, 0.033 * s]), ID, [0.80 * s, 0.171 * s, 1], { in: m, art: art.tag, rough: 0.6, glow: 0.1, noShadow: true })];
   const page = (m, pos, R_, s, name, curl, o = {}) => thing('page', pos, R_, s, { in: m, art: art[name], rough: 0.85, two: true, curl, glow: o.glow ?? 0.04, ...o });
-  const bubble = (m, pos, s, name, flip = 1, R_ = ID) => { const b = within(m, place(pos, R_, s)); return [thing('bubble', [0, 0, 0], ID, [1, 1], { in: b, col: C.cream, rough: 0.5 }), thing('say', [0, 0, 0.108], ID, 1, { in: b, art: art[name], rough: 0.6, glow: 0.1, noShadow: true })]; };
   const badge = (m, pos, s, R_ = ID, col = C.tick) => { const b = within(m, place(pos, R_, s)); return [thing('disc', [0, 0, 0], ID, 1, { in: b, col, rough: 0.35, noShadow: true }), thing('check', [0, 0, 0.02], ID, 1, { in: b, col: C.cream, rough: 0.4, noShadow: true })]; };
   const mark = (m, k, spread = 0) => [0, 1, 2, 3, 4].map((i) => { const e = out(clamp(k * 1.7 - i * 0.16)), a = i * 1.26 + 0.6; return thing('mark' + i, [Math.cos(a) * (1 - e) * 2.2 + spread * 0, Math.sin(a) * (1 - e) * 1.6, (1 - e) * 1.2], euler((1 - e) * 2.4, (1 - e) * 1.6, (1 - e) * (i % 2 ? 2 : -2)), Math.max(0.001, clamp(e * 1.4)), { in: m, col: i === 0 || i === 4 ? C.ember : C.ink, rough: 0.35 }); });
-  const sandwich = (pos, R_, s) => { const m = place(pos, R_, s); return [thing('bread', [0, 0.022, 0], ID, 1, { in: m, col: C.bread, rough: 0.9 }), thing('leaf', [0, 0.050, 0], ID, 1, { in: m, col: C.leaf, rough: 0.6, two: true }), thing('cheese', [0.005, 0.058, 0], spin(UP, 0.5), 1, { in: m, col: C.cheese, rough: 0.5 }), thing('bread', [0, 0.086, 0], spin(UP, 0.03), 1, { in: m, col: C.bread, rough: 0.9 })]; };
-  const apple = (pos, s = 1, R_ = ID) => [thing('apple', pos, R_, s, { col: C.apple, rough: 0.3 }), thing('stem', add(pos, turn(R_, [0, 0, 0])), R_, s, { col: C.brown })];
-  const carton = (pos, yaw, s = 1) => [thing('carton', pos, euler(yaw), s, { col: C.sky, rough: 0.6, two: true }), thing('carton', add(pos, [0, 0.0, 0]), euler(yaw), [s * 1.01, s * 0.42, s * 1.01], { col: C.milk, rough: 0.6, two: true })];
-  const tray = (pos, yaw = 0) => thing('tray', pos, euler(yaw), 0.72, { col: C.blue, rough: 0.45 });
   const pencil = (q, K = 'R') => { const p = q.grip(K, 0.055, 0.012, 0.042), up = norm([-0.35, 0.78, -0.52]), x = norm(cross(up, [0, 0, 1])), M = [x, up, cross(x, up)], o = add(p, up, -0.045); return [thing('pencil', o, M, 1, { col: C.wood }), thing('tip', o, M, 1, { col: C.ink }), thing('rubber', o, M, 1, { col: C.pink })]; };
 
-  // ---------- who does what ----------
-  const SEAT = { arnav: [0, 0.49, -0.46, 0], maya: [0.62, 0.49, -0.46, 0], leo: [-1.06, 0.49, 0.12, Math.PI / 2], noor: [1.06, 0.49, 0.12, -Math.PI / 2] }, TOP = 0.655;
-  const local = (name, x, y, z) => { const [a, , c, yaw] = SEAT[name]; return add([a, y, c], turn(euler(yaw), [x, 0, z])); };
-  // a hand that brings food to the mouth now and then, and rests by the plate the rest of the time
-  const eat = (q, name, side, rest, k) => { const m = mouthOf(q) || local(name, 0, 1.1, 0.2), s = side === 'L' ? 1 : -1, fwd = turn(euler(SEAT[name][3]), [0, 0, 1]), sideways = turn(euler(SEAT[name][3]), [s, 0, 0]); const to = add(lerp(rest, add(add(add(m, fwd, 0.055), sideways, 0.05), UP, -0.045), k), UP, Math.sin(k * Math.PI) * 0.03); return { to, point: norm(lerp(add(mul(fwd, 0.9), sideways, -0.4), add(mul(sideways, -0.9), UP, 0.5), k)), palm: norm(lerp([0, -1, 0], mul(fwd, -1), k)), curl: 0.55, elbow: [s * 0.8, -0.35, 0.1] }; };
-
-  // after: the lunch at the end of the story. st.good: the same table with Classmate around, 1, or without it, 0
-  const lunch = (st, after) => {
-    const { t, dt } = st, key = after ? 'next' : st.cast || 'lunch', good = after ? 1 : st.good || 0, next = good > 0.5, things = [], glows = [], crew = [];
-    const A = who(key, 'arnav'), M = who(key, 'maya'), L = who(key, 'leo'), N = who(key, 'noor'), step = next ? 5 : 0, calm = next ? 1 : 0, rush = 1 - calm;
-    // friends: always busy with their own lunch and each other, and now and then one of them checks on him
-    const told = st.tell ? 1 : 0, gasp = st.ask ? 1 : 0, notice = next ? 0 : Math.max(told, gasp, ease(0.3, 0.8, swing(t / 9, 1))), joke = next ? 1 : ease(0.35, 0.7, swing(t / 7.3, 2));
-    const lb = bite(t / 5.2 + 0.3), nb = bite(t / 6.4 + 0.1), mb = bite(t / 7.1 + 0.55), aEye = [0, 1.28, -0.34], mEye = [0.62, 1.28, -0.34], lEye = [-0.94, 1.28, 0.12], nEye = [0.94, 1.28, 0.12];
-    const S = (name) => ({ root: SEAT[name].slice(0, 3), yaw: SEAT[name][3] });
-    const laugh = next ? ease(0.25, 0.6, swing(t / 4.6)) : 0, shake = Math.sin(t * 17) * 0.012 * laugh;
-    L.pose({ ...S('leo'), lean: 0.14 + shake, look: notice > 0.6 ? aEye : joke > 0.5 ? nEye : [-0.55, 0.72, 0.12], face: { smile: 0.5 + laugh * 0.5, open: lb > 0.75 ? 0.5 : laugh * 0.6 + chat(t, 1) * joke * 0.5 * (1 - lb), brow: notice * 0.6 }, handR: eat(L, 'leo', 'R', local('leo', -0.13, TOP + 0.07, 0.36), lb), handL: { to: add(local('leo', 0.20, TOP + 0.05, 0.34), [0, Math.max(0, drift(t * 1.6, 4)) * 0.16 * joke, 0]), point: turn(euler(SEAT.leo[3]), [-0.45, 0.1, 0.9]), palm: [0, -1, 0], curl: 0.3 } }, t, dt);
-    N.pose({ ...S('noor'), lean: 0.12 - shake, look: notice > 0.75 ? aEye : joke > 0.4 ? (swing(t / 5) > 0.5 ? mEye : lEye) : [0.62, 0.72, 0.12], face: { smile: 0.75 + laugh * 0.25, open: laugh * 0.7 + chat(t, 5) * 0.55 * (1 - nb), brow: 0.2 + joke * 0.5 }, handL: { to: add(local('noor', 0.19, TOP + 0.10, 0.38), [drift(t * 1.3, 6) * 0.05, Math.max(0, drift(t * 1.9, 3)) * 0.22, drift(t * 1.5, 2) * 0.05]), point: turn(euler(SEAT.noor[3]), [-0.3, 0.6, 0.7]), palm: turn(euler(SEAT.noor[3]), [-0.6, 0.5, -0.3]), curl: 0.25 }, handR: eat(N, 'noor', 'R', local('noor', -0.15, TOP + 0.07, 0.37), nb) }, t, dt);
-    const wave = 0;
-    M.pose({ ...S('maya'), lean: 0.12 + shake, tilt: wave * -0.10, look: told || gasp ? aEye : notice > 0.45 ? [0, 0.75, 0.0] : joke > 0.5 ? nEye : [0.62, 0.7, 0.0], face: { smile: 0.8 + laugh * 0.2, open: laugh * 0.8 + (told ? chat(t, 2) * 0.8 : mb > 0.75 ? 0.5 : 0), worry: step ? 0 : notice * 0.5, brow: notice * 0.4 }, handL: eat(M, 'maya', 'L', local('maya', 0.14, TOP + 0.07, 0.34), mb), handR: wave > 0.02 ? { to: lerp(local('maya', -0.16, TOP + 0.05, 0.33), local('maya', -0.24, 1.06 + Math.sin(t * 9) * 0.02, 0.26), wave), point: norm([-0.55 + Math.sin(t * 9) * 0.25, 0.9, 0.3]), palm: [-0.5, 0.1, 0.9], curl: 0.1 } : { to: local('maya', -0.16, TOP + 0.05, 0.33), point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
-    // him: scribbling in a hurry, checking the clock, then the five things turn up
-    const spot = [-0.5, 1.1, 0.2], clock = ease(0.62, 0.72, fract(t / 4.5)) * (1 - ease(0.84, 0.92, fract(t / 4.5))) * (step || gasp ? 0 : 1);
-    const line = fract(t * 0.55), write = [0.00 + line * 0.14 + Math.sin(t * 31) * 0.014, TOP + 0.040 + Math.max(0, line - 0.9) * 0.25, -0.03 - fract(t * 0.11) * 0.06 + Math.cos(t * 27) * 0.012], ab = next ? bite(t / 5.9 + (after ? 0.72 : 0)) : calm > 0.9 ? bite(t / 6.2 + 0.2) : 0;
-    const gaze = told && !gasp ? mEye : clock > 0.5 ? CLOCK : next ? (laugh > 0.4 || swing(t / 6) > 0.5 ? mEye : lEye) : gasp && !told ? [0, 1.3, 2.4] : gasp ? mEye : [0, 0.66, -0.02];
-    const reachOut = 0;
-    A.pose({ ...S('arnav'), lean: mix(0.30, 0.12, step || gasp ? 1 : 0) - clock * 0.1 + shake, tilt: 0, look: gaze, quick: rush > 0.5 && !step ? 9 : 5.5, shrug: rush * (step ? 0 : 1), face: { smile: next ? 0.9 : gasp ? -0.5 : -0.35, worry: step ? 0 : 1, brow: gasp ? 0.9 : 0, open: next ? Math.max(laugh * 0.8, ab > 0.75 ? 0.6 : 0) : ab > 0.75 ? 0.6  : gasp && !told ? 0.15 + chat(t, 4) * 0.6 : 0, blush: 0.35 + calm * 0.25 },
-      handR: next || calm > 0.9 ? { to: local('arnav', -0.15, TOP + 0.05, 0.33), point: [0.35, 0, 0.9], palm: [0, -1, 0], curl: 0.25 } : reachOut > 0.02 ? { to: lerp(local('arnav', -0.17, TOP + 0.08, 0.30), add(spot, [0.14, -0.10, -0.03]), reachOut), point: norm([-0.8, 0.35, 0.5]), palm: [0.1, -0.5, 0.8], curl: 0.95, index: 0.02 } : gasp ? { to: local('arnav', -0.19, TOP + 0.24, 0.34), point: [0.2, 0.9, 0.3], palm: [0.5, 0, -0.8], curl: 0.75, index: 0.4 } : { to: write, point: norm([0.42, -0.42, 0.8]), palm: norm([0.62, -0.72, -0.05]), curl: 0.85, index: 0.55, elbow: [-0.85, -0.3, -0.2] },
-      handL: next || calm > 0.9 ? eat(A, 'arnav', 'L', local('arnav', 0.20, TOP + 0.075, 0.33), ab) : { to: [0.175, TOP + 0.035, -0.085], point: norm([-0.5, -0.05, 0.85]), palm: [0, -1, 0], curl: 0.12, elbow: [0.85, -0.3, -0.2] } }, t, dt);
-    crew.push(A, M, L, N);
-    // the table: everyone else's lunch is half eaten, his has not been touched
-    const held = (q, K, k, s) => { const g = q.grip(K, 0.05, 0.0, 0.055); return sandwich(g, euler(SEAT[q.mesh][3] + 0.4, k * -1.1), s); };
-    const TX = mix(-0.33, 0, good), TZ = mix(0.17, 0.27, good); things.push(tray([TX, TOP + 0.004, TZ], 0.02), tray(local('maya', 0, TOP + 0.004, 0.66), 0.03), tray(local('leo', 0, TOP + 0.004, 0.35), Math.PI / 2), tray(local('noor', 0, TOP + 0.004, 0.43), -Math.PI / 2));
-    things.push(...held(L, 'R', lb, 0.5), ...held(N, 'R', nb, 0.5), ...apple(local('leo', 0.12, TOP + 0.075, 0.38)), ...carton(local('noor', 0.15, TOP + 0.012, 0.47), 0.4), ...carton(local('leo', -0.14, TOP + 0.012, 0.42), 1.2), ...carton(local('maya', 0.13, TOP + 0.012, 0.72), 0.3), ...sandwich(local('maya', -0.05, TOP + 0.012, 0.66), euler(0.5), 0.5), ...carton([TX + 0.15, TOP + 0.012, TZ - 0.08], -0.3, 0.9));
-    things.push(...apple(M.grip('L', 0.055, 0, 0.065), 0.95), ...apple([TX + 0.05, TOP + 0.075, TZ + 0.07]));
-    things.push(...(ab > 0 || next || calm > 0.9 ? held(A, 'L', ab, 0.52) : sandwich([TX - 0.10, TOP + 0.012, TZ], euler(0.25), 0.52)));
-    if (good < 0.97) things.push(page(undefined, [0.07, TOP + 0.006, -0.02], both(spin(UP, -0.08), TO_HIM), 0.30 * ease(0.97, 0.45, good), 'rush', [0.02, 0.0, 0.4]));
-    if (!next) things.push(...pencil(A));
-    return { things, glows, crew, A };
-  };
-  const SUN = { key: norm([0.78, 0.62, 0.42]), keyCol: [1.5, 1.28, 1.0], sky: [0.46, 0.48, 0.5], ground: [0.34, 0.3, 0.24], rim: [0.2, 0.18, 0.15], mid: [0, 0.75, 0], reach: 1.75 };
+  // ---------- light ----------
   const MORNING = { key: norm([-0.74, 0.6, 0.48]), keyCol: [1.5, 1.28, 1.0], sky: [0.46, 0.48, 0.5], ground: [0.36, 0.3, 0.24], rim: [0.25, 0.22, 0.18], mid: [0.2, 0.9, 0.3], reach: 2.3 }, NOON = { low: [1.16, 1.08, 0.95], high: [1.16, 1.08, 0.95] };
-  const LAMP = { key: norm([-0.5, 0.7, 0.5]), keyCol: [1.0, 0.68, 0.42], sky: [0.34, 0.27, 0.30], ground: [0.34, 0.22, 0.15], rim: [0.3, 0.2, 0.24], mid: [0.2, 0.9, 0], reach: 1.9 };
   const VALLEY = { key: norm([-0.62, 0.55, 0.5]), keyCol: [1.18, 0.78, 0.50], sky: [0.33, 0.31, 0.47], ground: [0.38, 0.26, 0.24], rim: [0.3, 0.18, 0.16], mid: [0.4, 0.6, 0], reach: 3.2, fog: [0.62, 0.38, 0.44], fogAt: [9, 0.030, 0.85, 0] };
-  const EVENING = { key: norm([-0.2, 0.75, 0.62]), keyCol: [0.85, 0.62, 0.42], sky: [0.38, 0.30, 0.26], ground: [0.34, 0.24, 0.17], rim: [0.45, 0.30, 0.2], mid: [0, 1.5, -0.4], reach: 2.5, noShadow: false };
-  const CLOCK = [1.55, 2.95, -6.925], CLOCK_R = 0.60;
-  const clockFace = (hour, minute, show) => [[0.30, 0.052, hour / 12 + minute / 720], [0.47, 0.034, minute / 60]].map(([l, w, a], i) => { const Q = spin([0, 0, 1], -a * TAU); return thing('hand', add(CLOCK, add(turn(Q, [0, l * 0.42, 0]), [0, 0, 0.014 + i * 0.012])), Q, [w / 0.05 * show, l * show, 0.4], { col: C.ink }); }).concat(thing('disc', add(CLOCK, [0, 0, 0.034]), ID, 0.036 * show, { col: C.ember }));
   // ---------- the app's own screens, as real panels ----------
   // 1000 pixels of drawing are one unit wide in the scene
   const U = (name) => ({ ui: ui[name] });
-  const PANES = { card: [0.86, 0.3, 0.05], learn: [1.04, 0.56, 0.05], doc: [0.78, 0.62, 0.04], quiz: [1.1, 0.4, 0.06], A: [0.53, 0.128, 0.032], why: [1.14, 0.15, 0.05], day: [0.56, 0.33, 0.03], w1: [0.48, 0.16, 0.05], l: [0.66, 0.12, 0.06], without: [0.86, 0.13, 0.065], pc: [1.06, 0.68, 0.035], view: [1.01, 0.625, 0.02], stone: [0.78, 0.34, 0.06] };
+  const PANES = { card: [0.86, 0.3, 0.05], learn: [1.04, 0.56, 0.05], quiz: [1.1, 0.4, 0.06], A: [0.53, 0.128, 0.032], why: [1.14, 0.15, 0.05], w1: [0.48, 0.16, 0.05], stone: [0.78, 0.34, 0.06] };
   for (const [k, [w, h, r]] of Object.entries(PANES)) { R.shape('pane-' + k, pane(w, h, r, k === 'stone' ? 0.78 : 0.045)); R.shape('tile-' + k, tile(w, h, r)); }
   R.shape('pane-box', pane(1, 1, 0.02, 1)); R.shape('pal', lozenge(1, 0.3, 0.17));
   const shade = (o) => ({ rough: 0.62, glow: o.glow ?? 0.16, noShadow: true });
@@ -119,12 +69,14 @@ export function makeStory(R, { people: meta, art, ui }) {
   const speak = (m, pos, s, name, side = 1) => { const b = within(m, place(pos, ID, s)); return [thing('bubble', [0, 0, 0], ID, [side * 1.18, 0.98, 1], { in: b, noShadow: true, col: C.cream, rough: 0.6, glow: 0.12 }), thing('flat', [0, 0, 0.1095], ID, [0.80, 0.297, 1], { in: b, art: U(name), rough: 0.6, glow: 0.12, noShadow: true })]; };
   // Classmate. The real one is a dark pill at the top of your screen: the logo, your voice as a wave while it listens, and
   // cards that drop from under it. Here it comes along. hear is how much it's listening, 0 to 1.
-  const OBSIDIAN = hex('#15171a'), pal = (m, t, hear = 0, name = 'name') => {
-    const g = { in: m, noShadow: true }, out_ = [thing('pal', [0, 0, 0], ID, 1, { ...g, col: OBSIDIAN, rough: 0.28, glow: 0.3 }), ...[0, 1, 2, 3, 4].map((i) => thing('mark' + i, [-0.352, 0, 0.088], ID, 0.178, { ...g, col: i === 0 || i === 4 ? C.ember : C.cream, rough: 0.4, glow: 0.3 }))], show = 1 - hear, wide = name === 'name' ? [0.50, 0.14, 0.10] : [0.66, 0.1042, 0.12];
-    if (show > 0.02) out_.push(thing('flat', [wide[2], 0, 0.0865], ID, [wide[0], wide[1] * show, 1], { ...g, art: U(name), rough: 0.28, glow: 0.3 }));
+  const OBSIDIAN = hex('#15171a'), pal = (m, t, hear = 0) => {
+    const g = { in: m, noShadow: true }, out_ = [thing('pal', [0, 0, 0], ID, 1, { ...g, col: OBSIDIAN, rough: 0.28, glow: 0.3 }), ...[0, 1, 2, 3, 4].map((i) => thing('mark' + i, [-0.352, 0, 0.088], ID, 0.178, { ...g, col: i === 0 || i === 4 ? C.ember : C.cream, rough: 0.4, glow: 0.3 }))], show = 1 - hear;
+    if (show > 0.02) out_.push(thing('flat', [0.10, 0, 0.0865], ID, [0.50, 0.14 * show, 1], { ...g, art: U('name'), rough: 0.28, glow: 0.3 }));
     if (hear > 0.02) for (const [speed, freq, amp, wide_, col] of [[1.6, 1.7, 1, 0.020, C.ember], [-1.1, 2.3, 0.7, 0.012, C.pink]]) { const at_ = (k) => { const x = k / 18; return [-0.19 + x * 0.62, Math.sin(x * TAU * freq + t * speed * 5) * Math.sin(x * Math.PI) ** 1.4 * amp * (0.045 + 0.05 * Math.abs(Math.sin(t * 7.3))) * hear]; }; for (let k = 0; k < 18; k++) { const [x0, y0] = at_(k), [x1, y1] = at_(k + 1); out_.push(thing('flat', [(x0 + x1) / 2, (y0 + y1) / 2, 0.0875 + wide_ * 0.05], spin([0, 0, 1], Math.atan2(y1 - y0, x1 - x0)), [Math.hypot(x1 - x0, y1 - y0) * 1.12, wide_ * hear, 1], { ...g, col, rough: 1, glow: 1.1 })); } }
     return out_;
   };
+  // Any other chatbot: the same shape, with nothing on it that's ours
+  const other = (m) => [thing('pal', [0, 0, 0], ID, 1, { in: m, col: hex('#767c83'), rough: 0.6, glow: 0.12, noShadow: true }), thing('flat', [0, 0, 0.0865], ID, [0.50, 0.14, 1], { in: m, art: U('chatbot'), rough: 0.6, glow: 0.12, noShadow: true })];
   // It leads the way: it flies into every place just ahead of you, stays by him while you look, and is first through the next
   // doorway. from and k are how the camera comes in, to is where it stays, door is the way out.
   const AHEAD = [0, 0.02, -1.7], SMALL = 0.34;
@@ -146,130 +98,106 @@ export function makeStory(R, { people: meta, art, ui }) {
   // quick things that run on the clock once you have arrived: from a to b seconds
   const run = (a, b, x) => ease(a, b, x);
   const confetti = (list, from, k, t, n = 26, spread = 1) => { if (k <= 0 || k >= 3.2) return; for (let i = 0; i < n; i++) { const a = i * 2.4, v = 0.9 + fract(i * 0.37) * 1.1, p = add(from, [Math.cos(a) * v * spread * out(k * 0.9), 1.5 * v * k - 1.15 * k * k + 0.1, Math.sin(a) * 0.5 * v * out(k)]); list.push(thing('flat', p, euler(t * 3 + i, t * 2.3 + i * 2, i), [0.055, 0.08, 1], { col: [C.ember, C.gold, C.green, C.sky, C.pink][i % 5], two: true, rough: 0.8, noShadow: true, glow: 0.15 })); } };
-  const bag = (q, col) => { const c = q.P[at.chest], r = q.R[at.chest]; return [thing('pack', add(c, turn(r, [0, -0.235, -0.165])), both(r, euler(Math.PI)), 0.92, { col, rough: 0.8 })]; };
+
+  // ---------- the classroom, and the student who isn't in it ----------
+  // The room stands where it was modelled. Three friends sit at their desks with their own notes, and his is the chair in front.
+  const DESK = { arnav: [-0.35, 0.35], leo: [-1.45, 0.35], maya: [0.75, 0.35], noor: [0.75, -0.95] }, PAPER = 0.645, NIGHT = { low: [0.055, 0.040, 0.105], high: [0.012, 0.014, 0.050] }, DAYLIGHT = { low: [1.16, 1.08, 0.95], high: [1.16, 1.08, 0.95] };
+  // lean in and write. left: the page has gone, so look up. up: 0 to 1, how much they look at the empty chair
+  const writes = (q, name, st, { up = 0, smile = 0.35, to }) => {
+    const { t, dt } = st, [x, z] = DESK[name], s = name.length, line = fract(t * 0.35 + s * 0.3), glance = to || [DESK.arnav[0], 1.15, DESK.arnav[1]], busy = 1 - up;
+    q.pose({ root: [x, 0.49, z - 0.40], yaw: 0, lean: mix(0.10, 0.26, busy), cock: up * 0.08 * (s % 2 ? 1 : -1), look: up > 0.4 ? glance : [x, 0.62, z + 0.08], face: { smile, worry: to ? 0 : up * 0.45, brow: up * 0.4, open: 0 }, handR: { to: [x - 0.05 + line * 0.13 + Math.sin(t * 19 + s) * 0.006 * busy, PAPER + 0.045 + Math.max(0, line - 0.9) * 0.2, z - 0.02 - fract(t * 0.07 + s) * 0.06 + Math.cos(t * 17 + s) * 0.005 * busy], point: norm([0.42, -0.42, 0.8]), palm: norm([0.62, -0.72, -0.05]), curl: 0.85, index: 0.55, elbow: [-0.85, -0.3, -0.2] }, handL: { to: [x + 0.18, PAPER + 0.04, z - 0.06], point: norm([-0.5, -0.05, 0.85]), palm: [0, -1, 0], curl: 0.12, elbow: [0.85, -0.3, -0.2] } }, t, dt);
+    return q;
+  };
+  // a page between lying on a desk, the right way up for whoever wrote it (0), and standing up to face you (1)
+  const standing = (k, yaw = 0, roll = 0) => { const R_ = both(spin(UP, Math.PI * (1 - k) + yaw * k), spin([1, 0, 0], -(1 - k) * Math.PI / 2)); return both(R_, spin([0, 0, 1], roll)); };
+  const note = (name, pos, R_, s, o = {}) => thing('page', pos, R_, s, { art: U(name), rough: 0.85, two: true, glow: o.glow ?? 0.05, ...o });
+  // the four pages from that class, where each one starts, and the line on it that says the same thing as the others
+  const PAGES = [{ name: 'nb', from: [-1.43, PAPER, 0.36], key: 'kb', line: [0.045, -0.0675, 0.84, 0.115] }, { name: 'na', from: [0.77, PAPER, 0.36], key: 'ka', line: [0.045, 0.1925, 0.84, 0.115] }, { name: 'nc', from: [0.77, PAPER, -0.94], key: 'kc', line: [0.045, -0.1975, 0.84, 0.115] }, { name: 'np', from: [1.05, 1.55, -2.40], key: 'kp', line: [0, 0.0925, 0.91, 0.155], wall: true }];
+  const dusk = (k) => ({ low: lerp(lerp(DAYLIGHT.low, [1.15, 0.52, 0.30], ease(0, 0.45, k)), NIGHT.low, ease(0.4, 1, k)), high: lerp(lerp(DAYLIGHT.high, [0.62, 0.34, 0.42], ease(0, 0.45, k)), NIGHT.high, ease(0.4, 1, k)) });
+  const boardOf = (name) => thing('flat', [-0.35, 1.725, -2.452], ID, [3.04, 1.325, 1], { art: art[name], rough: 0.6, noShadow: true });
+  // everything that belongs to the room. gone: 0 to 1, how far its pages have left
+  const classroom = (st, key, { up = 0, gone = 0, board = 'board', friends = {}, sun = 1 }) => {
+    const people = ['leo', 'maya', 'noor'].map((n) => writes(who(key, n), n, st, { up, ...friends })), things = [boardOf(board), thing('pane-box', [0.7, -0.11, -0.05], ID, [8.6, 0.2, 4.9], { col: [0.66, 0.55, 0.46], rough: 0.9, noShadow: true })], glows = [];
+    PAGES.forEach((p) => { if (gone < 0.02 && !(p.wall && board !== 'board')) things.push(p.wall ? note(p.name, p.from, ID, 0.42, { noShadow: true }) : note(p.name, p.from, TO_HIM, 0.27)); else if (!p.wall) things.push(note(p.name, p.from, TO_HIM, 0.27)); });
+    for (const q of people) things.push(...pencil(q)); if (sun > 0.02) for (const z of [-1.1, 1.0]) beam(glows, [-3.5, 2.6, z], [0.74, -0.6, -0.1], 0.8, 2.2, [1, 0.86, 0.6], 0.14 * sun);
+    return { people, things, glows };
+  };
+  const ROOM = { ...MORNING, mid: [0, 0.8, 0], reach: 2.5 };
+
+  // the round piece of ground he floats on
+  const island = (o) => [[1.62, 1.3, 0.13, [0.90, 0.60, 0.36], 0.9], [1.38, 1.1, 0.34, C.ember, 0.8]].map(([r, h, d, col, rough]) => thing('disc', add(o, [0, -d, -0.05]), spin([1, 0, 0], -Math.PI / 2), [r, r, h], { col, rough }));
 
   // ---------- the first screen ----------
-  // He sits at his desk in the sky and the four things Classmate does happen in turn, BEAT seconds each.
+  // He's at his desk, the class is over there, and the four things Classmate does happen in turn, BEAT seconds each.
   const hello = (st) => {
-    const { t, dt, tall, age } = st, A = who('hello', 'arnav'), things = [], glows = [], i = Math.floor(age / BEAT) % 4, b = age % BEAT, T = 0.655, lap = [0.0, 0.645, 0.20], first = age < BEAT, shut = 1 - run(BEAT - 0.3, BEAT - 0.05, b), SAY = [[0.5, 2.1], [9, 9], [0.35, 1.5], [9, 9]][i], BACK = [3.0, 3.9], talking = (b > SAY[0] && b < SAY[1]) || (i === 2 && b > BACK[0] && b < BACK[1]), from = [2.6, 0.9, 2.0, 0.5][i], k = b > from ? pop((b - from) * 1.7, 0.5) * shut : 0, yes = i === 3 && b > 2.5, SC = tall ? [0.06, 1.90, -0.55] : [1.00, 1.58, -0.45], big = tall ? 1.18 : 1.62, rise = first ? ease(0, 0.9, age + 0.4) : 1;
-    const g = guide({ ...st, u: 0.5 }, { to: lerp(add(SC, [0, 0.1, 0.06]), add(SC, [0, 0.315 * big, 0.16]), rise), size: big * (tall ? 0.86 : 0.78) * mix(0.3, 1, rise), yaw: tall ? 0 : -0.14, ring: i === 1 && b > 0.7 && b < 1.9 ? 1 : 0 }), bored = i === 1 && b < 1.2, stuck = i === 2 && b < 2.3;
-    A.pose({ root: [0, 0.49, -0.46], yaw: 0, lean: stuck ? 0.24 : 0.10, cock: bored ? 0.12 : stuck ? -0.1 : 0, look: bored ? [-1.6, 1.9, 1.2] : stuck && !talking ? [0.1, 0.68, 0.1] : g.p, face: { smile: bored ? 0.1 : stuck ? -0.3 : yes ? 1 : 0.75, worry: stuck ? 0.9 : 0, open: i === 1 && b > 1.2 && b < 2 ? 0.7 : talking ? 0.15 + chat(t, 2) * 0.9 : yes && b < 3.4 ? 0.8 : 0, brow: (i === 1 && b > 1.2 && b < 2.4) || yes ? 1 : talking ? 0.5 : 0.2 },
+    const { t, dt, tall, age } = st, A = who('hello', 'arnav'), things = [], glows = [], i = Math.floor(age / BEAT) % 4, b = age % BEAT, T = 0.655, first = age < BEAT, shut = 1 - run(BEAT - 0.3, BEAT - 0.05, b), SAY = [[0.3, 1.9], [0.35, 1.5], [9, 9], [9, 9]][i], BACK = [3.0, 3.9], talking = (b > SAY[0] && b < SAY[1]) || (i === 1 && b > BACK[0] && b < BACK[1]), from = [2.9, 2.0, 0.5, 0.9][i], k = b > from ? pop((b - from) * 1.7, 0.5) * shut : 0, yes = i === 2 && b > 2.5, SC = tall ? [0.06, 1.90, -0.55] : [1.04, 1.50, -0.45], big = tall ? 1.18 : 1.62, rise = first ? ease(0, 0.9, age + 0.4) : 1;
+    const g = guide({ ...st, u: 0.5 }, { to: lerp(add(SC, [0, 0.1, 0.06]), add(SC, [0, 0.315 * big, 0.16]), rise), size: big * (tall ? 0.86 : 0.78) * mix(0.3, 1, rise), yaw: tall ? 0 : -0.14, ring: i === 3 && b > 0.7 && b < 1.9 ? 1 : 0 }), bored = i === 3 && b < 1.2, stuck = i === 1 && b < 2.3;
+    A.pose({ root: [0, 0.49, -0.46], yaw: 0, lean: stuck ? 0.24 : 0.10, cock: bored ? 0.12 : stuck ? -0.1 : 0, look: bored ? [-1.6, 1.9, 1.2] : stuck && !talking ? [0.1, 0.68, 0.1] : g.p, face: { smile: bored ? 0.1 : stuck ? -0.3 : i === 0 && b < 1.9 ? 0.0 : yes ? 1 : 0.75, worry: stuck ? 0.9 : i === 0 && b < 1.9 ? 0.5 : 0, open: i === 3 && b > 1.2 && b < 2 ? 0.7 : talking ? 0.15 + chat(t, 2) * 0.9 : yes && b < 3.4 ? 0.8 : 0, brow: (i === 3 && b > 1.2 && b < 2.4) || yes ? 1 : talking ? 0.5 : 0.2 },
       handL: yes ? { to: [0.36, 1.50 + Math.abs(Math.sin(t * 7)) * 0.03, -0.30], point: [0.2, 0.95, 0.1], palm: [0, 0, 1], curl: 0.95 } : talking ? { to: [0.28, 0.99 + drift(t * 1.8, 3) * 0.05, -0.02], point: norm([-0.1, 0.8, 0.5]), palm: [-0.3, 0.4, 0.8], curl: 0.2 } : { to: [0.16, T + 0.05, 0.02], point: [-0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 }, handR: stuck ? { to: [-0.08, 1.11, -0.10], point: norm([0.4, 0.85, 0.1]), palm: norm([0.5, 0.2, -0.8]), curl: 0.85, index: 0.3, elbow: [-0.5, -0.9, 0.3] } : { to: [-0.16, T + 0.05, 0.02], point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
-    things.push(...seat([0, 0, 0]), thing('disc', [0, -0.13, -0.05], spin([1, 0, 0], -Math.PI / 2), [1.62, 1.62, 1.3], { col: [0.90, 0.60, 0.36], rough: 0.9 }), thing('disc', [0, -0.34, -0.05], spin([1, 0, 0], -Math.PI / 2), [1.38, 1.38, 1.1], { col: C.ember, rough: 0.8 }), thing('laptop', lap, euler(Math.PI), 1.12, { col: C.steel, rough: 0.35 }), page(undefined, [0.38, T + 0.004, 0.06], both(spin(UP, -0.2), TO_HIM), 0.24, 'sheet'));
-    { const m = place(add(SC, [0, Math.sin(t * 0.9) * 0.012, 0]), euler((tall ? 0 : -0.14) + st.pointer[0] * 0.05), big), f = (pos, sz, col, o = {}) => thing('flat', pos, ID, [...sz, 1], { in: m, col, rough: 0.9, noShadow: true, glow: 0.16, ...o }); things.push(thing('pane-pc', [0, 0, 0], ID, 1, { in: m, col: C.ink, rough: 0.3, noShadow: true }), thing('tile-view', [0, 0.004, 0.024], ID, 1, { in: m, col: [0.30, 0.44, 0.60], rough: 0.95, glow: 0.10, noShadow: true }), f([0, 0.296, 0.026], [0.995, 0.030], [0.62, 0.70, 0.78]), thing('pane-box', [0, -0.345, 0.03], ID, [1.26, 0.035, 0.16], { in: m, col: C.steel, rough: 0.35, noShadow: true })); [C.ember, C.gold, C.green, C.cream, C.blue].forEach((c, n) => things.push(thing('pane-w1', [(n - 2) * 0.072, -0.262, 0.03], ID, [0.115, 0.34, 0.3], { in: m, col: c, rough: 0.5, glow: 0.15, noShadow: true }))); }
-    const hear = i === 0 ? run(0.4, 0.6, b) * (1 - run(2.2, 2.6, b)) : i === 2 ? clamp(run(0.3, 0.5, b) - run(1.7, 2.0, b) + run(2.9, 3.1, b) - run(4.0, 4.3, b)) : 0;
-    things.push(...pal(g.m, t, hear), ...under(g, ['hw', 'remind', 'teach', yes ? 'mq1' : 'mq'][i], k)); glows.push(halo(g, 0.8)); if (i === 1) rings(glows, g, b, 0.7, 2); if (i === 0 && b > 3.2 && k > 0.6) things.push(...badge(g.m, [-0.405, -0.432, 0.01], 0.046 * Math.max(0.01, pop((b - 3.2) * 1.8, 0.5))));
-    const L_ = tall ? [-0.34, 1.64, 0.2] : [-0.28, 1.84, 0.15]; if (i === 0) tell(things, glows, b, SAY, 'q1', L_, 0.82, -1, g.p); if (i === 2) { tell(things, glows, b, SAY, 'q3', L_, 0.82, -1, g.p, 0.4); tell(things, glows, b, BACK, 's1', L_, 0.82, -1, g.p, 0.45); } if (yes) confetti(things, [-0.1, 1.5, -1.6], b - 2.5, t, 30, 1.1);
-    // what floats around him, and the sun behind
-    [[-0.80, 2.56, -1.9], [-1.15, 0.55, -1.3], [2.55, 0.35, -1.2], [2.9, 2.75, -2.4], [0.12, 3.02, -2.2], [2.05, 0.66, -1.1]].forEach((o, n) => { const p = add(o, [Math.sin(t * 0.23 + n * 2) * 0.10, Math.sin(t * 0.5 + n * 1.7) * 0.11, 0]), Q = euler(t * 0.22 + n, Math.sin(t * 0.3 + n) * 0.5, n * 1.3); if (n % 2 < 1 || n === 3) things.push(thing('slab', p, Q, [0.60, 0.42, 1.45], { col: [C.blue, 0, C.gold, C.green, C.ember][n], rough: 0.7, noShadow: true }), thing('slab', add(p, turn(Q, [0.02, 0, 0])), Q, [0.58, 0.30, 1.41], { col: [0.95, 0.91, 0.82], rough: 1, noShadow: true })); else things.push(page(undefined, p, Q, 0.40, ['sheet', 'done'][n % 2], [0.3, 0.1, t + n], { noShadow: true })); });
-    things.push(thing('coin', [0.12, 1.25, -7.2], ID, 2.45, { col: [1, 0.30, 0.10], glow: 0.55, rough: 1, noShadow: true })); for (let n = 0; n < 9; n++) cloud(glows, [-8 + n * 2.1 + Math.sin(t * 0.06 + n) * 0.5, -1.5 - fract(n * 0.37) * 0.9, -2.2 - fract(n * 0.61) * 5], 3.6, [1.02, 0.96, 0.88], 0.62);
-    const s = st.aside, slow = Math.sin(t * 0.16) * 0.22, key = tall ? [0, [slow, 1.42, 4.5], [0, 1.17, 0], s, 0.82] : [0, [0.14 + slow, 1.46, 3.65], [0.36, 1.32, 0], s, 0.68];
-    return { scene: { light: { key: norm([-0.45, 0.62, 0.70]), keyCol: [1.75, 1.42, 1.08], sky: [0.60, 0.50, 0.50], ground: [0.52, 0.34, 0.24], rim: [0.7, 0.34, 0.2], mid: [0.2, 0.9, 0], reach: 1.9 }, back: { low: [1.30, 0.66, 0.38], high: [1.12, 0.94, 0.80], sun: [-0.9, -0.02, -1, 5], sunCol: [0.10, 0.22, 0.26] }, people: [A], things, glows, dust: { box: [9, 5, 7], mid: [0, 1.2, -1], t, col: [1, 0.9, 0.75], alpha: 0.5, n: 240, px: 7 } }, keys: [key, [1, key[1], key[2], s, key[4]]] };
+    things.push(...seat([0, 0, 0]), ...island([0, 0, 0]), thing('laptop', [0.0, 0.645, 0.20], euler(Math.PI), 1.12, { col: C.steel, rough: 0.35 }));
+    // his class, a little way off in the sky
+    const off = tall ? [-0.9, 2.5, -10] : [1.35, 0.95, -10.5], far = place(add(off, [0, Math.sin(t * 0.5) * 0.06, 0]), euler(tall ? 0 : -0.16 + Math.sin(t * 0.2) * 0.03), tall ? 0.95 : 0.98), c = classroom(st, 'hellor', { sun: 0 }), put_ = (o) => ({ ...o, m: mult(far, o.m), noShadow: true });
+    c.things.push(thing('disc', [DESK.arnav[0], 0.015, 0.1], spin([1, 0, 0], -Math.PI / 2), [0.52, 0.52, 0.1], { col: C.ember, glow: 0.25, rough: 1 }));
+    // and the pages from it, on their way to him
+    const A0 = (p) => [far[0] * p[0] + far[4] * p[1] + far[8] * p[2] + far[12], far[1] * p[0] + far[5] * p[1] + far[9] * p[2] + far[13], far[2] * p[0] + far[6] * p[1] + far[10] * p[2] + far[14]];
+    if (i === 0) PAGES.forEach((p, n) => { const q = clamp((b - 1.0 - n * 0.22) / 1.35), e = q * q * (3 - 2 * q); if (q > 0 && q < 1) { const a = A0(p.from), z = add(g.p, [0, 0, -0.05]), at_ = add(lerp(a, z, e), [Math.sin(q * Math.PI) * (n - 1.5) * 0.9, Math.sin(q * Math.PI) * (0.72 + n * 0.08), 0]); things.push(note(p.name, at_, standing(ease(0, 0.3, q), Math.sin(q * 7 + n) * 0.3, Math.sin(q * 5 + n) * 0.2), mix(0.4, 0.62, Math.sin(q * Math.PI)) * (1 - ease(0.82, 1, q) * 0.9), { curl: [0.25, 0.1, t * 2 + n], noShadow: true, glow: 0.12 })); for (let j = 1; j < 5; j++) glows.push({ at: add(lerp(a, z, clamp(e - j * 0.03)), [Math.sin(clamp(q - j * 0.03) * Math.PI) * (n - 1.5) * 0.9, Math.sin(clamp(q - j * 0.03) * Math.PI) * (0.72 + n * 0.08), -0.05]), size: 0.34 - j * 0.05, col: [1, 0.72, 0.4], alpha: 0.35 }); } });
+    const hear = i === 0 ? run(0.2, 0.4, b) * (1 - run(1.9, 2.3, b)) : i === 1 ? clamp(run(0.3, 0.5, b) - run(1.7, 2.0, b) + run(2.9, 3.1, b) - run(4.0, 4.3, b)) : 0;
+    things.push(...pal(g.m, t, hear), ...under(g, ['read', 'teach', yes ? 'mq1' : 'mq', 'remind'][i], k)); glows.push(halo(g, 0.8)); if (i === 3) rings(glows, g, b, 0.7, 2);
+    const L_ = tall ? [-0.34, 1.64, 0.2] : [-0.28, 1.84, 0.15]; if (i === 0) tell(things, glows, b, SAY, 'miss', L_, 0.82, -1, g.p); if (i === 1) { tell(things, glows, b, SAY, 'q3', L_, 0.82, -1, g.p, 0.4); tell(things, glows, b, BACK, 's1', L_, 0.82, -1, g.p, 0.45); } if (yes) confetti(things, [-0.1, 1.5, -1.6], b - 2.5, t, 30, 1.1);
+    for (let n = 0; n < 9; n++) cloud(glows, [-8 + n * 2.1 + Math.sin(t * 0.06 + n) * 0.5, -1.5 - fract(n * 0.37) * 0.9, -2.2 - fract(n * 0.61) * 5], 3.6, [1.02, 0.96, 0.88], 0.62);
+    const s = st.aside, slow = Math.sin(t * 0.16) * 0.22, key = tall ? [0, [slow, 1.42, 4.5], [0, 1.17, 0], s, 0.82] : [0, [0.14 + slow, 1.46, 3.65], [0.36, 1.32, 0], s, 0.68], SKY = { low: [1.30, 0.70, 0.44], high: [0.60, 0.80, 1.00], sun: [-0.9, -0.02, -1, 5], sunCol: [0.10, 0.22, 0.26] };
+    return { scene: { light: { ...ROOM, noShadow: true }, back: SKY, sets: [{ name: 'class', m: far }], people: c.people.map((q) => ({ ...q, m: far })), things: c.things.map(put_) }, more: [{ light: { key: norm([-0.45, 0.62, 0.70]), keyCol: [1.75, 1.42, 1.08], sky: [0.60, 0.50, 0.50], ground: [0.52, 0.34, 0.24], rim: [0.7, 0.34, 0.2], mid: [0.2, 0.9, 0], reach: 1.9 }, people: [A], things, glows, dust: { box: [9, 5, 7], mid: [0, 1.2, -1], t, col: [1, 0.9, 0.75], alpha: 0.5, n: 240, px: 7 } }], keys: [key, [1, key[1], key[2], s, key[4]]] };
   };
 
-  // where the camera is at u, before it sways
-  const spot = (keys, u) => { let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++; return along(keys.map((k) => k[1]), i + clamp((u - keys[i][0]) / (keys[i + 1][0] - keys[i][0]))); };
+  // ---------- one long shot, out of the classroom ----------
+  // w runs from 0 to 4 over the first four places. 0: in the room, in front of the empty chair. 1: far outside, next to him and
+  // a chatbot. 2: the pages come across. 3: the line they share lifts off all of them and becomes one card. 4: in through it.
+  const HIM = [0, -1.72, 9.3];
+  const shot = (st) => {
+    const { t, dt, tall, where: w } = st, things = [], glows = [], A = who('shot', 'arnav'), age = (k) => ages[k], done = (k, a, b) => Math.max(run(a, b, age(k)), ease(k + 0.15, k + 0.55, w)), out_ = ease(0.12, 0.85, w);
+    const a0 = age(0), notice = w < 0.4 ? run(1.6, 2.3, a0) * (1 - run(5.0, 5.8, a0)) : 0;
+    // the pages: on the desks, then in the air in front of him, then gone once their line has left
+    const fly = PAGES.map((_, n) => (w < 1.55 ? 0 : done(2, 0.1 + n * 0.45, 1.9 + n * 0.45))), lift = PAGES.map((_, n) => (w < 2.55 ? 0 : done(3, 0.5 + n * 0.3, 1.7 + n * 0.3))), card = w < 2.55 ? 0 : Math.max(pop((age(3) - 2.3) * 1.5, 0.5) * (age(3) > 2.3 ? 1 : 0), ease(3.15, 3.5, w)), bye = w < 2.55 ? 0 : done(3, 2.2, 3.4);
+    const c = classroom(st, 'shotr', { up: notice, gone: w > 1.55 ? 1 : 0, sun: 1 - ease(0.2, 0.5, w) });
+    // his chair, with the light on it and nobody in it
+    { const k = 1 - ease(0.1, 0.6, w) * 0.4; if (w < 0.45) beam(c.glows, [DESK.arnav[0] + 0.1, 3.4, 0.02], [-0.02, -1, 0], 0.62, 1.9, [1, 0.72, 0.42], (0.34 + Math.sin(t * 1.1) * 0.05) * (1 - ease(0.15, 0.45, w))); c.glows.push({ at: [DESK.arnav[0], 0.06, 0.05], size: [0.9, 0.9], R: [[1, 0, 0], [0, 0, 1]], col: [1, 0.6, 0.3], alpha: 0.5 * k, kind: 0 }); }
+    // ---------- outside ----------
+    const P = add(HIM, tall ? [0.12, 2.12, -0.3] : [0.98, 1.92, -0.1]), sz = tall ? 0.95 : 1.12, asks = age(1) > 0.5 && age(1) < 3.0, swap = w < 1.2 ? 0 : Math.max(run(0.0, 0.9, age(2)), ease(2.05, 2.3, w)) * ease(1.2, 1.5, w), grey = (1 - swap) * ease(0.45, 0.85, w), bot = (age(1) > 3.1 ? pop((age(1) - 3.1) * 1.7, 0.5) : 0) * (1 - ease(1.05, 1.35, w)) * (w < 1 ? ease(0.7, 0.9, w) : 1), glad = Math.max(run(2.2, 3.0, age(2)), ease(2.1, 2.4, w)) * ease(1.6, 1.9, w), inn = ease(3.3, 3.75, w);
+    const g = guide({ ...st, u: 0.5 }, { to: add(lerp(add(HIM, [3.2, 3.4, -1.5]), P, swap), [0, card * (tall ? 0.10 : 0.16) * 1, 0]), size: sz * mix(1, 1.18, card), yaw: tall ? 0 : -0.12 }), gB = { p: P, size: sz, m: place(add(P, [0, Math.sin(t * 0.9) * 0.012 - swap * 1.6, -swap]), euler(tall ? 0 : -0.12, 0, swap * 0.7), sz * Math.max(0.001, grey)) };
+    if (w > 3) { const f = 1 - ease(3, 3.55, w); g.m = place(g.p, euler(((tall ? 0 : -0.12) + Math.sin(t * 0.7) * 0.05 + st.pointer[0] * 0.10) * f, -st.pointer[1] * 0.08 * f, Math.sin(t * 1.1) * 0.02 * f), g.size); }
+    if (grey > 0.02) things.push(...other(gB.m), ...under(gB, 'bot', bot, 1.12, 'card', { col: hex('#e3e5e7'), back: 0.02 }));
+    const own = age(1) > 3.3 ? 1 : 0; A.pose({ root: [0, 0.49, -0.46], yaw: 0, lean: glad > 0.5 ? 0.02 : 0.14, cock: w < 1.5 && own ? -0.12 : 0, look: w < 0.9 ? [0.3, 1.0, 2] : sub(glad > 0.5 || w > 1.5 ? g.p : P, HIM), face: { smile: mix(own ? -0.45 : -0.1, 1, glad), worry: 0.7 * (1 - glad), open: asks ? 0.15 + chat(t, 2) * 0.9 : glad > 0.3 && age(2) < 4.5 && w < 2.3 ? 0.6 : 0, brow: asks || glad > 0.5 ? 0.6 : 0.1 }, handL: asks ? { to: [0.28, 0.99 + drift(t * 1.8, 3) * 0.05, -0.02], point: norm([-0.1, 0.8, 0.5]), palm: [-0.3, 0.4, 0.8], curl: 0.2 } : { to: [0.16, 0.705, 0.02], point: [-0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 }, handR: w < 1.6 && own ? { to: [-0.07, 1.06, -0.08], point: norm([0.4, 0.85, 0.1]), palm: norm([0.5, 0.2, -0.8]), curl: 0.85, index: 0.3, elbow: [-0.5, -0.9, 0.3] } : { to: [-0.16, 0.705, 0.02], point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
+    things.push(...seat(HIM), ...island(HIM), thing('laptop', add(HIM, [0.0, 0.645, 0.20]), euler(Math.PI), 1.12, { col: C.steel, rough: 0.35 }));
+    if (w > 0.6 && w < 1.6) tell(things, glows, age(1), [0.5, 3.0], 'miss', add(HIM, tall ? [-0.30, 1.72, 0.25] : [-0.32, 1.82, 0.15]), 0.82, -1, P);
+    if (swap > 0.02) { things.push(...pal(g.m, t, Math.max(0, 1 - Math.abs(age(2) - 2.6) / 1.4) * (w < 2.4 ? 1 : 0))); glows.push(halo(g, swap)); }
+    // where the pages hang once they have arrived: round the pill, close enough to read
+    const HANG = tall ? [[-0.52, 1.45, 0.35], [0.56, 1.45, 0.3], [-0.55, 2.5, -0.9], [0.62, 2.5, -0.9]] : [[0.62, 1.16, 0.35], [1.26, 1.14, 0.42], [1.92, 1.20, 0.22], [0.02, 2.36, -0.7]], SIZE = tall ? 0.52 : 0.58, K = add(g.p, [0, -0.33 * g.size, 0.05]);
+    PAGES.forEach((p, n) => {
+      const q = fly[n]; if (w < 1.55 || q <= 0.001) return; const to = add(HIM, HANG[n]), a = p.from, arc = Math.sin(q * Math.PI), e = q * q * (3 - 2 * q), at_ = (e_, arc_) => add(lerp(a, to, e_), [arc_ * (n - 1.5) * 0.8, arc_ * (1.5 + n * 0.12), 0]), drop = ease(0, 1, bye), pos = add(at_(e, arc), [Math.sin(t * 0.7 + n * 2) * 0.012, Math.sin(t * 1.1 + n * 1.7) * 0.018 - drop * 1.5, -drop * 0.9]), yaw = mix(Math.sin(q * 9 + n) * 0.5 * arc, tall ? 0 : [0.10, -0.02, -0.18, 0.1][n], q) + drop * 0.6, roll = Math.sin(q * 6 + n) * 0.35 * arc + [-0.05, 0.03, 0.06, -0.06][n] * q + drop * (n % 2 ? 0.8 : -0.8), s = mix(p.wall ? 0.42 : 0.27, SIZE, ease(0, 0.7, q)) * (1 - drop * 0.35), R_ = p.wall ? euler(yaw, 0, roll) : standing(ease(0, 0.28, q), yaw, roll);
+      if (drop < 0.98) things.push(note(p.name, pos, R_, s, { curl: [0.20 * arc + 0.03, 0.10 * arc, t * 2.4 + n], noShadow: true, glow: 0.26, alpha: drop > 0.01 ? 0.999 * (1 - drop) : undefined }));
+      if (q < 1) for (let j = 1; j < 9; j++) { const k = clamp(q - j * 0.022), e_ = k * k * (3 - 2 * k); glows.push({ at: add(at_(e_, Math.sin(k * Math.PI)), [0, 0, -0.06]), size: 0.42 * s * 2 * (1 - j / 10), col: [1, 0.62, 0.32], alpha: 0.45 * arc * (1 - j / 10) }); }
+      // the same line, on every one of them: it lights up, comes off the page and goes to the card
+      const l = lift[n], lit_ = w < 2.55 ? run(3.4 + n * 0.1, 3.9 + n * 0.1, age(2)) : 1, lp = add(pos, turn(R_, [p.line[0] * s, p.line[1] * s, 0.012])); if (q > 0.98 && card < 0.97) { const z = add(K, [0, (1.5 - n) * 0.02, 0.1]), e2 = l * l * (3 - 2 * l), lpos = add(lerp(lp, z, e2), [0, Math.sin(l * Math.PI) * 0.18, Math.sin(l * Math.PI) * 0.35]), big = mix(s, s * 1.18, Math.sin(Math.min(1, l * 1.2) * Math.PI / 2)) * (1 + 0.04 * lit_ * Math.sin(t * 3 + n)); things.push(thing('flat', lpos, l > 0 ? euler(mix(yaw, tall ? 0 : -0.12, e2), 0, roll * (1 - e2)) : R_, [p.line[2] * big, p.line[3] * big, 1], { art: U(p.key), glow: 0.16 + 0.5 * lit_, rough: 0.9, noShadow: true, two: true })); if (lit_ > 0.02) glows.push({ at: add(lpos, [0, 0, 0.03]), size: [0.66 * big, 0.17 * big], col: [1, 0.62, 0.20], alpha: 0.28 * lit_ }); }
+    });
+    // and there it is: one card
+    const q1 = tall ? 1.16 : 1.24; if (card > 0.02) { things.push(...under(g, 'one', clamp(card, 0, 1.2), q1)); glows.push({ at: add(K, [0, 0, -0.25]), size: [1.5, 1.1], col: [1, 0.55, 0.25], alpha: 0.5 * clamp(card) * (1 - inn) }); if (w < 3.4) { const b = age(3) - 2.3; if (b > 0 && b < 1.3) glows.push({ at: add(K, [0, 0, -0.2]), size: 0.5 + b * 1.5, col: [1, 0.6, 0.3], alpha: (1 - b / 1.3) * 0.9, kind: 2 }); } }
+    for (let i = 0; i < 10; i++) cloud(glows, [-9 + i * 2.2 + Math.sin(t * 0.05 + i) * 0.4, HIM[1] - 1.1 - fract(i * 0.37) * 0.8, 4.5 + fract(i * 0.61) * 4], 3.6, [0.20, 0.15, 0.36], 0.5 * out_);
+    // ---------- the camera ----------
+    const cardAt = (() => { const h = 0.3 * q1; const m = mult(g.m, place([0, -0.152 - h / 2, -0.03 + 0.024 * q1], ID, q1)); return [m[12], m[13], m[14]]; })(), H = (x, y, z) => add(HIM, [x, y, z]), KEY = tall
+      ? [[[-0.34, 1.62, 5.7], [-0.34, 1.10, 0.0], 0.84], [[0.1, 1.5, 8.0], [0, 1.0, 0], 0.84], [H(0.0, 1.62, 5.0), H(0.0, 1.75, 0), 0.86], [H(-0.25, 1.66, 4.9), H(0.0, 1.80, 0), 0.86], [H(0.1, 1.85, 4.3), H(0.08, 1.85, 0), 0.84]]
+      : [[[-0.02, 1.44, 3.8], [-0.24, 1.08, -0.2], 0.70], [[0.5, 1.9, 8.2], [0.3, 1.1, 0], 0.72], [H(0.35, 1.50, 4.2), H(0.55, 1.58, 0), 0.72], [H(-0.15, 1.66, 4.25), H(0.72, 1.62, 0), 0.72], [H(0.75, 1.66, 3.7), H(0.86, 1.70, 0), 0.70]];
+    const x = w < 1 ? w * 2 : w + 1, pos = w <= 3 ? along(KEY.map((k) => k[0]), x) : KEY[4][0], aim = w <= 3 ? along(KEY.map((k) => k[1]), x) : KEY[4][1], i0 = Math.min(3, Math.floor(x)), fov = w <= 3 ? mix(KEY[i0][2], KEY[i0 + 1][2], ease(0, 1, x - i0)) : mix(KEY[4][2], 0.72, ease(3, 3.9, w)), v = w - 3, s = st.aside;
+    const near = ease(0, 0.86, v), cam = w > 3 ? [lerp(pos, add(cardAt, [0, 0, 0.9]), near), lerp(aim, add(cardAt, [0, 0, -2]), near)] : [pos, aim], last = w > 3.86 ? ease(0.86, 1, v) : 0, eye = lerp(cam[0], cardAt, last);
+    const key = [0, eye, cam[1], s * (1 - ease(0.1, 0.8, v)), fov], sky = dusk(out_);
+    return { free: 1 - ease(0.3, 0.7, v), keys: [key, [1, ...key.slice(1)]], scene: { light: ROOM, back: sky, sets: [{ name: 'class' }], people: c.people, things: c.things, glows: [...c.glows, { at: [0.5, 1.6, -3.4], size: [7.5, 5], col: [1, 0.62, 0.34], alpha: 0.42 * out_ }], dust: { box: [30, 18, 26], mid: [0, 1, 0], t: t * 0.3, col: [0.95, 0.95, 1], alpha: out_, n: 700, px: 8, rise: 0 } },
+      more: w > 0.12 ? [{ light: { key: norm([-0.45, 0.55, 0.75]), keyCol: [1.15, 0.92, 0.78], sky: [0.34, 0.32, 0.50], ground: [0.26, 0.20, 0.28], rim: [0.75, 0.55, 0.45], mid: add(HIM, [0.2, 0.9, 0]), reach: 1.9 }, people: [{ ...A, m: place(HIM) }], things, glows }] : [],
+      door: w >= 3 ? { shape: 'tile-card', pos: cardAt, R: ID, s: q1 * g.size, from: 0.60, cover: [thing('tile-card', cardAt, ID, q1 * g.size, { art: U('one'), rough: 0.62, glow: 0.24, alpha: 1 - ease(0.72, 0.88, v) })] } : undefined };
+  };
 
   const worlds = {
-    // 12:20. Everyone is eating. He is doing homework he forgot about.
-    lunch(st) {
-      const { u, t, tall } = st, a = st.age[0], on = u < 0.5, l = lunch({ ...st, tell: on && a > 0.7 && a < 2.9 ? 1 : 0, ask: on && a > 2.7 && a < 4.9 ? 1 : 0, good: 1 - ease(3.3, 4.3, a) }, false), leave = ease(0.5, 0.9, u), bob = (k) => [0, Math.sin(t * 1.3 + k) * 0.012, 0], hush = on ? 1 : 1 - ease(0.5, 0.56, u);
-      if (hush > 0.05) { tell(l.things, l.glows, a, [0.7, 4.7], 'q0', add(tall ? [0.52, 2.0, -0.15] : [0.62, 1.84, -0.1], bob(1)), 0.66 * hush, 1); tell(l.things, l.glows, a, [2.7, 5.1], 'a0', add(tall ? [-0.36, 1.74, 0.1] : [-0.44, 1.72, 0.0], bob(0)), 0.66 * hush, -1); }
-      // the clock spins back as we fly at it
-      const wind = ease(0.56, 0.97, u), show = 1 - ease(0.88, 0.96, u); l.things.push(...clockFace(12 + 21 / 60 - wind * 20, 21 - wind * 1200, show));
-      for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13 * (1 - leave * 0.4));
-      const s = st.aside, near = ease(3.0, 7.0, a), keys = tall
-        ? [[0, lerp([0.05, 1.62, 4.5], [-0.10, 1.46, 3.7], near), lerp([0, 1.16, -0.3], [0.02, 1.04, -0.5], near), s, 0.86], [0.2, [-0.10, 1.46, 3.6], [0.02, 1.06, -0.5], s, 0.84], [0.5, [-0.1, 1.5, 3.2], [0.2, 1.3, -1], s, 0.84], [0.76, [0.9, 2.4, -0.6], [1.4, 2.8, -6], 0, 0.8], [0.93, add(CLOCK, [0, 0, 1.3]), add(CLOCK, [0, 0, -2]), 0, 0.72], [1, CLOCK, add(CLOCK, [0, 0, -2]), 0, 0.72]]
-        : [[0, lerp([-0.10, 1.72, 3.5], [-0.75, 1.42, 2.75], near), lerp([0, 1.26, -0.4], [0.02, 1.10, -0.5], near), s * 1.08, 0.70], [0.2, [-0.75, 1.42, 2.7], [0.02, 1.12, -0.5], s * 1.08, 0.70], [0.5, [-0.35, 1.45, 2.3], [0.3, 1.40, -1.2], s, 0.68], [0.76, [0.8, 2.3, -0.9], [1.4, 2.8, -6], 0.1, 0.72], [0.93, add(CLOCK, [0, 0, 1.3]), add(CLOCK, [0, 0, -2]), 0, 0.72], [1, CLOCK, add(CLOCK, [0, 0, -2]), 0, 0.72]];
-      return { scene: { light: SUN, back: NOON, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust: { box: [7, 3, 8], mid: [0, 1.5, -2], t, col: [1, 0.9, 0.7], alpha: 0.3, n: 260, px: 6 } }, keys,
-        door: { shape: 'coin', pos: CLOCK, R: ID, s: CLOCK_R, from: 0.5, cover: [thing('coin', CLOCK, ID, CLOCK_R, { art: art.clock, rough: 0.8, alpha: 1 - ease(0.72, 0.90, u) })] } };
-    },
+    empty: shot, outside: shot, pages: shot, one: shot,
 
-    // the clock runs backwards and he falls back through the day
-    rewind(st) {
-      const { u, t, dt, tall } = st, A = who('rewind', 'arnav'), things = [], glows = [], LN = 38, a = u * 4, back = t * 0.5;
-      for (let i = 0; i < 13; i++) { const z = -i * 2.9 - 1.5, r = 2.35 + Math.sin(i * 1.7) * 0.25, turnBy = -(t * (0.20 + (i % 3) * 0.07) + u * 2.2) * (i % 2 ? 1 : 1.25) + i; for (let k = 0; k < 12; k++) { const q = (k / 12) * TAU + turnBy, big = k % 3 === 0; const clear = tall ? 1 : 1 - 0.97 * ease(0.35, 0.75, -Math.cos(q)) * ease(0.75, 0.45, Math.abs(Math.sin(q))) * ease(-9, -13, z); things.push(thing('hand', [Math.cos(q) * r, Math.sin(q) * r, z], spin([0, 0, 1], q - Math.PI / 2), [(big ? 2.0 : 1.1) * clear, (big ? 0.46 : 0.26) * clear, 3 * clear], { col: big ? C.gold : C.steel, rough: 0.4, glow: big ? 0.28 : 0.06, noShadow: true })); } }
-      // everything from that lunch goes by, the wrong way
-      const names = ['rush', 'old', 'sheet', 'done'];
-      for (let i = 0; i < 27; i++) { const z = -fract(i / 27 + back * 0.035 + u * 0.35) * LN, q = i * 0.91 + t * 0.06, r = (1.35 + 0.55 * Math.sin(i * 2.3)) * (1 + 0.9 * ease(-20, -17, z) * ease(-10, -13, z)), near = ease(0, -1.4, z) * ease(-LN, -LN + 5, z), p = [Math.cos(q) * r * (tall ? 0.8 : 1.2), Math.sin(q) * r, z], s = (0.34 + 0.16 * Math.sin(i * 5.1)) * near, Q = euler(t * 0.5 + i, t * 0.4 + i * 2, i); if (s < 0.02) continue;
-        if (i % 9 === 4) things.push(...apple(p, 2.2 * near, Q)); else if (i % 9 === 7) things.push(...carton(p, t * 0.4 + i, 1.9 * near)); else things.push(page(undefined, p, Q, s, names[i % 4], [0.16 * Math.sin(t + i), 0.1, t + i], { glow: 0.02 })); }
-      for (let i = 0; i < 9; i++) { const z = -fract(i / 9 + t * 0.012 + u * 0.35) * LN, q = i * 2.4 + 0.6, r = 2.5 + 0.5 * Math.sin(i * 1.9), sc = (0.62 + 0.35 * fract(i * 0.37)) * ease(0, -2, z) * ease(-LN, -LN + 6, z); if (sc < 0.03) continue; const m = place([Math.cos(q) * r * (tall ? 0.8 : 1.35), Math.sin(q) * r, z], euler(Math.sin(t * 0.3 + i) * 0.5 - Math.cos(q) * 0.35, Math.sin(t * 0.25 + i * 2) * 0.3), sc); things.push(thing('disc', [0, 0, -0.06], ID, [1.10, 1.10, 1], { in: m, col: [C.ink, C.ember, C.blue, C.green][i % 4], rough: 0.4, noShadow: true }), thing('coin', [0, 0, 0.13], ID, 1, { in: m, art: art.clock, rough: 0.8, glow: 0.12, noShadow: true })); [[0.5, 0.09, t * 0.5 + i], [0.8, 0.055, t * 6 + i * 2]].forEach(([l, w, a_], k) => { const Q = spin([0, 0, 1], a_ + u * 20 * (k ? 1 : 0.1)); things.push(thing('hand', turn(Q, [0, l * 0.42, 0.16 + k * 0.03]), Q, [w / 0.05, l, 0.6], { in: m, col: C.ink, noShadow: true })); }); }
-      const X = tall ? 0.1 : 0.62, go = ease(0.66, 1, u), c = [X + Math.sin(t * 0.5) * 0.08 + go * 1.4, (tall ? -0.42 : -0.12) + Math.sin(t * 0.63) * 0.07 + go * 0.4, -13 - 2.9], body = both(euler(-0.35 + Math.sin(t * 0.4) * 0.12, -0.2 + Math.sin(t * 0.33) * 0.1), euler(0, 0, 0.5 - ease(0, 0.5, u) * 0.3 + Math.sin(t * 0.3) * 0.14)), W = (v) => add(c, turn(body, v));
-      const dayAt = [X + (tall ? 0.44 : 0.98), (tall ? 0.56 : 0.30) + Math.sin(t * 0.8) * 0.03, -16.4], flipIt = ease(0.34, 0.47, u), m = place(dayAt, euler(-0.25 + flipIt * TAU, 0, Math.sin(t * 0.7) * 0.04), 1.55), g = guide(st, { from: [0, 0, 0], k: 1.4, to: [X + (tall ? -0.05 : 0.10), tall ? 1.18 : 1.0, -15.7], size: 0.92, door: [0, 0, -36] });
-      things.push(...panel(m, 'day', flipIt < 0.5 ? 'wed' : 'tue', { glow: 0.3 }), ...pal(g.m, t)); glows.push(halo(g)); glows.push({ at: add(dayAt, [0, 0, -0.2]), size: 1.1, col: [1, 0.7, 0.4], alpha: 0.3 });
-      A.pose({ root: c, turn: body, lean: 0.1, twist: Math.sin(t * 0.8) * 0.1, look: a > 0.5 ? dayAt : [0, 0, -10], face: { smile: a > 1.4 ? 0.8 : -0.1, open: a > 0.5 && a < 1.8 ? 0.7 : 0.15, brow: 0.9, worry: a > 1.2 ? 0 : 0.5 }, handR: { to: W([-0.42, 0.42 + Math.sin(t * 0.9) * 0.07, 0.1]), curl: 0.2, elbow: [-0.8, -0.5, -0.2] }, handL: { to: W([0.40, 0.52 + Math.cos(t * 0.8) * 0.07, 0.14]), curl: 0.2, elbow: [0.8, -0.5, -0.2] }, footL: { to: W([0.16, -0.48, -0.14 + Math.sin(t * 0.7) * 0.06]), tip: 0.5, knee: [0.2, 0.1, 1] }, footR: { to: W([-0.14, -0.58, 0.04]), tip: 0.4, knee: [-0.15, 0.1, 1] } }, t, dt);
-      const end = [0, 0, -36], keys = [[0, [0, 0, 0], [0, 0, -2], 0, 0.72], [0.25, [0, 0.1, -6.5], [0, 0, -12], st.aside * 0.5, 0.86], [0.5, [0.1, 0.05, -12.4], [0.16, 0, -18], st.aside, tall ? 0.86 : 0.74], [0.62, [0, 0.03, -13.6], [0, 0, -20], st.aside * 0.9, 0.78], [0.85, [0, 0, -27], [0, 0, -40], 0, 0.9], [1, end, [0, 0, -40], 0, 0.72]];
-      glows.push({ at: add(end, [0, 0, -0.5]), size: 7, col: [1, 0.72, 0.42], alpha: 0.55 }, { at: [X, 0.1, -17.5], size: 2.8, col: [0.5, 0.45, 1], alpha: 0.2 });
-      return { entry: { pos: [0, 0, 0], k: 1.4 }, scene: { light: { key: norm([-0.45, 0.6, 0.75]), keyCol: [1.35, 1.1, 0.9], sky: [0.24, 0.24, 0.46], ground: [0.34, 0.18, 0.14], rim: [0.8, 0.46, 0.3], noShadow: true, fog: [0.055, 0.035, 0.075], fogAt: [5, 0.05, 1, 0] }, back: { low: [0.05, 0.03, 0.07], high: [0.04, 0.035, 0.1] }, people: [A], things, glows, dust: { box: [6, 5, 30], mid: [0, 0, -16], t: -t * 3, col: [1, 0.8, 0.6], alpha: 0.9, n: 600, px: 8, rise: 0 } }, keys,
-        door: { shape: 'coin', pos: end, R: ID, s: 1.5, from: 0.30, cover: [thing('coin', end, ID, 1.5, { col: [1, 0.78, 0.5], glow: 1.6, rough: 1, alpha: 1 - ease(0.86, 0.95, u) })] } };
-    },
-
-    // 2:10 the day before. The bell goes, he is already talking to Leo. Classmate has written it down.
-    class(st) {
-      const { u, t, dt, tall } = st, A = who('class', 'arnav'), L = who('class', 'leo'), M = who('class', 'maya'), N = who('class', 'noor'), things = [], glows = [], a = st.age[0], X = tall ? -0.12 : -0.16, Z = 0.78, T = 0.655, D = [2.75, 1.08, -2.43];
-      const SAY = [1.5, 3.7], talking = a > SAY[0] && a < SAY[1], got = pop((a - 4.4) * 1.5, 0.5) * (a > 4.4 ? 1 : 0), g = guide(st, { from: [0.1, 1.62, tall ? 4.4 : 4.1], to: tall ? [0.06, 2.34, 0.7] : [0.84, 1.84, 0.9], size: tall ? 1.02 : 0.98, yaw: tall ? 0 : -0.12, door: D }), free = a > 5.4;
-      // the board says it, he says it out loud, and Classmate has it
-      A.pose({ root: [X, 0.49, Z - 0.46], yaw: a < 1.3 ? 0.5 : 0, lean: free ? -0.02 : 0.12, look: a < 1.2 ? [-1.1, 1.75, -1.6] : talking || a < 5.0 ? g.p : free && swing(t / 6) > 0.45 ? [1.9, 1.3, -1.6] : g.p, face: { smile: a > 4.4 ? 1 : 0.35, open: talking ? 0.15 + chat(t, 2) * 0.9 : 0, brow: talking ? 0.5 : a > 4.4 ? 0.5 : 0.1 }, handL: talking ? { to: [X + 0.30, 1.0 + drift(t * 1.8, 3) * 0.05, Z + 0.0], point: norm([0.1, 0.8, 0.5]), palm: [-0.3, 0.4, 0.8], curl: 0.2 } : free ? { to: [X + 0.20, 1.02, Z - 0.02], point: norm([0.1, 0.95, 0.2]), palm: [-0.9, 0, 0.3], curl: 0.95, index: 0.95 } : { to: [X + 0.17, T + 0.05, Z + 0.02], point: [-0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 }, handR: { to: [X - 0.17, T + 0.05, Z + 0.02], point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
-      things.push(...seat([X, 0, Z]), thing('laptop', [X + 0.02, T - 0.01, Z + 0.20], euler(Math.PI), 1.1, { col: C.steel, rough: 0.35 })); glows.push({ at: [X + 0.02, 0.86, Z + 0.02], size: 0.5, col: [1, 0.86, 0.66], alpha: 0.2 });
-      tell(things, glows, a, SAY, 'q1', [X - (tall ? 0.28 : 0.30), (tall ? 1.66 : 1.78) + Math.sin(t * 1.3) * 0.01, Z + 0.1], 0.80, -1, g.p);
-      things.push(...pal(g.m, t, run(1.2, 1.5, a) * (1 - run(4.0, 4.4, a))), ...under(g, 'hw', got * g.rest)); glows.push(halo(g, 1 + got * 0.4)); if (got * g.rest > 0.5) { const k = pop((a - 5.0) * 1.8, 0.5); if (a > 5.0) things.push(...badge(g.m, [-0.405, -0.432, 0.01], 0.046 * Math.max(0.01, k))); }
-      // the bell has gone: the others head for the door
-      const walk = t * 3.1, step = (x, z, yaw, s, up) => { const ph = walk + s * 2, b = Math.sin(ph) * up, fwd = turn(euler(yaw), [0, 0, 1]), side = turn(euler(yaw), [1, 0, 0]), foot = (k) => { const p = ph + (k > 0 ? 0 : Math.PI); return { to: add(add([x, 0.075 + Math.max(0, Math.sin(p)) * 0.07 * up, z], side, k * 0.085), fwd, Math.cos(p) * 0.15 * up), tip: -Math.sin(p) * 0.25 * up }; }; return { root: [x, 0.695 + Math.abs(b) * 0.012, z], yaw, footL: foot(1), footR: foot(-1), twist: b * 0.08, arms: b }; };
-      const go = Math.max(clamp(a / 7), ease(0.53, 0.66, u)), on = go > 0 && go < 1 ? 1 : 0, mw = step(mix(1.6, 2.85, go), mix(-0.75, -3.6, go), 2.75, 1, on), nw = step(mix(1.1, 2.70, go), mix(-0.35, -3.2, go), 2.65, 3, on), back = Math.max(clamp((a - 1.5) / 7.5), ease(0.53, 0.64, u)), lw = step(mix(0.9, 2.78, back), mix(-1.1, -3.6, back), 2.5, 5, back > 0 && back < 1 ? 1 : 0), arms = (w) => ({ handL: { to: add(w.root, turn(euler(w.yaw), [0.20, 0.02, 0.06 - w.arms * 0.10])), curl: 0.5 }, handR: { to: add(w.root, turn(euler(w.yaw), [-0.20, 0.02, 0.06 + w.arms * 0.10])), curl: 0.5 } });
-      M.pose({ ...mw, ...arms(mw), look: [nw.root[0], 1.25, nw.root[2]], face: { smile: 0.8, open: chat(t, 3) * 0.5 } }, t, dt); N.pose({ ...nw, ...arms(nw), look: [mw.root[0], 1.25, mw.root[2]], face: { smile: 0.6 } }, t, dt); L.pose({ ...lw, ...arms(lw), look: [X, 1.25, 0], face: { smile: 0.8 } }, t, dt);
-      things.push(...bag(L, C.ember), ...bag(M, C.green), ...bag(N, C.gold), thing('flat', [-0.35, 1.725, -2.452], ID, [3.04, 1.325, 1], { art: art.board, rough: 0.6, noShadow: true }));
-      for (const z of [-1.1, 1.0]) beam(glows, [-3.5, 2.6, z], [0.74, -0.6, -0.1], 0.8, 2.2, [1, 0.86, 0.6], 0.14);
-      const s = st.aside, keys = tall ? [[0, [0.1, 1.62, 4.4], [0.1, 1.6, 0], 0, 0.72], [0.30, [-0.1, 1.62, 4.5], [0, 1.45, 0], s, 0.84], [0.5, [0.0, 1.6, 4.3], [0, 1.47, 0.2], s, 0.84], [0.62, [0.1, 1.5, 3.9], [0.2, 1.3, 0], s, 0.84], [0.84, [2.3, 1.35, 0.2], [2.7, 1.2, -2.5], 0, 0.76], [1, D, add(D, [0, 0, -2]), 0, 0.72]]
-        : [[0, [0.1, 1.62, 4.1], [0.1, 1.6, 0], 0, 0.72], [0.28, [-0.3, 1.70, 4.3], [0.28, 1.32, 0], s, 0.70], [0.5, [0.34, 1.54, 4.15], [0.30, 1.33, 0.1], s, 0.70], [0.62, [0.5, 1.5, 3.9], [0.5, 1.28, -0.2], s * 0.9, 0.70], [0.84, [2.3, 1.35, 0.1], [2.7, 1.2, -2.5], 0, 0.72], [1, D, add(D, [0, 0, -2]), 0, 0.72]];
-      return { entry: { pos: [0.1, 1.62, tall ? 4.4 : 4.1], k: 1.0 }, scene: { light: MORNING, back: NOON, sets: [{ name: 'class' }], people: [A, L, M, N], things, glows, dust: { box: [6, 2.8, 5], mid: [0, 1.3, 0], t, col: [1, 0.9, 0.7], alpha: 0.28, n: 220, px: 6 } }, keys,
-        door: { shape: 'flat', pos: D, R: ID, s: [0.94, 2.12, 1], from: 0.6, cover: [thing('flat', D, ID, [0.94, 2.12, 1], { col: [1, 0.93, 0.78], glow: 0.9, rough: 1, alpha: 1 - ease(0.66, 0.86, u) })] } };
-    },
-
-    // the rest of his day goes by in the sky: a game, dinner, the sun going down
-    sky(st) {
-      const { u, t, dt, tall } = st, A = who('sky', 'arnav'), things = [], glows = [], k = ease(0, 0.9, u);
-      const isle = [[1.95, -0.55, -9], [-1.7, 0.2, -17.5]], kick = t * 2.6, by = Math.abs(Math.sin(kick)), g = add(isle[0], [0, Math.sin(t * 0.8) * 0.05, 0]), top = g[1] + 0.34, px = g[0] - 0.5;
-      things.push(...block(place(g, euler(-0.25, 0.04), 1), 'bG', C.green, { size: [2.5, 2.0, 5], face: 1.7, aside: 0.25, glow: 0.12 }));
-      const foot = (s, q) => ({ to: [px + s * 0.1 - s * 0.06 * q, top + 0.075 + q * 0.17, g[2] + 0.05 + q * 0.20], tip: -q * 0.5 }), side = Math.floor(kick / Math.PI) % 2, lift = Math.max(0, Math.cos(kick));
-      A.pose({ root: [px, top + 0.70, g[2]], yaw: -0.2, floor: top, look: [px, top + 0.75 + by * 0.5, g[2] + 1.2], face: { smile: 1, open: 0, brow: 0.15 }, footL: foot(1, side ? 0 : lift), footR: foot(-1, side ? lift : 0), handL: { to: [px + 0.38, top + 0.86, g[2] + 0.12], point: [0.6, -0.4, 0.5], curl: 0.3 }, handR: { to: [px - 0.38, top + 0.86, g[2] + 0.12], point: [-0.6, -0.4, 0.5], curl: 0.3 } }, t, dt);
-      things.push(...ball(undefined, [px + Math.sin(kick * 0.5) * 0.05, top + 0.30 + by * 0.62, g[2] + 0.34], 0.125, euler(t * 1.4, t * 2.3)));
-      const d = add(isle[1], [0, Math.sin(t * 0.7 + 1) * 0.05, 0]); things.push(...block(place(d, euler(0.3, 0.02), 1), 'bD', C.gold, { size: [2.5, 2.0, 5], face: 1.7, aside: 0.25, glow: 0.12 }), ...apple(add(d, [-0.5, 0.44, 0.2]), 1.9), ...carton(add(d, [0.2, 0.35, 0]), 0.5, 2.1), thing('tray', add(d, [-0.2, 0.36, 0.1]), euler(0.3), 1.5, { col: C.blue, rough: 0.45 }));
-      const warm = lerp([1, 0.66, 0.50], [0.36, 0.26, 0.52], k); for (let i = 0; i < 20; i++) { const z = -2 - i * 1.7, sd = i % 2 ? 1 : -1; cloud(glows, [sd * (2.6 + fract(i * 0.61) * 3.2) + Math.sin(t * 0.07 + i) * 0.3, -1.8 + fract(i * 0.37) * 3.9 * (i % 3 ? 0.35 : 1), z], 2.2 + fract(i * 0.77) * 2.2, lerp(warm, [1, 0.94, 0.9], 0.22 * fract(i * 0.43)), 0.50); }
-      for (let i = 0; i < 16; i++) cloud(glows, [(fract(i * 0.618) - 0.5) * 22, -3.1 - fract(i * 0.37) * 0.5, -4 - i * 1.9], 6.5, lerp(warm, [0.6, 0.4, 0.6], 0.25), 0.62);
-      // the street at dusk, and the one lit window we are heading for
-      const H = [0.5, 0.55, -32], dark = lerp([0.10, 0.09, 0.17], [0.07, 0.07, 0.15], k), wall = (x, y, z, w, h, dd) => things.push(thing('pane-box', [x, y, z], ID, [w, h, dd], { col: dark, rough: 1, noShadow: true }));
-      wall(H[0], H[1] - 1.44, H[2] - 0.61, 3.4, 1.84, 1.2); wall(H[0] - 1.24, H[1] + 0.14, H[2] - 0.61, 0.92, 1.34, 1.2); wall(H[0] + 1.24, H[1] + 0.14, H[2] - 0.61, 0.92, 1.34, 1.2); wall(H[0], H[1] + 1.06, H[2] - 0.61, 3.4, 0.52, 1.2);
-      things.push(thing('pane-box', [H[0] - 0.92, H[1] + 1.74, H[2] - 0.5], euler(0, 0, 0.5), [2.3, 0.16, 1.5], { col: lerp([0.34, 0.13, 0.10], [0.22, 0.09, 0.12], k), rough: 1, noShadow: true }), thing('pane-box', [H[0] + 0.92, H[1] + 1.74, H[2] - 0.5], euler(0, 0, -0.5), [2.3, 0.16, 1.5], { col: lerp([0.34, 0.13, 0.10], [0.22, 0.09, 0.12], k), rough: 1, noShadow: true }));
-      for (let i = 0; i < 7; i++) { const x = [-9, -6.2, -3.9, 4.4, 6.9, 9.4, 12][i], h = 2.4 + fract(i * 0.7) * 1.4; wall(x, -1.6 + h / 2, -36 - i % 3, 2.0, h, 1); things.push(thing('pane-box', [x - 0.5, -1.6 + h, -36 - i % 3], euler(0, 0, 0.55), [1.35, 0.14, 1.3], { col: dark, rough: 1, noShadow: true }), thing('pane-box', [x + 0.5, -1.6 + h, -36 - i % 3], euler(0, 0, -0.55), [1.35, 0.14, 1.3], { col: dark, rough: 1, noShadow: true }), thing('flat', [x - 0.35, -0.2 + fract(i * 0.4) * 0.5, -35.45 - i % 3], ID, [0.34, 0.42, 1], { col: [1, 0.72, 0.36], glow: 1.2, noShadow: true }), thing('flat', [x + 0.35, -0.2 + fract(i * 0.4) * 0.5, -35.45 - i % 3], ID, [0.34, 0.42, 1], { col: [1, 0.72, 0.36], glow: 1.2, noShadow: true })); }
-      const WIN = [H[0], H[1] + 0.1, H[2]]; things.push(thing('frame', add(WIN, [0, 0, 0.02]), ID, [1.60, 1.02, 1], { col: C.cream, rough: 0.6, glow: 0.1, noShadow: true })); glows.push({ at: add(WIN, [0, 0, 0.3]), size: 3.2, col: [1, 0.62, 0.3], alpha: 0.5 * (1 - ease(0.9, 0.98, u)) });
-      const low = lerp([0.98, 0.42, 0.20], [0.34, 0.12, 0.24], k), high = lerp([0.16, 0.17, 0.42], [0.02, 0.03, 0.12], k), sun = [0.25, mix(0.12, -0.10, k), -1], keys = [[0, [0, 0, 0], [0, 0, -2], 0, 0.72], [0.34, [-0.1, 0.75, -4.0], [0.7, 0.25, -10], 0, 0.84], [0.62, [-0.55, 0.85, -12.6], [-0.5, 0.4, -20], 0, 0.84], [0.86, [0.45, 0.75, -26], [0.5, 0.65, -34], 0, 0.76], [1, WIN, add(WIN, [0, 0, -2]), 0, 0.72]];
-      { const hold = ease(0.04, 0.22, u) * (1 - ease(0.74, 0.92, u)), f = spot(keys, u), off = lerp(mul(AHEAD, mix(2, 1, ease(0, 0.3, u))), [(tall ? 0.0 : -0.62) + Math.sin(t * 0.8) * 0.06, -0.34 + Math.sin(t * 1.3) * 0.05, -2.7], hold), p = add(f, off), sz = mix(SMALL * mix(2, 1, ease(0, 0.3, u)), 0.86, hold), G = { p, size: sz, m: place(p, euler(Math.sin(t * 0.7) * 0.12 * hold, 0.06 * hold, Math.sin(t * 0.9) * 0.10 * hold), sz) }; things.push(...pal(G.m, t), ...under(G, 'hw', hold)); glows.push(halo(G)); if (hold > 0.9) things.push(...badge(G.m, [-0.405, -0.432, 0.01], 0.046)); }
-      return { entry: { pos: [0, 0, 0], k: 2 }, scene: { light: { key: norm([0.35, 0.42, 0.55]), keyCol: lerp([1.6, 1.0, 0.62], [0.8, 0.5, 0.62], k), sky: lerp([0.5, 0.44, 0.52], [0.26, 0.24, 0.42], k), ground: lerp([0.5, 0.32, 0.26], [0.2, 0.12, 0.2], k), rim: [0.6, 0.34, 0.26], mid: [px, top + 0.5, g[2]], reach: 2.2, fog: lerp(low, high, 0.4), fogAt: [16, 0.018, 0.7, 0] }, back: { low, high, sun: [...sun, 90], sunCol: lerp([1.6, 0.8, 0.4], [0.9, 0.3, 0.2], k) }, people: [A], things, glows, dust: { box: [14, 8, 36], mid: [0, 1, -16], t, col: [1, 0.85, 0.7], alpha: 0.5, n: 300, px: 8, rise: 0.01 } }, keys,
-        door: { shape: 'flat', pos: WIN, R: ID, s: [1.56, 1.28, 1], from: 0.3, cover: [thing('flat', WIN, ID, [1.56, 1.28, 1], { col: [1, 0.66, 0.34], glow: 0.9, rough: 1, alpha: 1 - ease(0.66, 0.86, u) })] } };
-    },
-
-    // 7:30. He's forgotten. Classmate hasn't.
-    desk(st) {
-      const { u, t, dt, tall } = st, A = who('desk', 'arnav'), things = [], glows = [], a = st.age[0], T = 0.655, lap = [0.02, 0.645, 0.20], lid = add(lap, [0, 0.13, 0.10]), SAY = [3.3, 5.3];
-      const ring = a > 0.9 && a < 2.1 ? 1 : 0, called = a > 1.5, put = run(2.1, 2.8, a), talking = a > SAY[0] && a < SAY[1], got = a > 6.0 ? pop((a - 6.0) * 1.2, 0.45) : 0, lift = ease(0.66, 0.84, u), g = guide(st, { from: [0, 1.35, tall ? 3.6 : 3.5], k: 1.2, to: tall ? [0.0, 2.34, -0.1] : [0.74, 1.92, 0.05], size: tall ? 0.98 : 0.94, yaw: tall ? 0 : -0.12, ring, door: [0, 1.22, 1.0] }), note = (a > 1.1 ? pop((a - 1.1) * 1.7, 0.5) : 0) * g.rest * (tall ? 1 - run(5.7, 6.0, a) : 1);
-      const thumb = Math.sin(t * 11) * 0.008, ph = lerp([0, 0.93, -0.06], [0.40, T + 0.012, 0.02], put), typing = (k) => Math.max(0, Math.sin(t * 13 + k)) * 0.018 * (got > 0.5 ? 1 : 0);
-      A.pose({ root: [0, 0.49, -0.46], yaw: 0, lean: called ? 0.10 : 0.2, look: lift > 0.3 ? [-0.1, 1.2, 0.8] : !called ? ph : a > 6.9 ? (swing(t / 5) > 0.6 ? [1.4, 1.35, 0.3] : lid) : talking || a < 6 ? g.p : [1.4, 1.4, 0.3], face: { smile: !called ? 0.5 : a < 3.2 ? -0.15 : 0.9, open: a > 1.5 && a < 2.5 ? 0.75 : talking ? 0.15 + chat(t, 2) * 0.9 : 0, brow: called && a < 3 ? 1 : 0.35 }, handL: put > 0.95 ? (talking ? { to: [0.27, 0.98 + drift(t * 1.8, 3) * 0.05, -0.02], point: norm([-0.1, 0.8, 0.5]), palm: [-0.3, 0.4, 0.8], curl: 0.2 } : { to: [0.13, T + 0.055 + typing(0), 0.04], point: [-0.25, 0, 0.9], palm: [0, -1, 0], curl: 0.35 }) : { to: add(ph, [0.055, -0.03, -0.03]), point: norm([-0.5, 0.7, 0.4]), palm: norm([-0.8, 0.1, 0.5]), curl: 0.6 }, handR: put > 0.3 ? { to: [-0.13, T + 0.055 + typing(2), 0.04], point: [0.25, 0, 0.9], palm: [0, -1, 0], curl: 0.35 } : { to: add(ph, [-0.055, -0.03 + thumb, -0.03]), point: norm([0.5, 0.7, 0.4]), palm: norm([0.8, 0.1, 0.5]), curl: 0.6 } }, t, dt);
-      things.push(thing('laptop', lap, euler(Math.PI), 1.15, { col: C.steel, rough: 0.35 })); glows.push({ at: add(lid, [0, 0.03, -0.16]), size: 0.62, col: [1, 0.86, 0.66], alpha: 0.28 });
-      things.push(thing('phone', ph, both(euler(Math.PI, 0, 0), euler(0, mix(0.55, -Math.PI / 2 + 0.01, put))), 0.19, { col: C.blue, rough: 0.32 })); if (put < 0.5) glows.push({ at: add(ph, [0, 0.12, -0.14]), size: 0.34, col: [0.5, 0.75, 1], alpha: 0.35 + 0.12 * Math.sin(t * 7) });
-      // it speaks up by itself. He asks for the doc, and there it is
-      things.push(...pal(g.m, t, run(3.1, 3.4, a) * (1 - run(5.6, 6.0, a))), ...under(g, 'remind', note)); glows.push(halo(g, 1 + ring)); rings(glows, g, a, 0.9, 3);
-      tell(things, glows, a, SAY, 'q2', [tall ? -0.34 : -0.15, (tall ? 1.68 : 1.80) + Math.sin(t * 1.3) * 0.01, 0.05], 0.74, -1, g.p);
-      if (got > 0 && u < 0.8) { const k = clamp(got, 0, 1.15) * (1 - ease(0.6, 0.72, u)), to = tall ? [0.0, 1.98, -0.05] : [1.50, 1.17, 0.35], p = add(lerp(g.p, to, clamp(k)), [0, Math.sin(clamp(k) * Math.PI) * 0.2 + Math.sin(t * 1.1) * 0.012, Math.sin(clamp(k) * Math.PI) * 0.3]); if (k > 0.02) { things.push(...panel(place(p, euler((tall ? 0 : -0.24) + (1 - k) * 1.6), (tall ? 0.86 : 1.0) * k), 'doc', 'doc', { glow: 0.26 })); glows.push({ at: add(p, [0, 0, -0.2]), size: 0.9, col: [1, 0.8, 0.5], alpha: 0.2 * k }); } }
-      // the worksheet comes up off the desk, and we go in
-      const card = [tall ? 0 : 0.0, 1.22, 1.0], cs = 0.62, rest = [0.42, T + 0.004, 0.32], pg = add(lerp(rest, card, lift), [0, Math.sin(lift * Math.PI) * 0.2, 0]), lay = both(spin(UP, 0.15 * (1 - lift)), [[1, 0, 0], turn(spin([1, 0, 0], -(1 - lift) * Math.PI / 2), [0, 1, 0]), turn(spin([1, 0, 0], -(1 - lift) * Math.PI / 2), [0, 0, 1])]);
-      if (u < 0.86) things.push(page(undefined, pg, lay, mix(0.27, cs, lift), 'sheet', undefined, { glow: 0.06 + 0.25 * lift, noShadow: lift > 0.2 }));
-      const s = st.aside, keys = tall ? [[0, [0, 1.35, 3.6], [0, 1.35, 0], 0, 0.72], [0.28, [0.0, 1.55, 4.1], [0, 1.42, -0.3], s, 0.86], [0.5, [0.0, 1.55, 4.0], [0.0, 1.43, -0.3], s, 0.86], [0.64, [0, 1.45, 3.6], [0, 1.22, 0], s * 0.8, 0.84], [0.86, add(card, [0, 0, 0.9]), add(card, [0, 0, -2]), 0, 0.72], [1, card, add(card, [0, 0, -2]), 0, 0.72]]
-        : [[0, [0, 1.35, 3.5], [0, 1.35, 0], 0, 0.72], [0.28, [0.0, 1.66, 3.35], [0.62, 1.36, -0.3], s, 0.74], [0.5, [0.80, 1.48, 3.15], [0.68, 1.37, -0.2], s, 0.74], [0.64, [0.4, 1.45, 2.85], [0.3, 1.28, -0.2], s * 0.6, 0.72], [0.86, add(card, [0, 0, 0.8]), add(card, [0, 0, -2]), 0, 0.72], [1, card, add(card, [0, 0, -2]), 0, 0.72]];
-      return { entry: { pos: [0, 1.35, tall ? 3.6 : 3.5], k: 1.2 }, scene: { light: LAMP, back: { low: [0.05, 0.05, 0.11], high: [0.03, 0.03, 0.08] }, sets: [{ name: 'desk', dark: 0.8 }], people: [A], things, glows, dust: { box: [4, 2.4, 3], mid: [0, 1.3, 0], t, col: [1, 0.8, 0.5], alpha: 0.35, n: 150, px: 6 } }, keys,
-        door: { shape: 'page', pos: card, R: ID, s: cs, from: 0.85, cover: [thing('page', card, ID, cs, { art: art.sheet, glow: 0.31, rough: 0.85, two: true, alpha: 1 - ease(0.87, 0.95, u) })] } };
-    },
-
-    // 7:45, inside question 7. There's a gap between where he is and the answer. Classmate puts down one step at a
+    // Inside that one idea. There's a gap between where he is and the answer. Classmate puts down one step at a
     // time. He makes the last jump himself.
     gap(st) {
       const { u, t, dt, tall } = st, A = who('gap', 'arnav'), things = [], glows = [], a = st.age[0] - 1.5, S = [[-0.48, 0.06], [0.72, 0.18]], wob = (i) => Math.sin(t * 1.2 + i * 2) * 0.012;
@@ -287,7 +215,7 @@ export function makeStory(R, { people: meta, art, ui }) {
       // what he says flies down and becomes a stone to stand on
       const mouth = [x - (tall ? 0.5 : 0.92), gy + (tall ? 1.98 : 1.66), 0.35], big = tall ? 1.15 : 1.25; tell(things, glows, a + 1.3, [0, 1.7], 'q3', mouth, big, -1); tell(things, glows, a, [1.9, 2.9], 's1', mouth, big, -1, [S[0][0], S[0][1] - 0.1, 0.3], 0.45); tell(things, glows, a, [5.0, 6.0], 's2', mouth, big, -1, [S[1][0], S[1][1] - 0.1, 0.3], 0.45); const post = [tall ? 2.95 : 3.22, 0.30, -0.25], sign = add(post, [0, 1.62 + Math.sin(t * 1.4) * 0.012, 0.08]); tell(things, glows, a, [8.2, 9.3], 's3', mouth, big, -1, sign, 0.6);
       S.forEach(([sx, sy], i) => { const from = [3.1, 6.2][i], k = a > from ? pop((a - from) * 1.25, 0.5) : 0; if (k > 0.01) { const mm = place([sx, sy - 0.17 + wob(i) - (1 - clamp(k, 0, 1.2)) * 2.4, 0.1], euler(0, 0, (1 - clamp(k)) * 0.6), [1, 1, 1]); things.push(thing('pane-stone', [0, 0, 0], ID, 1, { in: mm, col: C.gold, rough: 0.55 }), thing('flat', [0, 0, 0.392], ID, [0.70, 0.235, 1], { in: mm, art: U('w' + (i + 1)), rough: 0.8, glow: 0.1, noShadow: true })); glows.push({ at: [sx, sy - 0.5, 0.1], size: 0.9, col: [1, 0.75, 0.35], alpha: 0.35 * clamp(k) }); } });
-      // question 7 waits on the far side, and the sign turns over when he gets it
+      // tomorrow waits on the far side, and the sign turns over when he gets it
       { const k = run(9.8, 10.3, a); things.push(thing('pane-box', add(post, [0, 0.72, 0]), ID, [0.07, 1.44, 0.07], { col: C.brown, rough: 0.8 }), ...panel(place(sign, euler(k * TAU), tall ? 1.7 : 1.95), 'w1', k > 0.5 ? 'w3' : 'goal', { glow: 0.2 })); if (a > 10.3) things.push(...badge(undefined, add(sign, [0.48, 0.20, 0.08]), 0.14 * Math.max(0.01, pop((a - 10.3) * 1.5)), euler(Math.sin(t * 1.5) * 0.25))); if (there) confetti(things, [2.5, 1.5, -2.2], a - 10.0, t, 34, 1.2); }
       // mist in the deep, paper planes crossing
       for (let i = 0; i < 12; i++) cloud(glows, [-9 + i * 1.7 + Math.sin(t * 0.06 + i) * 0.4, -3.6 - fract(i * 0.37) * 1.2, -3.5 - fract(i * 0.61) * 9], 4.4, [0.94, 0.66, 0.60], 0.55); cloud(glows, [0.5, -3.0, 0.2], 2.6, [0.98, 0.74, 0.64], 0.5);
@@ -298,7 +226,7 @@ export function makeStory(R, { people: meta, art, ui }) {
         door: { shape: 'tile-learn', pos: D, R: ID, s: ds, from: 0.66, cover: [thing('tile-learn', D, ID, ps, { art: U('learn'), rough: 0.62, glow: 0.1, alpha: 1 - ease(0.68, 0.80, u) })] } };
     },
 
-    // before bed: a question made from his own notes, and he knows it
+    // before bed: a question made from those notes, and he knows it
     quiz(st) {
       const { u, t, dt, tall } = st, A = who('quiz', 'arnav'), things = [], glows = [], a = st.age[0], pick = run(4.3, 4.6, a), yes = a > 4.6, think = a > 2 && a < 4.2;
       // a hill of books above the clouds
@@ -308,8 +236,8 @@ export function makeStory(R, { people: meta, art, ui }) {
       const Q = tall ? [0.0, 2.52, -0.5] : [1.10, 2.14, -0.1], qs = tall ? 1.36 : 1.72, made = run(0.2, 1.4, a), opt = tall ? [[-0.37, 1.98], [0.37, 1.98], [-0.37, 1.78], [0.37, 1.78]] : [[0.635, 1.64], [1.565, 1.64], [0.635, 1.395], [1.565, 1.395]], spot_ = [tall ? 0.37 : 1.565, tall ? 1.98 : 1.64, 0.2];
       A.pose({ root: [cx, top + 0.115, 0.52], yaw: tall ? 0 : 0.42, hip: -0.1, lean: 0.10, cock: think ? 0.16 : 0, look: a < 1.4 ? add(Q, [-0.6, 0, 0.3]) : yes && a < 7 ? add(Q, [0.2, -0.4, 0.3]) : Q, face: { smile: yes ? 1 : 0.35, open: yes && a < 5.6 ? 0.8 : 0, brow: yes ? 0.9 : think ? 0.5 : 0.2 }, footL: { to: [cx + 0.11 + Math.sin(t * 1.7) * 0.01, top - 0.28, 0.84 + Math.sin(t * 2.1) * 0.06], tip: 0.2 }, footR: { to: [cx - 0.08, top - 0.28, 0.82 + Math.sin(t * 2.1 + 1.6) * 0.06], tip: 0.2 },
         handL: pick > 0.02 && a < 5.4 ? { to: [cx + 0.42, top + 0.72, 0.72], point: norm([0.9, 0.35, -0.1]), palm: [0, -1, 0.2], curl: 0.95, index: 0 } : yes && a < 7 ? { to: [cx + 0.36, top + 1.02, 0.54], point: [0.2, 0.95, 0.1], palm: [0, 0, 1], curl: 0.95 } : { to: [cx + 0.24, top + 0.06, 0.52], palm: [0, -1, 0], curl: 0.3 }, handR: think ? { to: [cx + 0.03, top + 0.53, 0.73], point: norm([0.5, 0.85, 0.2]), palm: norm([0.3, 0.1, -1]), curl: 0.9, index: 0.3, elbow: [-0.6, -0.8, 0.3] } : { to: [cx - 0.22, top + 0.06, 0.52], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
-      // his own notes lift up and turn into the quiz
-      const nk = made, g = guide(st, { from: [0, 1.5, tall ? 6.2 : 5.6], k: 2.2, to: add(Q, [0, 0.2 * qs + 0.15, 0.1]), size: tall ? 0.98 : 1.06, yaw: tall ? 0 : -0.14, door: [-1.3, 5.3, -13] }), np = add(lerp([cx - 0.5, 0.75, 0.9], add(g.p, [0, 0, 0.1]), nk), [0, Math.sin(nk * Math.PI) * 0.4, Math.sin(nk * Math.PI) * 0.5]); if (nk < 0.98) things.push(thing('page', np, euler(nk * 0.5, -0.2 + nk * 0.2, 0.1), mix(0.72, 0.16, nk), { art: U('notes'), two: true, rough: 0.85, curl: [0.1, 0.05, t], glow: 0.14 }));
+      // the notes lift up and turn into the quiz
+      const nk = made, g = guide(st, { from: [0, 1.5, tall ? 6.2 : 5.6], k: 2.2, to: add(Q, [0, 0.2 * qs + 0.15, 0.1]), size: tall ? 0.98 : 1.06, yaw: tall ? 0 : -0.14, door: [-1.3, 5.3, -13] }), np = add(lerp([cx - 0.5, 0.75, 0.9], add(g.p, [0, 0, 0.1]), nk), [0, Math.sin(nk * Math.PI) * 0.4, Math.sin(nk * Math.PI) * 0.5]); if (nk < 0.98) things.push(thing('page', np, euler(nk * 0.5, -0.2 + nk * 0.2, 0.1), mix(0.72, 0.16, nk), { art: U('na'), two: true, rough: 0.85, curl: [0.1, 0.05, t], glow: 0.14 }));
       const qk = a > 1.5 ? pop((a - 1.5) * 1.5, 0.45) : 0, gone = 1 - ease(0.56, 0.68, u), float = Math.sin(t * 0.9) * 0.015; things.push(...pal(g.m, t, run(0.5, 0.9, a) * (1 - run(1.3, 1.6, a)))); glows.push(halo(g)); if (qk * gone > 0.01) { things.push(...panel(place(add(Q, [0, float + (1 - qk) * 0.2 * qs, 0]), euler(tall ? 0 : -0.14), [qs, qs * Math.max(0.02, qk * gone), qs]), 'quiz', 'quiz', { glow: 0.3 })); glows.push({ at: add(Q, [0, 0, -0.3]), size: 1.6, col: [1, 0.72, 0.42], alpha: 0.3 * qk }); }
       ['A', yes ? 'B1' : 'B', 'C', 'D'].forEach((name, i) => { const k = pop((a - 2.0 - i * 0.16) * 2, 0.45) * gone; if (gone > 0.02 && a > 2.0 + i * 0.16) { const good = i === 1 && yes, s = (tall ? 1.32 : 1.70) * Math.max(0.01, k) * (good ? 1 + 0.06 * Math.exp(-(a - 4.6) * 2) : 1); things.push(...panel(place([opt[i][0], opt[i][1] + float, Q[2] + 0.1 + (good ? 0.10 : 0)], euler(tall ? 0 : -0.14), s), 'A', name, { glow: yes && i !== 1 ? 0.02 : 0.3, back: yes && i !== 1 ? 0 : 0.05, noShadow: true })); } });
       if (pick > 0 && a < 4.75) { const p = lerp([cx + 0.5, top + 0.76, 0.7], spot_, pick); glows.push({ at: p, size: 0.3, col: [1, 0.6, 0.3], alpha: 0.9 }); }
@@ -323,87 +251,50 @@ export function makeStory(R, { people: meta, art, ui }) {
         door: { shape: 'coin', pos: MO, R: ID, s: MR, from: 0.72, cover: [thing('coin', MO, ID, MR, { col: [1, 0.95, 0.82], glow: 0.55, rough: 1, alpha: 1 - ease(0.84, 0.94, u) })] } };
     },
 
-    // 12:20 the next day. Same table, and nothing on it but lunch. Then the clock takes us on to that evening.
-    next(st) {
-      const { u, t, tall } = st, l = lunch({ ...st, ask: 0, tell: 0 }, true), s = st.aside, wind = ease(0.66, 0.97, u), split = ease(0.22, 0.42, u) * (1 - ease(0.56, 0.68, u)), over = [tall ? -0.24 : -0.46, tall ? 1.98 : 1.94, -0.25];
-      l.things.push(...clockFace(12 + 21 / 60 + wind * 8, 21 + wind * 480, 1 - ease(0.88, 0.96, u)));
-      for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13);
-      const bye = 1 - ease(0.56, 0.66, u), g = guide(st, { from: [0, 1.62, 3.9], k: 0.7, to: over, size: 1.22 }); g.m = mult(g.m, place([0, 0, 0], ID, Math.max(0.001, bye))); l.things.push(...pal(g.m, t, 0, 'namew')); l.glows.push(halo(g, bye)); if (u > 0.3) l.things.push(...badge(g.m, [-0.515, 0.145, 0.06], 0.085 * pop((u - 0.3) * 9)));
-      const out_ = [0.93, add(CLOCK, [0, 0, 1.3]), add(CLOCK, [0, 0, -2]), 0, 0.72], inside = [1, CLOCK, add(CLOCK, [0, 0, -2]), 0, 0.72], keys = tall
-        ? [[0, [0, 1.62, 3.9], [0, 1.62, 0], 0, 0.72], [0.30, [0.02, 1.6, 4.5], [0, 1.05, -0.3], s, 0.88], [0.56, [0, 1.58, 4.3], [0, 1.05, -0.4], s, 0.86], [0.68, [-0.2, 1.6, 3.4], [0.2, 1.4, -1], s, 0.84], [0.82, [0.9, 2.4, -0.6], [1.4, 2.8, -6], 0, 0.8], out_, inside]
-        : [[0, [0, 1.62, 3.9], [0, 1.62, 0], 0, 0.72], [0.28, [-0.25, 1.66, 3.7], [0.0, 1.26, -0.4], 0, 0.68], [0.56, [-0.05, 1.56, 3.3], [0.02, 1.26, -0.4], 0, 0.68], [0.68, [0.1, 1.6, 2.4], [0.3, 1.40, -1.2], 0, 0.68], [0.82, [0.8, 2.3, -0.9], [1.4, 2.8, -6], 0, 0.72], out_, inside], dust = { box: [7, 3, 8], mid: [0, 1.5, -2], t, col: [1, 0.9, 0.7], alpha: 0.3, n: 260, px: 6 };
-      // both lunches at once: the picture is cut in two, and the one without Classmate slides in beside this one
-      const before = split > 0.001 ? () => { const b = lunch({ ...st, cast: 'before', ask: 0, tell: 0, good: 0 }, false); b.things.push(...clockFace(12 + 21 / 60, 21, 1), ...panel(place(add(over, [0, Math.sin(t * 1.2) * 0.014, 0]), ID, 1.45), 'without', 'without', { glow: 0.12, back: 0.12, col: hex('#5b6168') })); return { light: { ...SUN, keyCol: [1.06, 0.98, 0.92], sky: [0.40, 0.44, 0.52] }, back: NOON, sets: [{ name: 'lunch', tint: [0.62, 0.68, 0.80] }], people: b.crew, things: b.things, glows: b.glows, dust }; } : null;
-      return { entry: { pos: keys[0][1], k: 0.7 }, split, before, scene: { light: SUN, back: NOON, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust }, keys,
-        door: { shape: 'coin', pos: CLOCK, R: ID, s: CLOCK_R, from: 0.62, cover: [thing('coin', CLOCK, ID, CLOCK_R, { art: art.clock, rough: 0.8, alpha: 1 - ease(0.78, 0.92, u) })] } };
-    },
-
-    // Out of the window: one mark, and as we pull back the whole day is there round it, the hours where they happened.
-    day(st) {
-      const { u, t, dt, tall } = st, l = lunch({ ...st, ask: 0, tell: 0 }, true), s = st.aside, RX = tall ? 6.6 : 9.6, RY = tall ? 11 : 8.4, mid = [0, -RY + 1.6, 0];
-      l.things.push(...clockFace(12.34, 20.5, 1), thing('coin', CLOCK, ID, CLOCK_R, { art: art.clock, rough: 0.8, noShadow: true }));
-      for (const z of [-5.6, -3.5, -1.5]) beam(l.glows, [4.2, 2.9, z], [-0.78, -0.62, -0.42], 0.75, 2.4, [1, 0.86, 0.6], 0.13);
-      l.things.push(thing('pane-box', [-0.45, -0.14, -2.3], ID, [9.5, 0.24, 9.4], { col: [0.72, 0.62, 0.50], rough: 0.9, noShadow: true }));
-      const scene = { light: { ...SUN, fog: [0, 0, 0] }, back: { low: [0.085, 0.058, 0.155], high: [0.008, 0.012, 0.05] }, sets: [{ name: 'lunch' }], people: l.crew, things: l.things, glows: l.glows, dust: { box: [90, 60, 20], mid: [0, -6, -26], t: t * 0.2, col: [0.95, 0.95, 1], alpha: 1, n: 700, px: 26, rise: 0 } }, more = [];
-      {
-        const show = ease(0.30, 0.62, u), full = { ...st, aside: 0, age: [99, 99], t, dt, u: 0.5 }, hour = (h) => [Math.sin(h / 12 * TAU) * RX, mid[1] + Math.cos(h / 12 * TAU) * RY, 0], tabs = [], sky = [];
-        // the hour it happened, how big to make it, what to put in the middle, and which way it turns
-        const spots = [['class', 2.4, 0.84, [0.55, 0.2, 0], -0.16, 'l1'], ['desk', 4.8, 1.40, [0.35, 0.1, 0], -0.16, 'l2'], ['gap', 7.2, 0.92, [0.95, 0.6, 0], 0.1, 'l3'], ['quiz', 9.6, 1.50, [0.35, 0.1, 0], 0.16, 'l4']];
-        spots.forEach(([name, h, k, off, yaw, lab], i) => {
-          const c = add(hour(h), [0, Math.sin(t * 0.6 + i * 1.3) * 0.10, 0]), w = worlds[name](full), G = mult(place(c, euler(yaw + Math.sin(t * 0.3 + i) * 0.03, 0.06), k), place(mul(off, -1))), S = w.scene, at_ = (p) => [G[0] * p[0] + G[4] * p[1] + G[8] * p[2] + G[12], G[1] * p[0] + G[5] * p[1] + G[9] * p[2] + G[13], G[2] * p[0] + G[6] * p[1] + G[10] * p[2] + G[14]];
-          const keep = name === 'gap' ? (o) => Math.abs(o.m[12]) < 4 && o.m[14] > -3 && o.m[14] < 1 && o.m[13] < 4 : name === 'quiz' ? (o) => o.m[14] > -2.5 && o.m[13] < 3.4 && o.m[13] > -1 : () => true;
-          more.push({ light: { ...S.light, noShadow: true, fog: [0, 0, 0], fogAt: [1e3, 0, 0, 0] }, sets: (S.sets || []).map((q) => ({ ...q, name: { gap: 'gapsmall' }[q.name] || q.name, m: G })), people: S.people.map((q) => ({ ...q, m: G })), things: S.things.filter(keep).map((o) => ({ ...o, m: mult(G, o.m), noShadow: true })), glows: S.glows.filter((g) => (g.kind || 0) === 0 && g.at[2] > -2.5 && Math.abs(g.at[0]) < 4 && g.at[1] < 3.5).map((g) => ({ ...g, at: at_(g.at), size: g.size.length ? g.size.map((v) => v * k) : g.size * k })) });
-          const base = { class: [[0.7, -0.11, -0.05], [8.6, 0.2, 4.9]], desk: [[0.1, -0.15, -0.3], [5.2, 0.2, 3.6]] }[name]; if (base) tabs.push({ ...thing('pane-box', base[0], ID, base[1], { col: [0.66, 0.55, 0.46], rough: 0.9, noShadow: true }), m: mult(G, place(base[0], ID, base[1])) });
-          sky.push({ at: add(c, [0, 0.6, -4]), size: [8, 6], col: lerp(S.light.keyCol, [1, 0.7, 0.5], 0.5), alpha: 0.20 * show });
-          tabs.push(...panel(place(add(c, [0, -2.6, 3.4]), ID, tall ? 8.5 : 8.6), 'l', lab, { glow: 0.25, col: C.cream }));
-        });
-        tabs.push(...panel(place([0, tall ? -1.3 : -1.25, 3.6], ID, (tall ? 8.5 : 8.6) * show), 'l', 'l0', { glow: 0.25 }));
-        // one line of light runs through the whole day, and one mark sits in the middle of it
-        for (let k = 0; k < 110; k++) { const a = k / 110 * TAU, head = fract(a / TAU - t * 0.07), b = 0.22 + 0.78 * Math.max(0, 1 - (1 - head) * 3.5); sky.push({ at: [Math.sin(a) * RX, mid[1] + Math.cos(a) * RY, -1.2], size: 0.30 + 0.22 * b, col: [1, 0.50, 0.24], alpha: b * show }); }
-        sky.push({ at: add(mid, [0, 0, -2]), size: 9, col: [1, 0.5, 0.28], alpha: 0.30 * show }); more.unshift({ light: { ...SUN, noShadow: true }, glows: sky });
-        const mk = clamp(0.10 + u / 0.34), mp = place(add(mid, [0, tall ? 0 : 0.7, 2]), euler(Math.sin(t * 0.5) * 0.3 + st.pointer[0] * 0.4, -st.pointer[1] * 0.3), tall ? 4.2 : 4.3); more.push({ light: { ...SUN, sky: [0.6, 0.55, 0.6], noShadow: true }, things: [...tabs, ...mark(mp, mk).map((o) => (o.col === C.ink ? { ...o, col: C.cream, glow: 0.25 } : { ...o, glow: 0.2 }))] });
-      }
-      const end = tall ? [0, mid[1] - 2, 62] : [0.3, mid[1] + 0.1, 37.9], m2 = add(mid, [0, 0, 2]), keys = [[0, add(m2, [0, 0, 9]), m2, 0, 0.72], [0.35, add(m2, [-1.2, 0.5, 11]), m2, 0, 0.72], [0.68, add(m2, [1.2, 0.3, 21]), mid, s * 0.6, 0.68], [1, end, add(mid, [0, tall ? -2 : -0.35, 0]), s, 0.66]];
-      return { entry: { pos: keys[0][1], k: 6 }, scene, more, keys };
+    // The next morning. The same room and the same chair, and he's in it. Then we back out until the whole room is one small
+    // light in the dark, with Classmate over it.
+    ready(st) {
+      const { u, t, dt, tall } = st, A = who('ready', 'arnav'), a = ages[ages.length - 1], [x, z] = DESK.arnav, hand = u > 0.55 ? 1 : 0, says = [1.6, 99], talking = a > 1.6 && a < 3.0, back = ease(0.30, 0.9, u), happy = { smile: 0.95, to: [x, 1.2, z], up: 1 };
+      const c = classroom(st, 'readyr', { board: 'board2', friends: happy, sun: 1 - ease(0.3, 0.5, u) });
+      A.pose({ root: [x, 0.49, z - 0.40], yaw: 0, lean: 0.02, look: [0.2, 1.7, 5], face: { smile: 1, open: talking ? 0.2 + chat(t, 2) * 0.8 : 0, brow: 0.7 }, handL: hand ? { to: [x + 0.25, 1.60 + Math.sin(t * 2.2) * 0.015, z - 0.34], point: [0.1, 1, 0.05], palm: [0, 0, 1], curl: 0.15, elbow: [0.9, -0.1, 0.1] } : { to: [x + 0.17, 0.69, z + 0.0], point: [-0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 }, handR: { to: [x - 0.17, 0.69, z + 0.0], point: [0.3, 0, 0.9], palm: [0, -1, 0], curl: 0.3 } }, t, dt);
+      const top = tall ? [0.1, 3.05, 0.5] : [-0.35, 3.02, -0.3], g = guide(st, { from: [-0.1, 1.5, tall ? 3.8 : 3.3], k: 1, to: top, size: tall ? 1.7 : 1.9 }); c.things.push(...pal(g.m, t)); c.glows.push(halo(g, 0.9)); tell(c.things, c.glows, a, says, 's3', [x + (tall ? 0.85 : 1.28), (tall ? 1.95 : 1.74) + Math.sin(t * 1.3) * 0.01, z + 0.1], 1.25, 1); if (a > 1.6) confetti(c.things, [x, 1.9, -1.2], a - 1.6, t, 40, 1.6);
+      c.glows.push({ at: [0.5, 1.6, -3.4], size: [8, 5.4], col: [1, 0.62, 0.34], alpha: 0.5 * back });
+      const s = st.aside, keys = tall ? [[0, [-0.1, 1.5, 3.8], [-0.2, 1.3, 0], 0, 0.72], [0.30, [-0.25, 1.45, 3.6], [-0.3, 1.25, 0], s * 0.5, 0.80], [1, [0.5, 1.9, 9.8], [0.1, 1.55, 0], s * 0.9, 0.86]] : [[0, [-0.1, 1.5, 3.3], [-0.2, 1.3, 0], 0, 0.72], [0.30, [-0.1, 1.45, 3.2], [-0.3, 1.25, 0], s * 0.5, 0.72], [1, [-0.1, 2.1, 9.0], [0.75, 1.50, 0], s, 0.72]];
+      return { entry: { pos: keys[0][1], k: 1 }, keys, scene: { light: ROOM, back: dusk(back), sets: [{ name: 'class' }], people: [A, ...c.people], things: c.things, glows: c.glows, dust: { box: [30, 18, 26], mid: [0, 1, 0], t: t * 0.3, col: [0.95, 0.95, 1], alpha: back, n: 700, px: 8, rise: 0 } } };
     },
   };
 
   // ---------- camera, doorways and timing ----------
   const camera = (keys, u, st) => {
-    let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++; const x = i + clamp((u - keys[i][0]) / (keys[i + 1][0] - keys[i][0])), pos = along(keys.map((k) => k[1]), x), aim = along(keys.map((k) => k[2]), x), f = Math.min(keys.length - 1, i + 1), s = x - i, free = clamp(1 - ease(0.62, 0.84, u) * (st.last ? 0 : 1)) * ease(0, 0.1, u + (st.first ? 1 : 0));
+    let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++; const x = i + clamp((u - keys[i][0]) / (keys[i + 1][0] - keys[i][0])), pos = along(keys.map((k) => k[1]), x), aim = along(keys.map((k) => k[2]), x), f = Math.min(keys.length - 1, i + 1), s = x - i, free = st.free ?? clamp(1 - ease(0.62, 0.84, u) * (st.last ? 0 : 1)) * ease(0, 0.1, u);
     const shift = mix(keys[i][3], keys[f][3], ease(0, 1, s)), fov = mix(keys[i][4], keys[f][4], s), R_ = len(sub(pos, aim)), swayX = (st.pointer[0] * 0.085 + Math.sin(st.t * 0.21) * 0.045) * free * R_, swayY = (st.pointer[1] * 0.040 + Math.sin(st.t * 0.17 + 1) * 0.010) * free * R_;
     const p = add(pos, [swayX, swayY, 0]); return { pos: p, R: facing(p, aim), fov, shift, aspect: st.aspect };
   };
   const through = (cam, door, entry) => ({ ...cam, pos: add(entry.pos, unturn(door.R, sub(cam.pos, door.pos)), entry.k), R: both([[door.R[0][0], door.R[1][0], door.R[2][0]], [door.R[0][1], door.R[1][1], door.R[2][1]], [door.R[0][2], door.R[1][2], door.R[2][2]]], cam.R) });
   const ready = (cam, st) => { cam.vp = mult(lens(cam.fov, cam.aspect, st.near || 0.03, 120, st.tall ? 0 : cam.shift, st.tall ? cam.shift : 0), view(cam.pos, cam.R)); return cam; };
-  const NEEDS = { lunch: 'lunch', class: 'class', desk: 'desk', gap: 'gap', next: 'lunch', day: 'lunch' }, can = (k) => !NEEDS[PLACES[k]] || R.has(NEEDS[PLACES[k]]), ages = STOPS.map(() => 0);
+  const can = (k) => PLACES[k] !== 'gap' || R.has('gap'), ages = STOPS.map(() => 0);
+
+  // A place can have a second part with its own light: the student outside, next to the lit classroom
+  const lit = (A, free) => { R.shadows(A.scene, 0); for (const m of A.more || []) { if (free) R.shadows(m, 1); else { m.slot = 0; m.sm = A.scene.sm; m.light = { ...m.light, noShadow: true }; } } }, rest = (A, cam, px) => { for (const m of A.more || []) R.draw(m, cam, { px }); };
 
   return {
     ages, can,
     // middle keeps the scene in the middle of the picture, for the stills that stand in when nothing can move.
-    // where: 0 to 9, the whole part is the place and the rest is how far into it. Or hero: how long the first screen has run.
+    // where: 0 to 7, the whole part is the place and the rest is how far into it. Or hero: how long the first screen has run.
     frame({ where, hero, t, dt, pointer = [0, 0], aspect, width, height, px = 1, gl, middle }) {
       const last = PLACES.length - 1, i = Math.min(last, Math.floor(where)), u = clamp(where - i), tall = aspect < 0.9, side = middle ? 0 : tall ? 0.22 : aspect < 1.25 ? 0.16 : 0.34, base = { t, dt, pointer, aspect, tall, aside: side }, clean = () => { gl.viewport(0, 0, width, height); gl.clearColor(0.9, 0.9, 0.88, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT); };
-      if (hero !== undefined) { const H = hello({ ...base, age: hero }); R.shadows(H.scene, 0); clean(); R.draw(H.scene, ready(camera(H.keys, 0, { ...base, first: true }), base), { px }); return { place: -1, u: 0 }; }
+      if (hero !== undefined) { const H = hello({ ...base, age: hero }), cam = ready(camera(H.keys, 0, { ...base, free: 1 }), base); lit(H, true); clean(); R.draw(H.scene, cam, { px }); rest(H, cam, px); return { place: -1, u: 0 }; }
       // the clock of each stop starts when you get there, hurries when you leave and is forgotten once you are far away
       STOPS.forEach((s, k) => { const d = where - s; if (Math.abs(d) > 0.95) ages[k] = 0; else if (d > -0.10) ages[k] += dt * (d > 0.10 ? 3 : 1); });
       const of = (k) => { const a = STOPS.map((s, j) => (Math.floor(Math.min(s, last + 0.9)) === k ? ages[j] : -1)).filter((v) => v >= 0); return a.length ? a : [t]; };
-      const A = worlds[PLACES[i]]({ ...base, u, age: of(i) }), cam = ready(camera(A.keys, u, { ...base, first: i === 0, last: i === last }), { ...base, near: i === last && u > 0.5 ? 0.6 : 0.03 });
+      const A = worlds[PLACES[i]]({ ...base, u, where: Math.min(where, last + 1), age: of(i) }), cam = ready(camera(A.keys, u, { ...base, last: i === last, free: A.free }), base);
       const d = A.door, open = d && i < last && u > d.from && can(i + 1), near = open ? cam.pos[2] - d.pos[2] : 9; let B, camB;
-      if (A.split > 0.001) {
-        // two pictures side by side, or one over the other on a phone. In each, the table sits in the middle
-        const O = A.before(), k = A.split, sway = [pointer[0] * 0.25 + Math.sin(t * 0.21) * 0.12, pointer[1] * 0.1, 0], look = (w, h, lift) => { const a = w / h, pos = add([0, 1.62, a < 1 ? 4.35 : 3.5], sway); return ready({ pos, R: facing(pos, [0, tall ? 1.34 : 1.42, -0.3]), fov: 0.68, shift: lift, aspect: a }, { ...base, tall: true }); }; R.shadows(A.scene, 0); R.shadows(O, 1); clean(); gl.enable(gl.SCISSOR_TEST);
-        const part = (scene, x, y, w, h, c, vx, vy, vw, vh) => { if (w < 1 || h < 1) return; gl.scissor(x, y, w, h); gl.viewport(vx, vy, vw, vh); R.draw(scene, c, { px }); };
-        if (tall) { const top = Math.round(height * 0.31), h = Math.round(top * k), rest = height - h, c = look(width, rest, 0.44 * k), m = { ...cam, pos: lerp(cam.pos, c.pos, k), aspect: width / rest }; part(A.scene, 0, 0, width, rest, ready({ ...m, R: facing(m.pos, lerp([0, 1.05, -0.4], [0, 1.30, -0.3], k)), fov: mix(0.86, 0.80, k), shift: mix(side, 0.40, k) }, base), 0, 0, width, rest); part(O, 0, rest, width, h, look(width, top, 0), 0, rest, width, top); }
-        else { const w = Math.round(width * 0.5 * k), m = lerp(cam.pos, add([0, 1.62, 4.35], sway), k); part(A.scene, w, 0, width - w, height, ready({ pos: m, R: facing(m, lerp([0.02, 1.26, -0.4], [0, 1.42, -0.3], k)), fov: 0.68, shift: 0, aspect: (width - w) / height }, base), w, 0, width - w, height); part(O, 0, 0, w, height, look(width / 2, height, 0), w - Math.round(width / 2), 0, Math.round(width / 2), height); }
-        gl.clearColor(1, 0.99, 0.96, 1); const line = Math.max(2, Math.round(height / 130)); if (tall) gl.scissor(0, height - Math.round(Math.round(height * 0.31) * k) - line / 2, width, line); else gl.scissor(Math.round(width * 0.5 * k) - line / 2, 0, line, height); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST); return { place: i, u };
-      }
       if (open) { B = worlds[PLACES[i + 1]]({ ...base, u: 0, age: of(i + 1).map(() => 0) }); camB = ready(through(cam, d, B.entry), base); }
       const gone = open && near < 0.045;
-      if (!gone) R.shadows(A.scene, 0); if (B) R.shadows(B.scene, 1); clean();
+      if (!gone) lit(A, !B); if (B) R.shadows(B.scene, 1); clean();
       if (gone) R.draw(B.scene, camB, { px });
       else {
-        R.draw(A.scene, cam, { px }); for (const m of A.more || []) { m.slot = 0; m.sm = A.scene.sm; R.draw(m, cam, { px }); }
+        R.draw(A.scene, cam, { px }); rest(A, cam, px);
         if (open) { R.door(d.shape, place(d.pos, d.R, d.s), cam); if (!d.cover.length || d.cover[0].alpha < 0.999) R.draw(B.scene, camB, { px }); if (d.cover[0].alpha > 0.002) R.cover(A.scene, cam, d.cover); R.shut(); }
       }
       return { place: i, u };
