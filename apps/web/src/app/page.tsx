@@ -156,7 +156,7 @@ export default function Home() {
                 <a className="lp-btn" href="#install">
                   Get it free
                 </a>
-                <span className="lp-plain">Mac and Windows. Setup needs a free Google AI key.</span>
+                <span className="lp-plain">Mac and Windows, with a free Google AI key</span>
               </div>
             </div>
           </div>
