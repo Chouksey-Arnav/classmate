@@ -156,7 +156,7 @@ export default function Home() {
           <div className="lp-wrap">
             <div className="lp-top">
               <Up>Why not just use a chatbot?</Up>
-              <p className="lp-lede lp-rise">A chatbot answers questions. Classmate makes sure the homework gets done, and that you understand it.</p>
+              <p className="lp-lede lp-rise">A chatbot answers questions. Classmate helps you get the homework done, and understand it.</p>
             </div>
             <div className="lp-table lp-rise" role="table" aria-label="A chatbot next to Classmate">
               <div role="row">

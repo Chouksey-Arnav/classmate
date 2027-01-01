@@ -47,7 +47,7 @@ export function startRide(root, { ages, still }) {
       view = from < innerHeight - 1 ? (from + section.offsetHeight > 0 ? 'story' : '') : top.getBoundingClientRect().bottom > 0 ? 'hero' : ''; root.dataset.view = view;
       if (quiet > 0.17 && quiet - dt <= 0.17 && view === 'story') settle();
       if (cutting) { cutting = Math.min(1, cutting + dt / 0.5); veil.style.opacity = Math.sin(cutting * Math.PI) ** 0.6; if (cutTo && cutting >= 0.5) { const { k, age } = cutTo; if (k < 0) { put(0); hero = age; } else { put(topOf(k)); rest = k; where = k === last ? STOPS[k] - 0.34 : STOPS[k]; speed = 0; if (ages) { ages.fill(0); ages[k] = age; } } cutTo = null; } if (cutting >= 1) { cutting = 0; veil.style.opacity = 0; } }
-      if (view === 'hero' && !paused) hero += dt; const n = still ? 9 : Math.floor(hero / BEAT) % 4; if (n !== lit) { lit = n; jobs.forEach((el) => el.classList.toggle('on', still || +el.dataset.job === n)); }
+      if (view === 'hero' && !paused) hero += dt; const n = still ? 0 : Math.floor(hero / BEAT) % 4; if (n !== lit) { lit = n; jobs.forEach((el) => el.classList.toggle('on', +el.dataset.job === n)); }
       const g = goal(), d = g - where;
       if (where < 0 || view !== 'story' || still) { where = g; speed = 0; }
       else if (!cutTo) {
