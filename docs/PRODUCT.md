@@ -592,7 +592,7 @@ the animations but it went too fast and made Classmate look like a homework trac
   scroller still sees it.
 - **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the ten places and the doorways
   between them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
-- **For filming:** G plays the whole day at reading speed (about 90 seconds), Shift and G plays a short cut (about 15 seconds:
+- **For filming:** G plays the whole day at reading speed (about 98 seconds), Shift and G plays a short cut (about 15 seconds:
   the list, the next step, the quiz, the whole day), H hides the menu, Esc stops.
 - **Files:** `public/landing`, about 3.5 MB to start and 2.3 MB more on the way, loaded after the page's text. Everything is our
   own, see `public/landing/CREDITS.txt`. Nothing comes from any other website.
