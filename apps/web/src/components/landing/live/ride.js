@@ -14,7 +14,7 @@ export function startRide(section, { ages, still, onPause }) {
 
   // ---------- coming to rest ----------
   const settle = () => {
-    const s = screens() / GAP; if (film || touching || s <= 0.02 || s >= last - 0.02) return; const near = Math.round(s), off = s - near; if (Math.abs(off) < 0.02) { rest = near; return; }
+    const s = screens() / GAP; if (film || touching) return; if (s <= 0.02) { rest = 0; return; } if (s >= last - 0.02) { rest = last; return; } const near = Math.round(s), off = s - near; if (Math.abs(off) < 0.02) { rest = near; return; }
     // a clear push goes on in that direction, a nudge goes back
     const next = s > rest ? (s - rest > 0.12 ? Math.ceil(s - 0.03) : rest) : rest - s > 0.12 ? Math.floor(s + 0.03) : rest; rest = clamp(next, 0, last); scrollTo({ top: Math.round(topOf(rest)), behavior: 'smooth' });
   };
