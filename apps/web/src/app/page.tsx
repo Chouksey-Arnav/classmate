@@ -17,13 +17,14 @@ import '@/components/landing/one-moment/landing.css';
 //
 // The picture is drawn live (components/landing/live). The words over it are ordinary page text, there from the start. With
 // Reduce Motion, or where a browser can't draw it, still pictures of the same five moments stand in.
-type Moment = { shot: string; alt: string; tone: 'dark' | 'light'; title: string; text: string; note?: string };
+type Moment = { shot: string; alt: string; tone: 'dark' | 'light'; title: string; turn?: string; text: string; note?: string };
 const MOMENTS: Moment[] = [
   {
     shot: 'first',
     alt: 'A classroom with one empty orange desk in a patch of sun. Pages of friends’ notes float toward it.',
     tone: 'dark',
-    title: 'AI can explain any lesson. But it wasn’t in your class.',
+    title: 'AI can explain any lesson.',
+    turn: 'But it wasn’t in your class.',
     text: 'Miss a day? Show Classmate your friends’ notes. It teaches you what you missed.',
   },
   { shot: 'missed', alt: 'The same desk, empty. The board says Tuesday.', tone: 'dark', title: 'You missed Tuesday.', text: 'Class went on without you.' },
@@ -67,7 +68,7 @@ export default function Home() {
       <main className="lp-story" style={vars}>
         <div className="lp-scene">
           <canvas className="lp-live" aria-hidden />
-          {MOMENTS.map(({ shot, alt, tone, title, text, note }, i) => {
+          {MOMENTS.map(({ shot, alt, tone, title, turn, text, note }, i) => {
             const Title = i ? 'h2' : 'h1';
             return (
               <section className={i ? 'lp-cap' : 'lp-cap on'} key={shot} data-stop={i} data-tone={tone}>
@@ -76,7 +77,9 @@ export default function Home() {
                   <img src={`/landing/${shot}.jpg`} alt={alt} loading={i ? 'lazy' : undefined} fetchPriority={i ? undefined : 'high'} width={1600} height={900} />
                 </picture>
                 <div>
-                  <Title>{title}</Title>
+                  <Title>
+                    {title} {turn && <span>{turn}</span>}
+                  </Title>
                   <p>{text}</p>
                   {note && <p className="lp-fine">{note}</p>}
                   {(i === 0 || i === MOMENTS.length - 1) && (

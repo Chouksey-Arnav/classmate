@@ -51,7 +51,9 @@ const SHOTS = [
 export function makeScene(draw) {
   draw.shape('sheet', sheet()); draw.shape('card', card()); draw.shape('logo', logo());
   const seats = draw.seats.map(([x, z, a]) => ({ at: [x, 0, z], R: euler(a), m: place([x, 0, z], euler(a)) })), mine = draw.seats.findIndex((s) => s[3]), pages = [];
-  seats.forEach((s, i) => { if (i === mine) return; for (let k = 0; k < 3; k++) { const n = pages.length; pages.push({ s, n, k, art: (n * 5 + (n / 12 | 0)) % 12, rest: add(s.at, turn(s.R, [0.07 + (rand(n, 1) - 0.5) * 0.10 - k * 0.03, 0.756 + k * 0.0022, -0.44 + (rand(n, 2) - 0.5) * 0.06])), yaw: (rand(n, 3) - 0.5) * 0.5 + k * 0.16 - 0.1, turnAt: rand(n, 4) * Math.PI * 2, r: 0.62 + 1.75 * rand(n, 5) ** 0.8, h: rand(n, 6), late: rand(n, 7), a: rand(n, 8), b: rand(n, 9) }); } });
+  seats.forEach((s, i) => { if (i === mine) return; for (let k = 0; k < 3; k++) { const n = pages.length; pages.push({ s, n, k, art: 0, rest: add(s.at, turn(s.R, [0.07 + (rand(n, 1) - 0.5) * 0.10 - k * 0.03, 0.756 + k * 0.0022, -0.44 + (rand(n, 2) - 0.5) * 0.06])), yaw: (rand(n, 3) - 0.5) * 0.5 + k * 0.16 - 0.1, turnAt: rand(n, 4) * Math.PI * 2, r: 0.62 + 1.75 * rand(n, 5) ** 0.8, h: rand(n, 6), late: rand(n, 7), a: rand(n, 8), b: rand(n, 9) }); } });
+  // neighbours in the air never show the same page
+  [...pages].sort((a, b) => (a.late < 0.62) - (b.late < 0.62) || a.turnAt - b.turnAt).forEach((p, i) => { p.art = (i * 5) % 12; });
   const light = (w) => { const i = Math.min(LAST - 1, Math.floor(w)), t = ease(0, 1, w - i), a = LIGHTS[i], b = LIGHTS[i + 1], o = {}; for (const k in a) o[k] = a[k].length ? lerp(a[k], b[k], t) : mix(a[k], b[k], t); return o; };
   const key = (k, w) => { const v = SHOTS.map((s) => (s[k].length ? s[k] : [s[k]])), r = along(v, w); return r.length > 1 ? r : r[0]; };
 
