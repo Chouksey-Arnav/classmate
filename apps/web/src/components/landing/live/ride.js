@@ -15,8 +15,15 @@ export function startRide(root, { still } = {}) {
     rest = clamp(s > rest ? (s - rest > 0.14 ? Math.ceil(s - 0.04) : rest) : rest - s > 0.14 ? Math.floor(s + 0.04) : rest, 0, last); scrollTo({ top: Math.round(topOf(rest)), behavior: 'smooth' });
   };
   on(window, 'scroll', () => { quiet = 0; }); on(window, 'touchstart', () => { touching = true; }); for (const type of ['touchend', 'touchcancel']) on(window, type, () => { touching = false; quiet = 0; });
+  // a new window size (going full screen, turning a phone) moves everything, so stay on the moment you were at. A phone's address
+  // bar sliding away changes only the height, and there the usual settling is enough
+  let wide = innerWidth; on(window, 'resize', () => {
+    const same = innerWidth === wide; wide = innerWidth; quiet = 0; if (film >= 0 || touching || (same && matchMedia('(pointer: coarse)').matches)) return;
+    if (section.getBoundingClientRect().bottom > innerHeight * 0.6) scrollTo({ top: Math.round(topOf(rest)), behavior: 'instant' });
+  });
   const words = () => {
-    const near = Math.round(where), k = Math.abs(where - near) < 0.3 ? near : -1; if (k === shown) return; shown = k; caps.forEach((el) => el.classList.toggle('on', +el.dataset.stop === k)); dots.forEach((el) => el.classList.toggle('on', +el.dataset.go === near)); if (k >= 0) root.dataset.tone = caps[k].dataset.tone;
+    // still pictures always show the nearest one, so there is never an empty screen between two
+    const near = Math.round(where), k = still || Math.abs(where - near) < 0.3 ? near : -1; if (k === shown) return; shown = k; caps.forEach((el) => el.classList.toggle('on', +el.dataset.stop === k)); dots.forEach((el) => el.classList.toggle('on', +el.dataset.go === near)); if (k >= 0) root.dataset.tone = caps[k].dataset.tone;
   };
   return {
     /** One step. Returns where the scene is now, 0 to 4. */
