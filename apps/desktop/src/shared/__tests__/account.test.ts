@@ -29,7 +29,7 @@ test('account: no personal setting ever syncs (allow-list, not block-list)', () 
   }
   assert.deepEqual(up.pomodoro, { work: 50, rest: 10, rounds: 3 });
   // the age answer (gemini18), onboarding state and per-computer things stay local
-  for (const k of ['gemini18', 'onboarded', 'openAtLogin', 'showOrb', 'browsersAsked', 'classroomSync', 'geminiModels', 'aiConsent']) assert.equal(k in up, false, k);
+  for (const k of ['gemini18', 'onboarded', 'openAtLogin', 'showOrb', 'browsersAsked', 'classroomSync', 'geminiModels', 'aiConsent', 'autoScope']) assert.equal(k in up, false, k);
 });
 
 test('account: a server copy can only change allowed keys, with valid values', () => {

@@ -165,6 +165,17 @@ used on graded work; districts can block the app; the App Store/press story is w
 The iPhone app keeps "plan and prep" (it can't drive other apps anyway). Before a public launch: decide the default
 (*Finish it* vs *Set it up*), and get the landing page and terms to describe it honestly rather than hide it.
 
+### Auto sets homework up by default (Jan 1, 2027; replaces the default above)
+The site said Classmate doesn't write graded work while the app did it by default. Now:
+- **Default: *Set it up, I write it*.** *Finish it for me* stays as a choice in Settings → General. Everyone moves once
+  (saved-file version 8): the file can't tell who picked "Finish it" and who just had the old default.
+- **The choice stays on one computer.** It used to sync, so signing in to an older account, or an old copy of the app,
+  would have switched it back.
+- **Chat coaches, whatever Auto is set to:** teach, outline, feedback, a similar worked example. It still gives the full
+  answer to a problem they're stuck on, with the why. It doesn't write what they hand in, or type it into their document.
+- **"Do my homework" says what will happen** before it runs: "I'll set it up so you can write it."
+- Still true in both: never submits, sends, buys, deletes or takes a live quiz. This is prompt text, so a model can slip.
+
 ### Hearing: Whisper on-device
 Students said pickup was "very poor": Vosk-small (a 40 MB keyword-grade model) was transcribing whole questions and
 cutting them off at the first pause. Now Vosk only listens for "Hey Classmate"; the question itself is transcribed by

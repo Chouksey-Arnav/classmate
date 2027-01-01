@@ -31,6 +31,7 @@ publishes both; a Windows failure carries the last good installers over and neve
 | Auto mode loop (Claude computer use) | `src/main/agent.ts`; per-action safety gate `src/shared/safety.ts` |
 | One-shortcut browser chores ("open a new tab", back, reload: no model) + small jobs sent to Auto run on the light `act` policy | `src/shared/chores.ts` (pure, tested); `runChore` + `handFocusBack` in `src/main/index.ts`; routed from the pill by `parseDesktopIntent` |
 | The chat reply's own hands: `<keys>cmd+t</keys>` (shortcut), `<type>…</type>` (paste text it wrote at the cursor), `<do>…</do>` (start an on-screen job now, no "Run on Auto?") | parse + deny list `src/shared/quickHands.ts` (pure, tested); tags in `actions.ts`; prompt `HANDS` in `prompts.ts` (ask/learn only, never Auto: Auto acts by tool calls); IPC `hands:quick` → `quickHands` in `src/main/index.ts`; fired from `onActionsRef` in `Presence.tsx` |
+| What Auto does with homework (default, one-time move of old files, per computer) | `src/shared/autoScope.ts` (pure, tested); `WORK` / `SCOPE` / `FINISH_LINE` in `prompts.ts`; what it says first `autoOffer` in `intents.ts` |
 | Auto mode on Gemini | `src/main/geminiAgent.ts` (extends `Agent`); call → computer action mapping `src/shared/geminiActions.ts` |
 | How much model a question gets (light / standard / heavy → model, prompt size, thinking, token cap) + today's usage | `src/shared/effort.ts` (pure, tested); applied in `streamAnswer` in `src/main/ai.ts` (also the no-words watchdog); shown by `UsageToday` in AppShell |
 | Notes the model can read on each question | `src/shared/notes.ts` (`notesForModel`), called from `buildContext(extra, question)` |
@@ -169,7 +170,8 @@ when capture starts, typing starts or the camera opens.
   under `xvfb-run`, then pick the window whose URL ends in `#app`.
 
 ## Product lines that are decided (see docs/PRODUCT.md before changing)
-- Auto mode may write homework (Settings: "Finish it" default, or "Set it up, I write it"), but **never on its own** submits,
+- Auto mode sets homework up and the student writes it ("Set it up, I write it", the default since Jan 2027); "Finish it for me" is their choice in
+  Settings → General and never syncs (`src/shared/autoScope.ts`). Chat always coaches (`WORK` in `prompts.ts`). Auto **never on its own** submits,
   sends, buys, deletes, or takes a live quiz/test. The student reviews and hands it in.
 - The model never sees a vault password (`src/shared/vault.ts`). Auto asks for a missing login with `request_login`
   (Classmate's own card), never in a question.
