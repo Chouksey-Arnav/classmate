@@ -17,9 +17,9 @@ export function start(root) {
     begin(s || startPictures(root)); if (!s) return; button.hidden = false; label(); on(button, 'click', () => { live.ride.pause(!live.ride.paused); label(); });
   }).catch(() => root.classList.add('flat'));
 
-  // ---------- the menu hides on the way down, and headings and cards come up as you reach them ----------
-  const nav = $('.lp-nav'); let lastY = scrollY;
-  const scrolled = () => { const y = scrollY; nav.classList.toggle('solid', y > innerHeight * 0.7); if (Math.abs(y - lastY) > 1) { nav.classList.toggle('away', y > lastY && y > 24); lastY = y; } };
+  // ---------- the menu hides on the way down and during the story, and headings and cards come up as you reach them ----------
+  const nav = $('.lp-nav'), day = $('.lp-story'); let lastY = scrollY;
+  const scrolled = () => { const y = scrollY; nav.classList.toggle('solid', y > innerHeight * 0.7); if (Math.abs(y - lastY) > 1) { const r = day.getBoundingClientRect(); nav.classList.toggle('away', (y > lastY && y > 24) || (r.top < 2 && r.bottom > innerHeight - 2)); lastY = y; } };
   on(window, 'scroll', scrolled, { passive: true }); on(window, 'resize', scrolled);
   const seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { threshold: 0.25 }); $$('.lp-rise').forEach((el) => seen.observe(el));
 

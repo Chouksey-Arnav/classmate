@@ -91,6 +91,16 @@ const Up = ({ children }: { children: string }) => (
     ))}
   </h2>
 );
+// A still of one stop, in the shape of the screen it's on. It shows when the live scene can't run, or when Reduce Motion is on.
+function Shot({ name }: { name: string }) {
+  return (
+    <picture>
+      <source media="(max-width: 760px), (max-aspect-ratio: 9/10)" srcSet={`/landing/${name}-phone.jpg`} />
+      <img src={`/landing/${name}.jpg`} alt="" loading="lazy" width={1600} height={900} />
+    </picture>
+  );
+}
+
 export default function Home() {
   return (
     <div className="lp" id="top" data-view="hero">
@@ -187,8 +197,7 @@ export default function Home() {
           <div className="lp-scene">
             {DAY.map(({ stop, shot, tone, time, title, text, note }) => (
               <article className={stop === 5 ? 'lp-cap lp-both' : 'lp-cap'} key={stop} data-stop={stop} data-tone={tone}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {shot && <img src={`/landing/${shot}.jpg`} alt="" loading="lazy" width={1600} height={900} />}
+                {shot && <Shot name={shot} />}
                 <div>
                   <small>{time}</small>
                   <h2>{title}</h2>
@@ -198,8 +207,7 @@ export default function Home() {
               </article>
             ))}
             <article className="lp-cap" data-stop={6} data-tone="dark">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
+              <Shot name="day" />
               <div>
                 <h2>{'You do the homework. It makes sure you can.'}</h2>
                 <p>Classmate remembers it, reminds you, teaches you and quizzes you.</p>
