@@ -1,19 +1,20 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import { Download } from '@/components/landing/Download';
+import { SCREENS } from '@/components/landing/live/timing.js';
 import { Mark } from '@/components/landing/missed-day/Mark';
 import { MissedDay } from '@/components/landing/missed-day/MissedDay';
 import { SUPPORT_EMAIL } from '@/lib/site';
 import '@/components/landing/missed-day/landing.css';
 
 // Rule for every line on this page: only claim what the desktop app (apps/desktop) does today. See docs/PRODUCT.md,
-// "Desktop app". The one exception is the "Next" section, which says "Planned, not in the app yet" above every word of
-// it: take that label off only when the feature ships. No invented users, schools or stats. No "first AI agent".
+// "Desktop app". Anything else says "Planned" right beside it: take that label off only when the feature ships. No
+// invented users, schools or stats. No "first AI agent".
 //
-// The first screen has to explain the whole app by itself: most people never scroll. It's a short film (public/film) that
-// plays once, muted, then rests in a quiet loop. The words and buttons over it are ordinary page text, there from the
-// start. With Reduce Motion, or where a browser won't play it, a still picture stands in. The rest of the motion lives in
-// components/landing/missed-day/effects.js.
+// The first screen has to explain the whole app by itself: most people never scroll. It's a live 3D scene (components/
+// landing/live) that plays by itself and follows the pointer; scrolling flies through the same story, one AP World
+// homework sheet from the lunch it ruined to the lunch it didn't. The words over it are ordinary page text, there from the
+// start. With Reduce Motion, or where a browser can't draw it, still pictures of the same moments stand in.
 
 const FAQ: [string, string][] = [
   [
@@ -46,12 +47,21 @@ const FAQ: [string, string][] = [
   ],
 ];
 
-// The film's four parts, with the second each one starts. effects.js reads the times from the markup.
-const PARTS: [number, string][] = [
-  [0, 'You miss a day.'],
-  [2.3, 'Classmate reads the notes.'],
-  [4.35, 'It gives you the next step.'],
-  [6.3, 'You’re caught up.'],
+// The five things Classmate is for: what it's called, what works today, what's planned.
+const FIVE: [string, string, string][] = [
+  ['Catch it', 'Say “remind me at 9” and it does.', 'Asks after class if there’s homework.'],
+  ['Plan it', 'Your tasks and a focus timer.', 'Fits homework around your game.'],
+  ['Learn it', 'The next step, not the answer.', 'Shows you where you did it before.'],
+  ['Do it together', '', 'Study calls with people in your class.'],
+  ['Keep it', 'Quizzes from your own notes.', 'Asks again tomorrow what you had help with.'],
+];
+// The same five as you scroll through them. The numbers say when each one is on screen: the place, and how far into it.
+const STORY: { from: string; shot: string; title: string; planned: string; today: string }[] = [
+  { from: '1.13-1.72', shot: 'class', title: 'It asks before you forget.', planned: 'Class ends and your phone asks if there’s homework. One tap and it’s on your list.', today: 'Tell it out loud: “Remind me at 9 to finish AP World.”' },
+  { from: '2.1-2.86', shot: 'plan', title: 'Half before the game. Half after.', planned: 'It looks at your day and splits the work around practice and dinner.', today: 'One task list and a focus timer, on your computer and on the web.' },
+  { from: '3.12-3.84', shot: 'learn', title: 'You did this before.', planned: 'It finds a question you got right and puts your own steps next to the new one.', today: 'Show it the page. It gives you one step to work out yourself.' },
+  { from: '4.12-4.58', shot: 'together', title: 'Stuck at 10 pm? So are they.', planned: 'Study calls with people in your class. Notes and next steps get written down for you.', today: '' },
+  { from: '4.62-4.84 5.1-5.42', shot: 'keep', title: 'Tomorrow, you still know it.', planned: 'What you had help with goes on a borrowed list. Next day you get one question on it, no help.', today: 'Quizzes made from your own notes.' },
 ];
 const at = (vars: Record<string, number>) => vars as CSSProperties;
 
@@ -59,12 +69,6 @@ const REPLY: [string, boolean][] = [
   ['Start with one idea:', false],
   ['water moves toward the side with more salt.', true],
   ['So if you drop a cell in salt water, which way does the water go?', false],
-];
-const PLAN: [string, string][] = [
-  ['You say you’re out.', 'One tap in the morning, and you can go back to sleep.'],
-  ['It asks people who were there.', 'Two or three classmates open a link and send a picture of their notes. Nothing to install.'],
-  ['It picks what tomorrow needs.', 'One idea tonight. The rest goes in a pile for later.'],
-  ['It tells you when it isn’t sure.', 'If only one person wrote something down, it says so and gives you the question to ask.'],
 ];
 // Headings whose words come up one after another, and sentences that ink themselves in as you scroll to them.
 const Up = ({ children }: { children: string }) => (
@@ -102,7 +106,6 @@ export default function Home() {
             Classmate
           </a>
           <a href="#features">How it works</a>
-          <a href="#next">What’s next</a>
           <a href="#guardrails">Rules</a>
           <a href="#faq">FAQ</a>
           <Link href="/web">Tasks &amp; timer</Link>
@@ -113,46 +116,76 @@ export default function Home() {
       </header>
 
       <main>
-        <section className="lp-film" aria-label="Classmate in eight seconds">
-          <div className="lp-reel" aria-hidden>
-            <picture>
-              <source media="(prefers-reduced-motion: reduce) and (max-width: 760px), (prefers-reduced-motion: reduce) and (max-aspect-ratio: 1/1)" srcSet="/film/end-phone.jpg" />
-              <source media="(prefers-reduced-motion: reduce)" srcSet="/film/end.jpg" />
-              <source media="(max-width: 760px), (max-aspect-ratio: 1/1)" srcSet="/film/start-phone.jpg" />
-              <img src="/film/start.jpg" alt="" fetchPriority="high" />
+        <section className="lp-story" aria-label="One homework sheet, from forgotten to finished" style={at({ '--screens': SCREENS })}>
+          <div className="lp-scene">
+            <picture className="lp-first">
+              <source media="(max-width: 760px), (max-aspect-ratio: 9/10)" srcSet="/landing/first-phone.jpg" />
+              <img src="/landing/first.jpg" alt="Four friends at a lunch table. Three are eating. One is rushing through homework, lunch untouched." fetchPriority="high" />
             </picture>
-            <video data-film="/film/film" muted playsInline preload="none" tabIndex={-1} />
-            <video data-film="/film/idle" muted playsInline loop preload="none" tabIndex={-1} />
-          </div>
-          <div className="lp-say">
-            <h1>Missed a day? Catch up tonight.</h1>
-            <p>Show Classmate a friend’s notes. It gives you the next step, then quizzes you on it.</p>
-            <div className="lp-go">
-              <a className="lp-btn" href="#install">
-                Get Classmate, free
-              </a>
-              <a className="lp-btn light" href="#features">
-                How it works
-              </a>
+            <canvas aria-hidden />
+            <div className="lp-say">
+              <h1>Homework shouldn’t eat your lunch.</h1>
+              <p>Classmate keeps track of what’s due, gets you to the next step, and quizzes you until you know it.</p>
+              <div className="lp-go">
+                <a className="lp-btn" href="#install">
+                  Get Classmate, free
+                </a>
+                <a className="lp-btn light" href="#features">
+                  How it works
+                </a>
+              </div>
             </div>
-            <small>On Mac and Windows. Ask out loud, show it paper, or have it look at your screen.</small>
-          </div>
-          <div className="lp-parts">
-            <ol>
-              {PARTS.map(([from, text]) => (
-                <li key={text} data-from={from}>
-                  <i />
-                  <span>{text}</span>
-                </li>
-              ))}
-            </ol>
-            <button type="button" data-play hidden>
-              Pause
-            </button>
+            <div className="lp-five">
+              <ol>
+                {FIVE.map(([name, today, planned]) => (
+                  <li key={name}>
+                    <button type="button" data-step>
+                      <i />
+                      <strong>{name}</strong>
+                      {today && <span>{today}</span>}
+                      <em>
+                        <b>Planned</b> {planned}
+                      </em>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <button type="button" data-play hidden>
+                Pause
+              </button>
+            </div>
+            {STORY.map(({ from, shot, title, planned, today }, i) => (
+              <article className="lp-cap" key={shot} data-from={from}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/landing/${shot}.jpg`} alt="" loading="lazy" width={1280} height={800} />
+                <div>
+                  <small>{FIVE[i][0]}</small>
+                  <h2>{title}</h2>
+                  <p>
+                    <b className="soon">Planned</b> {planned}
+                  </p>
+                  {today && (
+                    <p>
+                      <b className="now">Works today</b> {today}
+                    </p>
+                  )}
+                </div>
+              </article>
+            ))}
+            <article className="lp-cap lp-last" data-from="5.5-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/landing/lunch.jpg" alt="" loading="lazy" width={1280} height={800} />
+              <div>
+                <h2>Lunch is for lunch.</h2>
+                <p>Same table, next day. The homework’s done, and this time it stuck.</p>
+                <a className="lp-btn" href="#install">
+                  Get Classmate, free
+                </a>
+              </div>
+            </article>
           </div>
         </section>
 
-        <div className="lp-fall" aria-hidden />
         <section className="lp-works lp-pinned" id="features">
           <div className="lp-hold">
             <div className="lp-wrap lp-room">
@@ -190,7 +223,7 @@ export default function Home() {
                         <div>
                           <div className="lp-snap">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src="/film/note.jpg" alt="A page of notes about osmosis" width={500} height={650} />
+                            <img src="/landing/note.jpg" alt="A page of notes about osmosis" width={500} height={650} />
                           </div>
                         </div>
                       </div>
@@ -260,24 +293,6 @@ export default function Home() {
               </p>
               <p className="lp-verdict">You work it out, so you actually know it.</p>
             </article>
-          </div>
-        </section>
-
-        <section className="lp-next lp-pad" id="next">
-          <div className="lp-wrap">
-            <div className="lp-top">
-              <span className="lp-badge lp-rise">Planned, not in the app yet</span>
-              <Up>Next, it gets the notes for you.</Up>
-              <p className="lp-lede lp-rise">AI can explain any lesson, but it wasn’t in the room. The people in your class were.</p>
-            </div>
-            <ol className="lp-plan" data-fan>
-              {PLAN.map(([title, text]) => (
-                <li key={title}>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
-                </li>
-              ))}
-            </ol>
           </div>
         </section>
 
