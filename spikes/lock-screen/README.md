@@ -19,7 +19,7 @@ can't touch Classmate's data.
    ```bash
    npm run iphone
    ```
-   It needs Node 22 or newer. Say yes if it offers to install CocoaPods, and pick your iPhone.
+   It needs Xcode 26.4 or newer, Node 22 or newer, and an iPhone on iOS 16.4 or newer. Say yes if it offers to install CocoaPods, and pick your iPhone.
 4. If the phone says "Untrusted Developer": **Settings → General → VPN & Device Management**, tap your Apple ID, **Trust**.
 
 If Xcode says the bundle id is taken, change `app.classmate.locktest` in `app.json` to anything unique, delete the `ios`
