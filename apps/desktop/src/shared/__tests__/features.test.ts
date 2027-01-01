@@ -94,12 +94,12 @@ test('tasks: "MON" next to a task makes it due Monday; times work too', () => {
   assert.equal(new Date(c.at!).getMinutes(), 30);
 });
 
-test('auto prompt: finishes the work by default, prep-only when chosen, never submits', () => {
-  const finish = desktopSystemPrompt('auto', { memories: [] });
+test('auto prompt: preps the work by default, finishes it only when chosen, never submits', () => {
+  const finish = desktopSystemPrompt('auto', { memories: [], autoScope: 'finish' });
   assert.match(finish, /FINISH IT/);
   assert.match(finish, /never press submit/);
   assert.match(finish, /save_note/);
-  const prep = desktopSystemPrompt('auto', { memories: [], autoScope: 'prep' });
+  const prep = desktopSystemPrompt('auto', { memories: [] });
   assert.match(prep, /PREP ONLY/);
   assert.doesNotMatch(prep, /SCOPE_LINE/);
 });

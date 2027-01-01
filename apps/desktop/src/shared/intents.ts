@@ -2,6 +2,7 @@
 // Builds on the phone app's parser (apps/mobile/src/lib/intents.ts) and adds what only a desktop can do.
 // PURE MODULE (unit-tested with node --test).
 
+import type { AutoScope } from './autoScope.ts';
 import { isSmallChore, plainRequest, quickChore } from './chores.ts';
 import { pageToOpen } from './openNow.ts';
 import { pageAsk } from './pageAsk.ts';
@@ -61,6 +62,16 @@ const ADD_THAT = /^(.{3,}?)[,.;]?\s+(?:add|save|put)\s+(?:that|it|this)(?:\s+(?:
 // "...while I shower", "I'll be back in 20, handle X", "take care of my bio assignment"
 const AUTO_HINT =
   /\b(while i(?:'m| am)?\s+(?:in the\s+)?(?:shower|bath|away|gone|out|at practice|eating|asleep)|when i(?:'m| am)? (?:back|out of the shower)|i(?:'ll| will) be back|take care of|handle (?:my|the|this)|get (?:my|the|this) .+ done|work on (?:my|the|this) .+ for me)\b/i;
+/** What Classmate says before an Auto run it guessed from their words. Homework says which way it will go: by default
+ *  Auto sets it up and they write it (shared/autoScope.ts). */
+export function autoOffer(task: string, scope: AutoScope): string {
+  const t = task.trim();
+  const homework = DO_WORK.test(t) || (OPEN_AND_DO.test(t) && WRITE_IT.test(t)) || (AUTO_HINT.test(t) && HOMEWORK.test(t));
+  return homework && scope === 'prep' ? 'I’ll set it up so you can write it. Want me to run that on Auto?' : 'Want me to run this on Auto?';
+}
+/** Work a student hands in. Narrower than WORK, so "handle my notes" isn't called homework. */
+const HOMEWORK = /\b(?:home\s?work|hw|assignments?|essays?|worksheets?|papers?|lab\s+reports?|problem\s+sets?|psets?|discussion\s+posts?|book\s+reports?)\b/i;
+const WRITE_IT = new RegExp(String.raw`\b(?:write|do|finish|complete|answer|fill|draft)\b.*\b${WORK}\b`, 'i');
 // Short on-screen actions that need the screen ("normal mode"). "Type …" and "press …" are NOT here: the chat model
 // does those itself in one reply (<type>, <keys>; shared/quickHands.ts), with the text from its own head, instead of
 // a screenshot loop that types key by key.

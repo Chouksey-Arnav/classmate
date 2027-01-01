@@ -14,7 +14,8 @@ import { WakeLogoRibbon } from '../brand/components/WakeLogoRibbon.tsx';
 import { extractRich, plainText } from '../../../../mobile/src/lib/ai/rich.ts';
 import { mmss, phaseAt } from '../../../../mobile/src/lib/plan/pomodoro.ts';
 import { stripActions, type Actions, type Look } from '../../shared/actions.ts';
-import { parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { autoOffer, parseDesktopIntent, wantsAnswerNow } from '../../shared/intents.ts';
+import { DEFAULT_AUTO_SCOPE } from '../../shared/autoScope.ts';
 import { openLane } from '../../shared/openLane.ts';
 import { routineFor } from '../../shared/assist.ts';
 import { contentMotion, passesThrough, pillMotion } from '../../shared/pillMotion.ts';
@@ -749,7 +750,7 @@ export function Presence() {
           // over the mouse and keyboard.
           if (intent.direct) return runAgent('auto', intent.task);
           offerAuto(intent.task);
-          return reply(text, 'Want me to run this on Auto?');
+          return reply(text, autoOffer(intent.task, settingsRef.current?.autoScope ?? DEFAULT_AUTO_SCOPE));
         case 'act':
           return runAgent('act', intent.task);
         case 'yes':

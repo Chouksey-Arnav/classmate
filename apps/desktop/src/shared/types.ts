@@ -67,7 +67,8 @@ export type Settings = {
   pomodoroFloat: 'ask' | 'float' | 'background';
   /** After Auto mode finishes, write the notes on what it did by itself (no question first). */
   autoNotes: boolean;
-  /** Auto mode: finish the work (drafts, answers, the paper itself) or only prep it (outline, research, setup). */
+  /** Auto mode: only set homework up (outline, research, headings; the default) or finish it (drafts, answers, the
+   *  paper itself). Per computer, never synced (shared/autoScope.ts). */
   autoScope: 'finish' | 'prep';
   /** Tasks page: how many days of finished tasks to show (1 = today only, max 7). */
   doneDays: number;

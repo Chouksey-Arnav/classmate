@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import type { CredentialMeta } from '../shared/vault.ts';
 import type { State } from '../shared/types.ts';
+import { DEFAULT_AUTO_SCOPE, moveToSetUp } from '../shared/autoScope.ts';
 import { isParakeetId } from '../shared/parakeet.ts';
 import { can, isMas } from './distribution.ts';
 import { cleanPicks, GEMINI_DEFAULTS, OLD_DEFAULTS, type GeminiJob } from '../shared/geminiModels.ts';
@@ -53,12 +54,12 @@ const DEFAULTS: State = {
     orbPlacement: 'top-center',
     pomodoroFloat: 'ask',
     autoNotes: false,
-    autoScope: 'finish',
+    autoScope: DEFAULT_AUTO_SCOPE,
     doneDays: 1,
     accurateVoice: true,
     launchAnimation: true,
     calendarTasks: true,
-    layoutVersion: 7,
+    layoutVersion: 8,
     browsersAsked: false,
     handsControl: 'unasked',
     googleScopes: '',
@@ -142,6 +143,9 @@ export function loadStore(dir = app.getPath('userData')): State {
         state.settings.orbPlacement = 'top-center';
         state.settings.layoutVersion = 7;
       }
+      // v8: Auto sets homework up and the student writes it, by default. Moves everyone once (the file can't say who
+      // picked "Finish it for me" and who just had the old default); a later choice in Settings → General sticks.
+      moveToSetUp(state.settings);
       if (!isParakeetId(state.settings.classmateVoiceModel)) state.settings.classmateVoiceModel = 'parakeet-v2';
       // A quiz still "generating" when the app quit will never finish.
       state.quizzes = (state.quizzes ?? []).filter((q) => q.status !== 'generating');

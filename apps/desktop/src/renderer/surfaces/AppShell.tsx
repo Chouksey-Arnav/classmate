@@ -1454,10 +1454,10 @@ function Settings({ state, platform, sec, setSec }: { state: State; platform: st
           <Row title="Look when it needs to" desc="Opens the camera by itself when you mention your paper or worksheet, and looks at your screen when you mention it. It snaps the photo when the page is steady."><Toggle on={s.autoLook} set={(v) => void setSettings({ autoLook: v })} label="Look when needed" /></Row>
           {!noHands && <>
           <Row title="Suggest Auto mode" desc="When you ask for a multi-step job, Classmate offers to do it on Auto. It always asks first and never starts by itself."><Toggle on={s.suggestAuto} set={(v) => void setSettings({ suggestAuto: v })} label="Suggest Auto" /></Row>
-          <Row title="What Auto mode does with homework" desc="Either way it never submits, sends or takes a live quiz or test: you review and hand it in.">
+          <Row title="What Auto mode does with homework" desc="Set it up: it finds the assignment, opens the doc, adds headings and an outline, and you write it. Either way it never submits, sends or takes a live quiz or test. This choice stays on this computer.">
             <select className={`${input} w-60`} value={s.autoScope} onChange={(e) => void setSettings({ autoScope: e.target.value as State['settings']['autoScope'] })}>
-              <option value="finish">Finish it for me</option>
               <option value="prep">Set it up, I write it</option>
+              <option value="finish">Finish it for me</option>
             </select>
           </Row>
           <Row title="Classmate writes notes" desc="After Auto mode finishes, Classmate saves a note of what it did and what you should check. It can also save notes when you ask.">
@@ -1584,7 +1584,7 @@ function AiSettings({ state }: { state: State }) {
       )}
       {has.gemini && s.gemini18 && (s.provider === 'gemini' || s.autoProvider === 'gemini') && <GeminiModels state={state} />}
       {!noHands && (
-      <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it opens links, reads articles, types and fills in your assignments. Gemini runs it with just your Gemini key (18+). Claude is optional; pick it only if you also have an Anthropic key. Either way it stops and asks you before it submits, sends, buys or deletes anything.">
+      <Panel title="Who runs Auto mode" sub="Auto mode works on your screen: it opens links, reads articles, types, and sets up your assignments (or finishes them, if you pick that in Settings → General). Gemini runs it with just your Gemini key (18+). Claude is optional; pick it only if you also have an Anthropic key. Either way it stops and asks you before it submits, sends, buys or deletes anything.">
         <div className="grid grid-cols-2 gap-2">
           {([['gemini', 'Gemini (recommended)', has.gemini && s.gemini18 ? 'Your Gemini key. Nothing else needed.' : 'Needs only a Gemini key (18+)'], ['claude', 'Claude', has.anthropic ? 'Your Anthropic key' : 'Needs an Anthropic key. Without one, Auto uses Gemini.']] as const).map(([id, label, sub]) => (
             <button key={id} onClick={() => void setSettings({ autoProvider: id })} className={`rounded-xl border px-3.5 py-3 text-left transition ${s.autoProvider === id ? 'border-ember bg-ember-soft/40 shadow-[0_0_0_3px_rgba(216,89,52,0.08)]' : 'border-line hover:bg-paper'}`}>

@@ -75,8 +75,8 @@ export default function Privacy() {
       <ul>
         <li>
           <strong>What our server keeps:</strong> a random account ID; your age range (13–17 or 18 and over); which version of these Terms you agreed to and
-          when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths, how Auto mode
-          handles homework, and whether Classmate Voice is on and which speech model it uses); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
+          when; your grade and daily focus goal, if you set them; your Classmate switches (such as sounds, voice speed, Pomodoro lengths, and
+          whether Classmate Voice is on and which speech model it uses; older versions of the computer app also send how Auto mode handles homework); minutes of finished Pomodoro focus per day; how many answers Classmate gave you per day and how many AI tokens that used
           (counts only, never the questions or answers); and, for each place you’re signed in, the kind of device (Mac, Windows, Linux, iPhone or web), the app
           version and when it was last used.
         </li>

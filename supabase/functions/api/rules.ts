@@ -38,7 +38,8 @@ const bool: Check = (v) => typeof v === 'boolean';
 const num = (lo: number, hi: number): Check => (v) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const oneOf = (...xs: string[]): Check => (v) => typeof v === 'string' && xs.includes(v);
 
-/** Settings that sync between a student's computers. Switches and numbers only. */
+/** Settings that sync between a student's computers. Switches and numbers only. `autoScope` (what Auto does with
+ *  homework) is left out on purpose: an older copy or an old account would switch it back to "finish". */
 export const SYNCED_SETTINGS: Record<string, Check> = {
   speakReplies: bool,
   sounds: bool,
@@ -53,7 +54,6 @@ export const SYNCED_SETTINGS: Record<string, Check> = {
   orbPlacement: oneOf('top-center', 'bottom-center', 'bottom-right'),
   pomodoroFloat: oneOf('ask', 'float', 'background'),
   autoNotes: bool,
-  autoScope: oneOf('finish', 'prep'),
   briefingDefault: oneOf('ask', 'always', 'never'),
   doneDays: num(1, 7),
   launchAnimation: bool,
