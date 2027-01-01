@@ -37,7 +37,7 @@ export function startRide(root, { ages, still }) {
   const words = () => {
     const at = STOPS.findIndex((s, i) => Math.abs(where - s) < (i === last ? 0.24 : 0.15)), k = at < 0 && Math.abs(where - 1.42) < 0.42 ? 'way' : at; if (k === shown) return; shown = k;
     caps.forEach((el) => el.classList.toggle('on', el.dataset.stop === String(k))); const cap = caps.find((el) => el.dataset.stop === String(k)); if (cap) section.dataset.tone = cap.dataset.tone;
-    section.classList.toggle('end', k === last); const passed = STOPS.filter((s) => s < where + 0.16).length - 1; dots.forEach((el) => { el.classList.toggle('on', +el.dataset.go === k); el.classList.toggle('past', +el.dataset.go < passed); });
+    section.classList.toggle('end', k === last); const passed = at >= 0 ? at : STOPS.filter((s) => s < where + 0.16).length - 1; dots.forEach((el) => { el.classList.toggle('on', +el.dataset.go === k); el.classList.toggle('past', +el.dataset.go < passed); });
   };
 
   return {

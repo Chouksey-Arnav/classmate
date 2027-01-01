@@ -575,35 +575,33 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page opens on a live 3D story (Dec 31, 2026, rebuilt Jan 1, 2027)
-`apps/web/src/app/page.tsx`, with the story in `apps/web/src/components/landing/live/` and the rest of the page's motion in
-`apps/web/src/components/landing/missed-day/`. The first version followed one homework sheet through five steps. Arnav liked
-the animations but it went too fast and made Classmate look like a homework tracker, so the story is now about the whole app.
-- **The one sentence:** Classmate is a free AI for high school students that already knows their classes and what's due, gets
-  them started, teaches the next step instead of giving the answer, and checks they really know it. A chatbot only answers
-  when you ask.
-- **The story is one school day lived twice.** Lunch with it, lunch without it, then the clock runs back: class (the homework
-  lands on the list), the sky over his game and dinner, his desk (he says it and it opens), a valley made of the worksheet (one
-  question at a time puts down a stone, and he makes the last jump), a quiz under the moon, the next day's lunch, a house that
-  evening with what's planned, and then every place at once, set round a clock. What's planned comes after the story ends, so
-  the good ending never leans on something that isn't built.
-- **Ten stops.** `timing.js` lists them. Scrolling flies to the next one at a set top speed, and letting go between two takes
-  you on to the nearest finished one (`ride.js`). What happens at a stop runs on its own clock once you arrive, so a fast
-  scroller still sees it.
-- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the ten places and the doorways
-  between them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
-- **For filming:** G plays the whole day at reading speed (about 98 seconds), Shift and G plays a short cut (about 15 seconds:
-  the list, the next step, the quiz, the whole day), H hides the menu, Esc stops.
-- **Files:** `public/landing`, about 3.5 MB to start and 2.3 MB more on the way, loaded after the page's text. Everything is our
-  own, see `public/landing/CREDITS.txt`. Nothing comes from any other website.
+## The landing page says what Classmate does, then shows it in live 3D (rebuilt Jan 1, 2027)
+`apps/web/src/app/page.tsx`, with the live picture in `apps/web/src/components/landing/live/` and the rest of the page's motion in
+`apps/web/src/components/landing/missed-day/`. Arnav asked for a page that anyone understands, even someone who knows nothing
+about the app: the main things at the top, the animation at the bottom, and not much scrolling.
+- **Order:** the first screen, "Why not just use a chatbot?", the 3D story, install and questions. About 12 screens of
+  scrolling, down from about 24.
+- **The first screen says all of it:** what it is, the four jobs (remembers, reminds, teaches, quizzes), and what setup needs.
+  The student behind the words acts out each job in turn, five seconds each. Pressing one shows it.
+- **Words a stranger knows.** No course names, no US school terms, no slogans. Headlines say what happens.
+- **The story is one homework, without Classmate and with it.** Seven stops: you forgot and rush it at lunch; the day runs
+  again and you tell Classmate once; it reminds you at 7:30; it asks smaller questions until you get there; it quizzes you from
+  your notes; both lunches side by side; the whole day round the logo. It should make sense with the words covered.
+- **Classmate always looks the same** in the pictures: a dark pill with the logo, with cards dropping out from under it. People
+  talk in cream bubbles.
+- **How it moves.** `timing.js` lists the stops. Scrolling flies to the next one at a set top speed, and letting go between two
+  takes you on to the nearest (`ride.js`). What happens at a stop runs on its own clock once you arrive.
+- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the places and the doorways between
+  them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
+- **For filming:** G plays the whole page (about 110 seconds), Shift and G plays a short cut (about 17 seconds), H hides the
+  menu, Esc stops.
+- **Files:** `public/landing`, loaded after the page's text. Everything is our own, see `public/landing/CREDITS.txt`.
 - **When it can't run:** with no WebGL the same scroll moves through still pictures; with Reduce Motion they're one under
-  another. Same words either way. On a slow computer it draws softer before it stutters. Off screen and in a hidden tab it stops.
-  There's a pause button.
-- **What isn't built is in one place,** the house, under "Planned": the after class question, planning round a game, "You did
-  this before" and study calls. Move one out only when it ships.
-- **Claims the story makes, and where they live:** Google Classroom work turning into tasks with due dates and reminders, if the
-  school allows the connection; opening an app, adding a task and starting a timer by voice; Learn mode's one step at a time
-  from the screen or paper; quizzes from notes that say why.
-- **Below it:** how it works with a sample chat and a real three question quiz, a chatbot next to Classmate, the rules, the
-  email, install, FAQ.
+  another. Phones get pictures of their own. Redraw the stills when a scene changes.
+- **What isn't built is in one place,** the "Planned next" list under the comparison, in words only. Move one out only when it
+  ships.
+- **Google Classroom is not part of the main promise.** The story has the student say the homework out loud, which works for
+  everyone. The first question in the FAQ says Classroom can connect if the school allows it, and that Canvas can't yet.
+- **Setup is said up front.** The first screen says it needs a free Google AI key, because "free, just talk to it" followed by a
+  surprise key felt like a trick to test readers.
 - **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.

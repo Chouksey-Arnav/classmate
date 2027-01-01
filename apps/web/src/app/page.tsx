@@ -63,19 +63,19 @@ const JOBS: [string, string][] = [
 // The story, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
 const DAY: { stop: number | 'way'; shot?: string; tone: 'light' | 'dark'; time: string; title: string; text: string; note?: string }[] = [
   { stop: 0, shot: 'late', tone: 'light', time: 'Without Classmate', title: 'You forgot your homework.', text: 'So you rush it at lunch. You don’t eat, and you don’t learn it.' },
-  { stop: 'way', tone: 'dark', time: 'One day earlier', title: 'Same day.\nNow with Classmate.', text: '' },
-  { stop: 1, shot: 'class', tone: 'light', time: 'In class', title: 'Tell it once.', text: 'Say it out loud to your computer. Now Classmate remembers, so you don’t have to.' },
-  { stop: 2, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'It reminds you.', text: 'You forgot again. Classmate didn’t. Ask, and it opens what you need to start.' },
+  { stop: 'way', tone: 'dark', time: 'One day earlier', title: 'Start again.\nNow with Classmate.', text: '' },
+  { stop: 1, shot: 'class', tone: 'light', time: 'With Classmate', title: 'Tell it once.', text: 'Say what’s due, or type it. Now Classmate remembers, so you don’t have to.' },
+  { stop: 2, shot: 'desk', tone: 'dark', time: '7:30 that evening', title: 'It reminds you.', text: 'You forgot. Classmate didn’t. Ask, and it opens what you need to start.' },
   { stop: 3, shot: 'page', tone: 'light', time: 'Stuck on question 7', title: 'It helps you think.', text: 'It doesn’t hand you the answer. It asks something smaller, then the next thing, until you get there yourself.', note: 'That’s Learn mode. It looks at your screen or paper only when you ask.' },
   { stop: 4, shot: 'quiz', tone: 'dark', time: 'Before bed', title: 'It checks you know it.', text: 'Your own notes become a quiz. Get one wrong, and it tells you why.' },
   { stop: 5, shot: 'lunch', tone: 'light', time: 'The next day', title: 'Same lunch. Two different days.', text: '' },
 ];
 // A typical chatbot, next to Classmate in Learn mode.
 const VERSUS: [string, string][] = [
-  ['Waits for you to ask.', 'Reminds you first.'],
+  ['Usually waits for you to ask.', 'Reminds you first.'],
+  ['Doesn’t keep your homework list.', 'Keeps your list, with what’s due when.'],
   ['You copy, paste and explain.', 'Looks at your screen or paper when you ask it to.'],
-  ['Usually just gives you the answer.', 'Gives you a small step. Then it’s your turn.'],
-  ['The chat ends, and so does the help.', 'Quizzes you from your own notes.'],
+  ['Often gives you the whole answer.', 'Gives you a small step. Then it’s your turn.'],
 ];
 // Not built yet. Move one out of here only when it ships.
 const NEXT = ['Asks after class if there’s homework', 'Fits homework around your games', 'Finds a similar question you solved before', 'Study calls with your classmates'];
@@ -141,7 +141,7 @@ export default function Home() {
             </picture>
             <div>
               <h1>An AI study partner for your homework.</h1>
-              <p>Classmate is a free app for students. It sits on your computer, and you just talk to it.</p>
+              <p>Classmate is a free computer app for students who forget homework or get stuck on it. You just talk to it.</p>
               <ol className="lp-jobs">
                 {JOBS.map(([name, text], i) => (
                   <li key={name}>
@@ -156,7 +156,7 @@ export default function Home() {
                 <a className="lp-btn" href="#install">
                   Get it free
                 </a>
-                <span className="lp-plain">Mac and Windows</span>
+                <span className="lp-plain">Mac and Windows. Setup needs a free Google AI key.</span>
               </div>
             </div>
           </div>
@@ -209,7 +209,7 @@ export default function Home() {
             <article className="lp-cap" data-stop={6} data-tone="dark">
               <Shot name="day" />
               <div>
-                <h2>{'You do the homework. It makes sure you can.'}</h2>
+                <h2>{'You do the homework. It helps you understand it.'}</h2>
                 <p>Classmate remembers it, reminds you, teaches you and quizzes you.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
@@ -244,12 +244,12 @@ export default function Home() {
                 </p>
               </li>
               <li className="lp-rise" style={at({ '--d': 1 })}>
-                <h3>Add your own AI key</h3>
-                <p>A free Gemini key runs it. Google only lets adults hold one, so if you’re under 18, a parent or guardian sets it up.</p>
+                <h3>Add a free AI key</h3>
+                <p>The key is a code from Google that lets Classmate use its AI, called Gemini. Google only gives keys to adults, so if you’re under 18, a parent or guardian sets it up.</p>
               </li>
               <li className="lp-rise" style={at({ '--d': 2 })}>
                 <h3>Say “Hey Classmate”</h3>
-                <p>Or press ⌥⇧Space (Alt+Shift+Space on Windows). Turn on the wake word in Settings → Voice.</p>
+                <p>Switch this on in Settings → Voice. Or press ⌥⇧Space (Alt+Shift+Space on Windows), and talk or type.</p>
               </li>
             </ol>
             <div className="lp-rise" id="faq">
