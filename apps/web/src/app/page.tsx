@@ -49,11 +49,11 @@ const FAQ: [string, string][] = [
 
 // The five things Classmate is for: what it's called, what works today, what's planned.
 const FIVE: [string, string, string][] = [
-  ['Catch it', 'Say “remind me at 9” and it does.', 'Asks after class if there’s homework.'],
+  ['Catch it', 'Say “remind me at 9.”', 'Asks after class if there’s homework.'],
   ['Plan it', 'Your tasks and a focus timer.', 'Fits homework around your game.'],
-  ['Learn it', 'The next step, not the answer.', 'Shows you where you did it before.'],
+  ['Learn it', 'The next step, not the answer.', 'Shows where you did it before.'],
   ['Do it together', '', 'Study calls with people in your class.'],
-  ['Keep it', 'Quizzes from your own notes.', 'Asks again tomorrow what you had help with.'],
+  ['Keep it', 'Quizzes from your own notes.', 'Asks you again the next day.'],
 ];
 // The same five as you scroll through them. The numbers say when each one is on screen: the place, and how far into it.
 const STORY: { from: string; shot: string; title: string; planned: string; today: string }[] = [

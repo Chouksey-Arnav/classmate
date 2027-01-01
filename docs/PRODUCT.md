@@ -575,28 +575,30 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page opens on a film: the missed day (Dec 31, 2026)
-`apps/web/src/app/page.tsx`, motion in `apps/web/src/components/landing/missed-day/`. Most people never scroll, so the
-first screen has to explain the whole app by itself. Everything under it is for people who want more.
-- **The film (8 seconds, muted, plays once):** a student lifts out of their seat while class goes on (you miss a day),
-  loose pages of notes get pulled into the logo (Classmate reads the notes), one card comes out (the next step), and the
-  student lands back in the seat with it (caught up). Then a quiet 3 second loop holds the last moment.
-- **The words don't wait for it.** The headline and both buttons are page text and are there from the first frame. Four
-  captions with progress bars follow the film, so it works with no sound. There's a pause and replay button.
-- **Files:** `public/film`. `film.mp4` and `idle.mp4` are for wide screens; the `-phone` ones are a closer crop for phones.
-  With Reduce Motion no video loads and `end.jpg` shows. If a browser won't autoplay, the first picture stays with a Play
-  button. Off screen it pauses.
-- **How the film was made:** modelled, animated and rendered in Blender, with cloth simulation for the clothes. The
-  student's body started from MakeHuman's base mesh, which its makers released as CC0 (public domain); the clothes, hair,
-  classroom, pages, logo and movement are our own. See `public/film/CREDITS.txt`. Nothing comes from any other website.
-- **The pages carry on down.** As you scroll off the film, three pages of notes fall out of it, and one lands in the sample
-  chat as its first message. They're plain page elements (strips hinged like paper), no 3D library, off with Reduce Motion.
-- **Below the film:** how it works with a sample chat and a real three question quiz, Classmate next to an answer bot, the
-  planned part (gathering notes from classmates, labelled "Planned, not in the app yet"), the rules, the email, install, FAQ.
-- **"Next, it gets the notes for you" is planned, not built.** It's the one exception to "don't advertise a feature that
-  isn't built", allowed because the section says Planned. Take the label off only when it ships.
+## The landing page opens on a live 3D story (Dec 31, 2026)
+`apps/web/src/app/page.tsx`, with the story in `apps/web/src/components/landing/live/` and the rest of the page's motion in
+`apps/web/src/components/landing/missed-day/`. Most people never scroll, so the first screen has to explain the whole app by
+itself. It replaced an eight second film, which Arnav turned down: it felt like a film, and the students behind looked wrong.
+- **The story follows one AP World homework sheet.** First screen, by itself: a student rushes it at lunch without eating,
+  then five things turn up (catch it, plan it, learn it, do it together, keep it), the sheet gets done and they eat. It then
+  keeps going quietly and follows the pointer. Scrolling flies through the same story: the lunch room, back through the clock
+  to class, through the phone into a day of time blocks, through the page into old homework, a house at night with four
+  students on a call, and out of its window to the next day's lunch, finished.
+- **It's live, not recorded.** `rig.js` works out every pose each frame (where to look, what to hold, blinking, breathing),
+  `story.js` holds the six places and the doorways between them, `draw.js` is a small WebGL renderer, `stage.js` ties it to
+  the scroll and the page. No 3D library. `timing.js` sets how long each place lasts.
+- **Files:** `public/landing`, about 3.5 MB, loaded after the page's text. Shapes and light were made with scripts in Blender.
+  Everything is our own, see `public/landing/CREDITS.txt`. Nothing comes from any other website.
+- **When it can't run** (Reduce Motion, no WebGL, a very slow graphics card) the same moments show as still pictures with the
+  same words. On a slow computer it draws softer before it stutters. Off screen and in a hidden tab it stops. There's a pause
+  button.
+- **What isn't built says Planned, every time.** The after class question, planning round a game, "You did this before", study
+  calls, the borrowed list and the next day question are planned. "Works today" lines are only for what the desktop app or the
+  web page does now. Take a Planned label off only when it ships.
+- **Below it:** how it works with a sample chat and a real three question quiz, Classmate next to an answer bot, the rules, the
+  email, install, FAQ.
 - **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.
   "Guided steps, never shortcuts" came off the page because Auto's default makes it untrue.
 - **No timed download popup on the landing page.** It landed on top of the story. Locked features still open it.
-- **For filming the page:** press G at the top to play the film and then glide down (1 to 4 set the speed), H to hide the
-  menu and the film's button, Esc to stop. It stops by itself on the ending line.
+- **For filming the page:** press G at the top to play the first screen from the start and then glide down (1 to 4 set the
+  speed), H to hide the menu and the pause button, Esc to stop. It stops by itself on the ending line.
