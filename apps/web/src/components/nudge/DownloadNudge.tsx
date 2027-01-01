@@ -1,9 +1,10 @@
 'use client';
 // "Classmate lives in the app." The web is the front door (landing page, sign-in, your account); the real features
 // (Hey Classmate, Classmate Voice, Auto mode, notes, quizzes) only run in the Mac app. So on every page of the site
-// this comes up: a few seconds after you land, again every couple of minutes while you keep browsing on the web,
+// this comes up: a few seconds after you open one of its other pages, again every couple of minutes while you keep browsing on the web,
 // and the moment you click any feature that only the app has (openDownload()).
 //
+// Never on a timer on the landing page: its last screen is already the download, and a popup would land on top of the story.
 // Never on the legal and support pages: people (and app reviewers) must be able to read those without a popup.
 // Never once the app was downloaded from this browser in the last day (then it says "open the app" instead, briefly).
 import { usePathname } from 'next/navigation';
@@ -39,7 +40,7 @@ export function DownloadNudge() {
   const timer = useRef<number | null>(null);
   const skip = SKIP.test(path);
 
-  const skipRef = useRef(skip);
+  const skipRef = useRef(skip || path === '/');
   const schedule = useCallback((ms: number) => {
     if (timer.current) window.clearTimeout(timer.current);
     const tick = () => {
@@ -55,7 +56,7 @@ export function DownloadNudge() {
   }, []);
 
   useEffect(() => {
-    skipRef.current = skip;
+    skipRef.current = skip || path === '/';
     schedule(recentlyDownloaded() ? AGAIN_MS * 3 : FIRST_MS);
     return () => void (timer.current && window.clearTimeout(timer.current));
   }, [path, skip, schedule]);

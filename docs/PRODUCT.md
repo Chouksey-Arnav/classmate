@@ -585,3 +585,27 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
 - **App Store:** this all works in the direct download (DMG) only. The Mac App Store copy has no hands (Dec 19, see
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
+
+## The landing page is one live 3D moment (rebuilt Jan 1, 2027)
+`apps/web/src/app/page.tsx`, with the live picture in `apps/web/src/components/landing/live/` and the rest of the page's motion in
+`apps/web/src/components/landing/one-moment/`. Arnav asked for a short page made for the Stevens judges: one glance has to be enough
+on a video, the situation has to fit every student, and the 3D has to look professional. So it is three screens of scrolling.
+
+- **The point:** AI can explain any lesson, but it wasn't in your class. Show Classmate your friends' notes and it teaches you what
+  you missed. Everyone has missed a day, so nothing else needs explaining.
+- **Five moments in one room:** the first screen, "You missed Tuesday." (your desk, empty), "Your friends were there." (notes lift off
+  the other desks and circle yours), "It teaches you what you missed." (they pour into the logo and come out as three cards: what you
+  missed, a small question, a quiz), "Walk in ready." (the next morning).
+- **One lesson, told once.** Two dozen pages of notes in the air, every one different, then one of them followed from start to finish: why
+  leaves turn yellow. The card names whose note each part came from. Change them in the picture files `pages.webp` and `cards.webp`.
+- **Honest lines.** You show it the notes. Asking your friends for you is marked "Coming next" on the page. Setup (the Google AI key,
+  the first open warning), questions and what's planned are on `/start`, one press away.
+- **How the picture is made:** `draw.js` is a small WebGL renderer written for this room, with no library. Bounced light is worked out
+  beforehand and stored on the meshes, once for the sun and once for the sky, so the time of day can change. Sun and shadows, light
+  through paper, floor reflections, light shafts, depth of field and glow are live. `scene.js` says where everything is for any
+  place from 0 to 4; `ride.js` turns scrolling into that place. If a computer can't keep up, it draws softer instead of stuttering.
+- **Without 3D or with Reduce Motion** the page shows five still pictures of the same moments. Redraw them when the scene changes.
+- **Filming:** G plays the page by itself in 15.6 seconds, H hides the menu and buttons, Esc or a scroll stops it. Times are in
+  `timing.js`, matched to the pitch.
+- **Files:** `public/landing`, about 1.1 MB for the live version, loaded after the text. Everything is our own, see `CREDITS.txt`.
+
