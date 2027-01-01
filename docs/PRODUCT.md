@@ -585,8 +585,8 @@ on a video, the situation has to fit every student, and the 3D has to look profe
 - **Five moments in one room:** the first screen, "You missed Tuesday." (your desk, empty), "Your friends were there." (notes lift off
   the other desks and circle yours), "It teaches you what you missed." (they pour into the logo and come out as three cards: what you
   missed, a small question, a quiz), "Walk in ready." (the next morning).
-- **No example twice.** Twelve pages of notes from twelve subjects, and each card uses another one. Change them in the picture files
-  `pages.webp` and `cards.webp`.
+- **One lesson, told once.** Two dozen pages of notes, each from another subject, then one of them followed from start to finish: why
+  leaves turn yellow. The card names whose note each part came from. Change them in the picture files `pages.webp` and `cards.webp`.
 - **Honest lines.** You show it the notes. Asking your friends for you is marked "Coming next" on the page. Setup (the Google AI key,
   the first open warning), questions and what's planned are on `/start`, one press away.
 - **How the picture is made:** `draw.js` is a small WebGL renderer written for this room, with no library. Bounced light is worked out

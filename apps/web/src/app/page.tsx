@@ -38,12 +38,12 @@ const MOMENTS: Moment[] = [
   },
   {
     shot: 'teaches',
-    alt: 'Three cards: what you missed, a small question with the answer, and a quiz question answered right.',
+    alt: 'Three cards about one lesson, why leaves turn yellow: what three friends wrote down, a chat that asks small questions, and a quiz answered right.',
     tone: 'dark',
     title: 'It teaches you what you missed.',
-    text: 'It reads the notes, asks you small questions, then quizzes you. It reminds you what’s due, too.',
+    text: 'It puts the notes together, asks you small questions, then checks you’ve got it.',
   },
-  { shot: 'ready', alt: 'Morning light fills the classroom. The board says Wednesday.', tone: 'light', title: 'Walk in ready.', text: 'Classmate turns your friends’ notes into your lesson.' },
+  { shot: 'ready', alt: 'Morning light fills the classroom. The board says Wednesday.', tone: 'light', title: 'Walk in ready.', text: 'Lesson learned. Quiz done. Homework on your list, with a reminder.' },
 ];
 const vars = { '--screens': SCREENS } as CSSProperties;
 
