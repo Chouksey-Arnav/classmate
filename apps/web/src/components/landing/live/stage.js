@@ -1,46 +1,33 @@
 import { clamp } from './maths.js';
 import { makeRenderer } from './draw.js';
-import { makeStory } from './story.js';
 import { startRide } from './ride.js';
+import { makeScene } from './scene.js';
 
-// Runs everything live on the page. There is one picture, fixed behind the page, and two sections you can see it through: the
-// first screen (.lp-hero) and the story at the bottom (.lp-story). The part between them slides over it. Everything is fetched from
-// /landing. The files are squeezed (gzip) and unpacked here by the browser. The classroom is needed to start; the
-// place you go to after it arrives while you look.
+// Runs the live picture behind the page. Its files are in /landing: the room (gzip, unpacked here by the browser) and two pictures.
 const BASE = '/landing/';
-
-const unpack = async (name) => new Response((await fetch(BASE + name)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-const picture = async (name, width) => createImageBitmap(await (await fetch(BASE + name)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(width ? { resizeWidth: width, resizeHeight: width / 2, resizeQuality: 'high' } : {}) });
+const picture = async (name) => createImageBitmap(await (await fetch(BASE + name)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 // one file holds a list of what's inside, then the numbers
-const open = (buffer) => { const n = new DataView(buffer).getUint32(0, true), list = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, n))), at = 4 + n + ((4 - (n % 4)) % 4); return { list, data: (from, size) => buffer.slice(at + from, at + from + size) }; };
+const unpack = async (name) => { const b = await new Response((await fetch(BASE + name)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), n = new DataView(b).getUint32(0, true); return { meta: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), data: b.slice(4 + n + ((4 - (n % 4)) % 4)) }; };
 
-/** Starts both. Resolves to null when this browser can't draw it, so the still pictures stay. */
-export async function startStory(root) {
-  const canvas = root.querySelector('.lp-live'), gl = canvas.getContext('webgl', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
+/** Starts it. Resolves to null when this browser can't draw it, so the still pictures stay. */
+export async function startLive(root) {
+  const canvas = root.querySelector('.lp-live'), gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
   if (!gl || !('DecompressionStream' in window)) return null;
-  const set = async (name) => { const [pack, pic] = await Promise.all([unpack(name + '.bin'), picture(name + '.webp')]), { list, data } = open(pack); return { meta: list, data: data(0, list.nv * 12 + list.ni * 2), pic }; };
-  const phone = Math.min(innerWidth, innerHeight) < 600, [pack, art, ui, room] = await Promise.all([unpack('people.bin'), picture('art.webp'), picture('ui.webp', phone ? 2048 : 0), set('class')]), { list, data } = open(pack);
-  const draw = makeRenderer(gl, { people: { meta: list.people, data: data(0, list.bytes) }, sets: { class: room }, art, ui, shadow: phone ? 1024 : 2048 });
-  for (const [name, [v, nv, i, ni]] of Object.entries(list.props)) draw.shape(name, { v: new Float32Array(data(list.bytes + v, nv * 36)), i: new Uint16Array(data(list.bytes + i, ni * 2)) });
-  const story = makeStory(draw, { people: list.people, art: list.art, ui: list.ui });
-  set('gap').then((s) => { if (!gone) draw.room('gap', s); }).catch(() => {});
-
-  const ride = startRide(root, { ages: story.ages });
-  let gone = false, raf = 0, before = 0, t = 0, px = 0, py = 0, tx = 0, ty = 0, sharp = 1, slow = 0, since = 0, pace = 0.016, tried = 0, settled = false, held = -1;
-  const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight, most = phone ? 1.6e6 : 3.4e6, r = Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (w * h))) * sharp, W = Math.round(w * r), H = Math.round(h * r); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; return true; } return false; };
+  const small = Math.min(innerWidth, innerHeight) < 600, [room, pages, cards] = await Promise.all([unpack('room.bin'), picture('pages.webp'), picture('cards.webp')]), scene = makeScene(makeRenderer(gl, { room, pages, cards, small })), ride = startRide(root);
+  let gone = false, raf = 0, before = 0, t = 4, px = 0, py = 0, tx = 0, ty = 0, sharp = 1, slow = 0, since = 0, pace = 0.016, tried = 0, settled = false, held = -1;
+  const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight, r = Math.min(devicePixelRatio || 1, 2, Math.sqrt((small ? 1.1e6 : 2.9e6) / (w * h))) * sharp, W = Math.round(w * r), H = Math.round(h * r); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; return true; } return false; };
   const frame = (ms) => {
-    raf = requestAnimationFrame(frame); const gap = (ms - before) / 1000; before = ms; if (document.hidden) return; const dt = clamp(gap, 0.001, 0.05), where = ride.step(dt), still = ride.paused, hero = ride.view === 'hero' ? ride.hero : undefined; if (!ride.view) { held = -2; return; }
-    const fresh = size(); if (still) { const at = hero === undefined ? where : -1 - hero; if (at === held && !fresh) return; held = at; for (let k = 0; k < story.ages.length; k++) story.ages[k] = 60; } else held = -2;
-    tx += (px - tx) * (1 - Math.exp(-dt * 3)); ty += (py - ty) * (1 - Math.exp(-dt * 3)); if (!still) t += dt;
-    story.frame({ where, hero, t, dt: still ? 0.0001 : dt, pointer: [tx, ty], aspect: canvas.width / canvas.height, width: canvas.width, height: canvas.height, px: canvas.height / 900, gl });
-    // if this computer can't keep up, draw a little softer rather than stutter. If softer didn't help (a laptop saving
-    // its battery holds every page to 30 pictures a second), go back to sharp and leave it
-    if (gap < 0.2 && !settled) { pace += (gap - pace) * 0.05; slow = gap > 0.022 ? slow + 1 : Math.max(0, slow - 0.5); if (++since > 50 && slow > 24) { if (tried && pace > tried * 0.94) { sharp = Math.min(1, sharp / 0.84); settled = true; } else if (sharp > 0.5) { tried = pace; sharp *= 0.84; } slow = since = 0; } }
+    raf = requestAnimationFrame(frame); const gap = (ms - before) / 1000; before = ms; if (document.hidden) return; const dt = clamp(gap, 0.001, 0.05), where = ride.step(dt); if (!ride.seen) return;
+    const fresh = size(); if (ride.paused) { if (where === held && !fresh) return; held = where; } else { held = -1; t += dt; tx += (px - tx) * (1 - Math.exp(-dt * 2.6)); ty += (py - ty) * (1 - Math.exp(-dt * 2.6)); }
+    scene.frame({ where, t, pointer: [tx, ty], aspect: canvas.width / canvas.height, width: canvas.width, height: canvas.height });
+    // if this computer can't keep up, draw a little softer rather than stutter. If softer didn't help (a laptop saving its
+    // battery holds every page to 30 pictures a second), go back to sharp and leave it
+    if (gap < 0.25 && !settled) { pace += (gap - pace) * 0.06; slow = gap > 0.0215 ? slow + 1 : Math.max(0, slow - 0.5); if (++since > 36 && slow > 18) { if (tried && pace > tried * 0.95) { sharp = Math.min(1, sharp / 0.8); settled = true; } else if (sharp > 0.45) { tried = pace; sharp *= 0.8; } slow = since = 0; } }
   };
-  const stop = new AbortController(), on = (el, type, run, o) => el.addEventListener(type, run, { ...o, signal: stop.signal });
-  on(window, 'pointermove', (e) => { if (e.pointerType === 'mouse') { px = (e.clientX / innerWidth) * 2 - 1; py = 1 - (e.clientY / innerHeight) * 2; } }, { passive: true });
-  on(canvas, 'webglcontextlost', (e) => { e.preventDefault(); root.classList.remove('live'); root.classList.add('pics'); });
-  raf = requestAnimationFrame((ms) => { before = ms; frame(ms + 16); root.classList.add('live'); });
+  const stop = new AbortController(), on = (el, type, run) => el.addEventListener(type, run, { signal: stop.signal });
+  on(window, 'pointermove', (e) => { if (e.pointerType === 'mouse') { px = (e.clientX / innerWidth) * 2 - 1; py = 1 - (e.clientY / innerHeight) * 2; } });
+  on(canvas, 'webglcontextlost', (e) => { e.preventDefault(); gone = true; cancelAnimationFrame(raf); root.classList.remove('live'); root.classList.add('flat'); });
+  raf = requestAnimationFrame((ms) => { before = ms; frame(ms + 16); if (!gone) root.classList.add('live'); });
   return { ride, stop() { gone = true; stop.abort(); ride.stop(); cancelAnimationFrame(raf); } };
 }
 

@@ -16,9 +16,9 @@ export const metadata: Metadata = {
       process.env.URL ||
       'http://localhost:3000',
   ),
-  title: 'Classmate: an AI study partner for your homework',
-  description: 'A free app for students on Mac and Windows. Say what’s due and it remembers, reminds you, teaches you when you’re stuck and quizzes you before the test.',
-  openGraph: { title: 'Classmate', description: 'An AI study partner for your homework. It remembers, reminds, teaches and quizzes.', images: ['/mark.png'] },
+  title: 'Classmate: learn what your class did, even when you missed it',
+  description: 'AI can explain any lesson. But it wasn’t in your class. Classmate is a free study app for Mac and Windows: show it a friend’s notes, and it teaches you the part you missed.',
+  openGraph: { title: 'Classmate', description: 'AI can explain any lesson. But it wasn’t in your class. Show Classmate a friend’s notes, and it teaches you the part you missed.', images: ['/mark.png'] },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

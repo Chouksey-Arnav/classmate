@@ -1,5 +1,5 @@
 The 3D scene on Classmate's landing page
 
-Made for Classmate. The students, clothes, rooms, props, light, movement and drawing code are original. Shapes were built
-and the light was worked out in Blender with scripts. The handwriting on the pages is set in Caveat, and the other words in
+Made for Classmate. The classroom, desks, notes, cards, light, movement and drawing code are original. The room was modelled and
+its soft light worked out in Blender with a script. The handwriting on the notes is set in Caveat, and the other words in
 Newsreader and Plus Jakarta Sans, all under the SIL Open Font License.

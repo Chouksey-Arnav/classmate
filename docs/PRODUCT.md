@@ -575,37 +575,26 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page makes one point, then shows it in live 3D (rebuilt Jan 1, 2027)
+## The landing page is one live 3D moment (rebuilt Jan 1, 2027)
 `apps/web/src/app/page.tsx`, with the live picture in `apps/web/src/components/landing/live/` and the rest of the page's motion in
-`apps/web/src/components/landing/missed-day/`. Arnav asked for a page that explains the whole value, for anyone, with the main
-things at the top, the animation at the bottom, and not much scrolling. Four jobs in a list didn't do that, because any study app
-can claim them.
-- **The one point: AI can explain any lesson, but it wasn't in your class.** So Classmate starts from what your class did, and the
-  four things it does follow from that: it starts with your class, teaches you what you missed, checks you know it, and keeps track
-  of what's due.
-- **"Starts from your class" means the student shows it.** A photo, a page held up to the camera, or what's on the screen, or
-  Google Classroom where the school allows it. It doesn't ask classmates for notes: wherever that comes up, it says planned.
-- **Order:** the first screen, "What do you do when you miss a class?" with one lesson from start to finish, the 3D story, install
-  and questions. About 11 screens of scrolling.
-- **Words a stranger knows.** No course names, no US school terms, no slogans. Headlines say what happens.
-- **The story is one missed Tuesday.** Seven stops: the empty chair; a chatbot that wasn't there either; the pages from that class
-  flying across to him; the one line they all share becoming one card; small questions; a quiz; his chair again, with him in it.
-  The first four are one long shot that backs out of the classroom. It should make sense with the words covered.
-- **Classmate always looks the same** in the pictures: a dark pill with the logo, with cards dropping out from under it. Another
-  chatbot is the same shape in plain grey, with no one's name on it. People talk in cream bubbles.
-- **How it moves.** `timing.js` lists the stops. Scrolling flies to the next one at a set top speed, and letting go between two
-  takes you on to the nearest (`ride.js`). What happens at a stop runs on its own clock once you arrive.
-- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the places and the doorways between
-  them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
-- **For filming:** G plays the whole page (about 100 seconds), Shift and G plays a 15 second cut on the pitch's four beats, H
-  hides the menu, Esc stops.
-- **Files:** `public/landing`, loaded after the page's text. Everything is our own, see `public/landing/CREDITS.txt`.
-- **When it can't run:** with no WebGL the same scroll moves through still pictures; with Reduce Motion they're one under
-  another. Phones get pictures of their own. Redraw the stills when a scene changes.
-- **What isn't built is in one place,** the "Planned next" list under the comparison, in words only. Move one out only when it
-  ships.
-- **Google Classroom is not part of the main promise.** The first question in the FAQ says it can connect if the school allows it,
-  and that Canvas can't yet.
-- **Setup is said up front.** The first screen says it needs a free Google AI key, because "free, just talk to it" followed by a
-  surprise key felt like a trick to test readers.
-- **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.
+`apps/web/src/components/landing/one-moment/`. Arnav asked for a short page made for the Stevens judges: one glance has to be enough
+on a video, the situation has to fit every student, and the 3D has to look professional. So it is three screens of scrolling.
+
+- **The point:** AI can explain any lesson, but it wasn't in your class. Show Classmate your friends' notes and it teaches you what
+  you missed. Everyone has missed a day, so nothing else needs explaining.
+- **Five moments in one room:** the first screen, "You missed Tuesday." (your desk, empty), "Your friends were there." (notes lift off
+  the other desks and circle yours), "It teaches you what you missed." (they pour into the logo and come out as three cards: what you
+  missed, a small question, a quiz), "Walk in ready." (the next morning).
+- **No example twice.** Twelve pages of notes from twelve subjects, and each card uses another one. Change them in the picture files
+  `pages.webp` and `cards.webp`.
+- **Honest lines.** You show it the notes. Asking your friends for you is marked "Coming next" on the page. Setup (the Google AI key,
+  the first open warning), questions and what's planned are on `/start`, one press away.
+- **How the picture is made:** `draw.js` is a small WebGL renderer written for this room, with no library. Bounced light is worked out
+  beforehand and stored on the meshes, once for the sun and once for the sky, so the time of day can change. Sun and shadows, light
+  through paper, floor reflections, light shafts, depth of field and glow are live. `scene.js` says where everything is for any
+  place from 0 to 4; `ride.js` turns scrolling into that place. If a computer can't keep up, it draws softer instead of stuttering.
+- **Without 3D or with Reduce Motion** the page shows five still pictures of the same moments. Redraw them when the scene changes.
+- **Filming:** G plays the page by itself in 15.6 seconds, H hides the menu and buttons, Esc or a scroll stops it. Times are in
+  `timing.js`, matched to the pitch.
+- **Files:** `public/landing`, about 1.1 MB for the live version, loaded after the text. Everything is our own, see `CREDITS.txt`.
+
