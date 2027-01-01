@@ -11,12 +11,18 @@ import '@/components/landing/missed-day/landing.css';
 // "Desktop app". Anything else says "Planned" right beside it: take that label off only when the feature ships. No
 // invented users, schools or stats. No "first AI agent".
 //
-// The top of the page is a live 3D story (components/landing/live): one school day lived twice, first without Classmate and
-// then with it. Scrolling takes you from one place to the next and it always stops in front of something finished. The words
-// over it are ordinary page text, there from the start. With Reduce Motion, or where a browser can't draw it, still
-// pictures of the same moments stand in. Everything that isn't built yet is in one place, "What we're building next".
+// The order: what Classmate is and the four things it does, in plain view on the first screen; why not just a chatbot; then the
+// live 3D story at the bottom; then the download and the FAQ. Someone who has never heard of the app should get it from the
+// first screen alone, so every word there is plain, and no school system or country is assumed.
+//
+// The picture behind the first screen and the story is drawn live (components/landing/live). The words over it are ordinary page
+// text, there from the start. With Reduce Motion, or where a browser can't draw it, still pictures of the same moments stand in.
 
 const FAQ: [string, string][] = [
+  [
+    'How does it know what’s due?',
+    'You tell it, out loud or by typing. If your class uses Google Classroom and your school allows it, you can connect that too, and new homework lands on your list with its due date. Other school sites, like Canvas, aren’t connected yet.',
+  ],
   [
     'What else can it do?',
     'It looks at your screen or your paper and finds where your work went off track. Say “remind me at 9 to turn in the lab” and it chimes at 9. The focus timer remembers how long you like to work and how long you like to rest.',
@@ -47,38 +53,34 @@ const FAQ: [string, string][] = [
   ],
 ];
 
-// The four things Classmate does, and the stop where you see each one happen.
-const JOBS: [string, string, number][] = [
-  ['Knows what’s due', 'Pulls in your Google Classroom.', 3],
-  ['Gets you started', 'Say what you need and it opens.', 4],
-  ['Teaches the next step', 'Asks you one question at a time.', 5],
-  ['Checks you know it', 'Makes quizzes from your notes.', 6],
+// The four things Classmate does. The picture behind the first screen acts them out in this order.
+const JOBS: [string, string][] = [
+  ['It remembers', 'Say what’s due, and it’s on your list.'],
+  ['It reminds you', 'It speaks up before it’s too late.'],
+  ['It teaches you', 'Stuck? It asks smaller questions until you get it.'],
+  ['It quizzes you', 'It turns your notes into a practice test.'],
 ];
-// The day, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
-const DAY: { stop: number; shot: string; tone: 'light' | 'dark'; time: string; title: string; text: string; note?: string; list?: string[] }[] = [
-  { stop: 1, shot: 'late', tone: 'light', time: 'Without Classmate, 12:20 pm', title: 'Everyone knew but you.', text: 'Your calendar waited for you to type it in. A chatbot waited for you to ask. So lunch turned into homework.' },
-  { stop: 2, shot: 'rewind', tone: 'dark', time: 'The day before', title: 'So run that day again.', text: 'This time, with Classmate.' },
-  { stop: 3, shot: 'class', tone: 'light', time: '2:10 pm', title: 'You forget.\nIt doesn’t.', text: 'New homework in Google Classroom lands on your list with its due date, and Classmate reminds you.', note: 'Your school has to allow the connection. If it doesn’t, just tell Classmate what’s due.' },
-  { stop: 4, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'Say it, and it opens.', text: 'Ask out loud for your doc, a timer or something new on your list. All that’s left is question 1.' },
-  { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'In Learn mode, you show it the question you’re stuck on. It asks you something smaller, and you work your way there.', note: 'It looks at your screen only when you ask.' },
-  { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it shows you why, before the real test.' },
-  { stop: 7, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'You did the homework last night, and you know it.' },
-  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks you about homework nobody posted', 'Fits homework around your games', 'Shows you a similar one you solved', 'Study calls with people in your class'] },
+// The story, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
+const DAY: { stop: number | 'way'; shot?: string; tone: 'light' | 'dark'; time: string; title: string; text: string; note?: string }[] = [
+  { stop: 0, shot: 'late', tone: 'light', time: 'Without Classmate', title: 'You forgot your homework.', text: 'So you rush it at lunch. You don’t eat, and you don’t learn it.' },
+  { stop: 'way', tone: 'dark', time: 'One day earlier', title: 'Same day.\nNow with Classmate.', text: '' },
+  { stop: 1, shot: 'class', tone: 'light', time: 'In class', title: 'Tell it once.', text: 'Say it out loud to your computer. Now Classmate remembers, so you don’t have to.' },
+  { stop: 2, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'It reminds you.', text: 'You forgot again. Classmate didn’t. Ask, and it opens what you need to start.' },
+  { stop: 3, shot: 'page', tone: 'light', time: 'Stuck on question 7', title: 'It helps you think.', text: 'It doesn’t hand you the answer. It asks something smaller, then the next thing, until you get there yourself.', note: 'That’s Learn mode. It looks at your screen or paper only when you ask.' },
+  { stop: 4, shot: 'quiz', tone: 'dark', time: 'Before bed', title: 'It checks you know it.', text: 'Your own notes become a quiz. Get one wrong, and it tells you why.' },
+  { stop: 5, shot: 'lunch', tone: 'light', time: 'The next day', title: 'Same lunch. Two different days.', text: '' },
 ];
 // A typical chatbot, next to Classmate in Learn mode.
 const VERSUS: [string, string][] = [
-  ['You have to remember to ask.', 'It has your due dates and reminds you.'],
-  ['You copy, paste and explain.', 'It looks at your screen or your paper.'],
-  ['Ask, and you usually get the whole answer.', 'You get one step, then it’s your turn.'],
-  ['The chat ends and so does the help.', 'It quizzes you from your own notes.'],
+  ['Waits for you to ask.', 'Reminds you first.'],
+  ['You copy, paste and explain.', 'Looks at your screen or paper when you ask it to.'],
+  ['Usually just gives you the answer.', 'Gives you a small step. Then it’s your turn.'],
+  ['The chat ends, and so does the help.', 'Quizzes you from your own notes.'],
 ];
+// Not built yet. Move one out of here only when it ships.
+const NEXT = ['Asks after class if there’s homework', 'Fits homework around your games', 'Finds a similar question you solved before', 'Study calls with your classmates'];
 const at = (vars: Record<string, number>) => vars as CSSProperties;
 
-const REPLY: [string, boolean][] = [
-  ['Start with one idea:', false],
-  ['water moves toward the side with more salt.', true],
-  ['So if you drop a cell in salt water, which way does the water go?', false],
-];
 // Headings whose words come up one after another, and sentences that ink themselves in as you scroll to them.
 const Up = ({ children }: { children: string }) => (
   <h2 className="lp-rise lp-up">
@@ -89,24 +91,20 @@ const Up = ({ children }: { children: string }) => (
     ))}
   </h2>
 );
-const Ink = ({ children }: { children: string }) => (
-  <p data-ink>
-    {children.split(' ').map((w, i) => (
-      <span key={i}>{w} </span>
-    ))}
-  </p>
-);
-const words = (parts: [string, boolean][]) => parts.flatMap(([text, hot]) => text.split(' ').map((w) => ({ w, hot })));
-
 export default function Home() {
   return (
-    <div className="lp" id="top">
+    <div className="lp" id="top" data-view="hero">
       <MissedDay />
+      <canvas className="lp-live" aria-hidden />
+      <div className="lp-veil" aria-hidden />
+      <button type="button" className="lp-play" data-play hidden>
+        Pause
+      </button>
       <noscript>
-        <style>{'.lp .lp-rise, .lp .lp-item, .lp [data-ink] span, .lp .lp-bot i { opacity: 1; transform: none; grid-template-rows: 1fr } .lp .lp-up i { transform: none }'}</style>
+        <style>{'.lp .lp-rise { opacity: 1; transform: none } .lp .lp-up i { transform: none }'}</style>
       </noscript>
-      <a className="lp-skip" href="#features">
-        Skip to how it works
+      <a className="lp-skip" href="#why">
+        Skip to the page
       </a>
       <header className="lp-nav">
         <div className="lp-wrap">
@@ -114,8 +112,8 @@ export default function Home() {
             <Mark />
             Classmate
           </a>
-          <a href="#features">How it works</a>
-          <a href="#guardrails">Rules</a>
+          <a href="#why">Why Classmate</a>
+          <a href="#day">See it work</a>
           <a href="#faq">FAQ</a>
           <Link href="/web">Tasks &amp; timer</Link>
           <a className="lp-btn" href="#install">
@@ -125,216 +123,97 @@ export default function Home() {
       </header>
 
       <main>
-        <section className="lp-story whole" data-tone="light" aria-label="One school day, lived twice" style={at({ '--screens': SCREENS })}>
-          <div className="lp-scene">
-            <canvas aria-hidden />
-            <article className="lp-cap lp-say on" data-stop={0} data-tone="light">
-              <picture>
-                <source media="(max-width: 760px), (max-aspect-ratio: 9/10)" srcSet="/landing/first-phone.jpg" />
-                <img src="/landing/first.jpg" alt="Four friends eating lunch. A card from Classmate hangs above them: due tomorrow, AP World, questions 1 to 7, from Google Classroom." fetchPriority="high" />
-              </picture>
-              <div>
-                <h1>The AI that already knows your homework.</h1>
-                <p>Google Classroom lists it. Chatbots answer it. Classmate helps you do it, then checks that you learned it. Free for high school students on Mac and Windows.</p>
-                <div className="lp-go">
-                  <a className="lp-btn" href="#install">
-                    Get Classmate, free
-                  </a>
-                  <span className="lp-down">
-                    Scroll to see a day with it
-                  </span>
-                </div>
-              </div>
-            </article>
-            {DAY.map(({ stop, shot, tone, time, title, text, note, list }) => (
-              <article className="lp-cap" key={shot} data-stop={stop} data-tone={tone}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/landing/${shot}.jpg`} alt="" loading="lazy" width={1600} height={900} />
-                <div>
-                  <small className={list && 'soon'}>{time}</small>
-                  <h2>{title}</h2>
-                  {text && <p>{text}</p>}
-                  {note && <p className="lp-fine">{note}</p>}
-                  {list && (
-                    <ul>
-                      {list.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </article>
-            ))}
-            <article className="lp-cap" data-stop={9} data-tone="dark">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
-              <div>
-                <h2>{'From due\nto done.'}</h2>
-                <p>Classmate knew what was due, got you started, taught you the next step and checked that you knew it.</p>
-                <div className="lp-go">
-                  <a className="lp-btn" href="#install">
-                    Get Classmate, free
-                  </a>
-                </div>
-              </div>
-            </article>
-            <div className="lp-veil" aria-hidden />
-            <div className="lp-jobs">
-              <ol>
-                {JOBS.map(([name, text, stop]) => (
+        <section className="lp-hero">
+          <div className="lp-cap on" data-tone="light">
+            <picture>
+              <source media="(max-width: 760px), (max-aspect-ratio: 9/10)" srcSet="/landing/first-phone.jpg" />
+              <img src="/landing/first.jpg" alt="A student at a desk with a laptop. Classmate, a small dark pill with a logo, floats beside them and says: History homework, due tomorrow. I’ll remind you at 7:30." fetchPriority="high" />
+            </picture>
+            <div>
+              <h1>An AI study partner for your homework.</h1>
+              <p>Classmate is a free app for students. It sits on your computer, and you just talk to it.</p>
+              <ol className="lp-jobs">
+                {JOBS.map(([name, text], i) => (
                   <li key={name}>
-                    <button type="button" data-job={stop}>
-                      <i aria-hidden />
+                    <button type="button" data-job={i} className={i === 0 ? 'on' : undefined}>
                       <strong>{name}</strong>
                       <span>{text}</span>
                     </button>
                   </li>
                 ))}
               </ol>
-              <button type="button" data-play hidden>
-                Pause
-              </button>
+              <div className="lp-go">
+                <a className="lp-btn" href="#install">
+                  Get it free
+                </a>
+                <span className="lp-plain">Mac and Windows</span>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="lp-works lp-pinned" id="features">
-          <div className="lp-hold">
-            <div className="lp-wrap lp-room">
-              <div className="lp-path" aria-hidden>
-                <i />
-                <u />
-                <span className="on">Notes go in</span>
-                <span>AI finds the next step</span>
-                <span>Three questions come out</span>
+        <section className="lp-why" id="why">
+          <div className="lp-wrap">
+            <div className="lp-top">
+              <Up>Why not just use a chatbot?</Up>
+              <p className="lp-lede lp-rise">A chatbot answers questions. Classmate makes sure the homework gets done, and that you understand it.</p>
+            </div>
+            <div className="lp-table lp-rise" role="table" aria-label="A chatbot next to Classmate">
+              <div role="row">
+                <span role="columnheader">A chatbot</span>
+                <span role="columnheader">
+                  <Mark /> Classmate
+                </span>
               </div>
-              <div className="lp-cols">
-                <div className="lp-says">
-                  <div className="on">
-                    <h2>Show it what you have.</h2>
-                    <p className="lp-lede">Hold a friend’s notes up to the camera, or ask about what’s on your screen.</p>
-                  </div>
-                  <div>
-                    <h2>It finds your next step.</h2>
-                    <p className="lp-lede">It reads the page and gives you one thing to work out. Not the answer key.</p>
-                  </div>
-                  <div>
-                    <h2>Then you prove it.</h2>
-                    <p className="lp-lede">Tap an answer. Right or wrong, it tells you why.</p>
-                  </div>
+              {VERSUS.map(([them, us]) => (
+                <div role="row" key={us}>
+                  <span role="cell">{them}</span>
+                  <span role="cell">{us}</span>
                 </div>
-                <div className="lp-field">
-                  <div className="lp-app" role="group" aria-label="A sample conversation with Classmate">
-                    <header>
-                      <Mark />
-                      Classmate
-                      <em>Learn</em>
-                    </header>
-                    <div className="lp-chat">
-                      <div className="lp-item">
-                        <div>
-                          <div className="lp-snap">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src="/landing/note.jpg" alt="A page of notes about osmosis" width={500} height={650} />
-                          </div>
-                        </div>
-                      </div>
-                      <div className="lp-item">
-                        <div>
-                          <p className="lp-me">I missed bio on Tuesday. These are a friend’s notes. Where do I start?</p>
-                        </div>
-                      </div>
-                      <div className="lp-item wait">
-                        <div>
-                          <p className="lp-think">Reading the page</p>
-                        </div>
-                      </div>
-                      <div className="lp-item">
-                        <div>
-                          <p className="lp-bot" data-words>
-                            {words(REPLY).map(({ w, hot }, i, all) => (
-                              <span key={i}>
-                                {hot ? <b><i>{w}</i>{all[i + 1].hot && ' '}</b> : <i>{w}</i>}{!(hot && all[i + 1].hot) && ' '}
-                              </span>
-                            ))}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="lp-item">
-                        <div>
-                          <p className="lp-chips">
-                            <span data-pick>Out of the cell</span>
-                            <span>Into the cell</span>
-                            <span>Give me a hint</span>
-                          </p>
-                        </div>
-                      </div>
-                      <div className="lp-item">
-                        <div>
-                          <div className="lp-quiz" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p className="lp-note">A sample conversation, written for this page.</p>
+              ))}
+            </div>
+            <div className="lp-next lp-rise">
+              <b>Planned next</b>
+              <ul>
+                {NEXT.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
             </div>
           </div>
         </section>
 
-        <section className="lp-wrap lp-pad">
-          <div className="lp-top">
-            <Up>Why not just use a chatbot?</Up>
-            <p className="lp-lede lp-rise">Google Classroom lists the work. A chatbot answers what you ask. Classmate does the part in between: getting you started, unstuck and ready for the test.</p>
-          </div>
-          <div className="lp-table lp-rise" role="table" aria-label="A chatbot next to Classmate">
-            <div role="row">
-              <span role="columnheader">A chatbot</span>
-              <span role="columnheader">Classmate</span>
-            </div>
-            {VERSUS.map(([them, us]) => (
-              <div role="row" key={us}>
-                <span role="cell">{them}</span>
-                <span role="cell">{us}</span>
-              </div>
+        <section className="lp-story" id="day" data-tone="light" aria-label="One homework, without Classmate and with it" style={at({ '--screens': SCREENS })}>
+          <div className="lp-scene">
+            {DAY.map(({ stop, shot, tone, time, title, text, note }) => (
+              <article className={stop === 5 ? 'lp-cap lp-both' : 'lp-cap'} key={stop} data-stop={stop} data-tone={tone}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {shot && <img src={`/landing/${shot}.jpg`} alt="" loading="lazy" width={1600} height={900} />}
+                <div>
+                  <small>{time}</small>
+                  <h2>{title}</h2>
+                  {text && <p>{text}</p>}
+                  {note && <p className="lp-fine">{note}</p>}
+                </div>
+              </article>
             ))}
-          </div>
-        </section>
-
-        <section className="lp-wrap lp-pad" id="guardrails">
-          <div className="lp-top">
-            <Up>You still do the learning.</Up>
-          </div>
-          <ul className="lp-rules">
-            <li>
-              <b className="ok">Classmate does</b>
-              <Ink>Explains it step by step. Makes the notes, the plan and the practice quiz.</Ink>
-            </li>
-            <li>
-              <b className="you">Always yours</b>
-              <Ink>You take the test. You decide what gets handed in.</Ink>
-            </li>
-            <li>
-              <b className="no">Never</b>
-              <Ink>Submits, sends or buys without asking. Sells your data. Shows you ads.</Ink>
-            </li>
-          </ul>
-        </section>
-
-        <section className="lp-close lp-pinned" id="get">
-          <div className="lp-hold">
-            <div className="lp-mail">
-              <small>To: my teacher</small>
-              <p aria-label="Hi, I was absent yesterday. Did I miss anything important?" />
-            </div>
-            <div className="lp-answer">
-              <Mark />
-              <h2 className="lp-big">
-                <span>Yeah, probably.</span>
-                <span>But now you’ve got a Classmate.</span>
-              </h2>
-              <Download compact />
+            <article className="lp-cap" data-stop={6} data-tone="dark">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
+              <div>
+                <h2>{'You do the homework. It makes sure you can.'}</h2>
+                <p>Classmate remembers it, reminds you, teaches you and quizzes you.</p>
+                <div className="lp-go">
+                  <a className="lp-btn" href="#install">
+                    Get it free
+                  </a>
+                </div>
+              </div>
+            </article>
+            <div className="lp-dots" role="group" aria-label="Parts of the story">
+              {[...DAY.filter(({ stop }) => stop !== 'way').map(({ title }) => title), 'The whole day'].map((title, i) => (
+                <button type="button" key={title} data-go={i} aria-label={title} />
+              ))}
             </div>
           </div>
         </section>
@@ -366,8 +245,8 @@ export default function Home() {
               </li>
             </ol>
             <div className="lp-rise" id="faq">
-              {FAQ.map(([q, a], i) => (
-                <details key={q} open={i === 0}>
+              {FAQ.map(([q, a]) => (
+                <details key={q}>
                   <summary>{q}</summary>
                   <p>{a}</p>
                 </details>
