@@ -66,9 +66,11 @@ const AUTO_HINT =
  *  Auto sets it up and they write it (shared/autoScope.ts). */
 export function autoOffer(task: string, scope: AutoScope): string {
   const t = task.trim();
-  const homework = DO_WORK.test(t) || (OPEN_AND_DO.test(t) && WRITE_IT.test(t));
+  const homework = DO_WORK.test(t) || (OPEN_AND_DO.test(t) && WRITE_IT.test(t)) || (AUTO_HINT.test(t) && HOMEWORK.test(t));
   return homework && scope === 'prep' ? 'I’ll set it up so you can write it. Want me to run that on Auto?' : 'Want me to run this on Auto?';
 }
+/** Work a student hands in. Narrower than WORK, so "handle my notes" isn't called homework. */
+const HOMEWORK = /\b(?:home\s?work|hw|assignments?|essays?|worksheets?|papers?|lab\s+reports?|problem\s+sets?|psets?|discussion\s+posts?|book\s+reports?)\b/i;
 const WRITE_IT = new RegExp(String.raw`\b(?:write|do|finish|complete|answer|fill|draft)\b.*\b${WORK}\b`, 'i');
 // Short on-screen actions that need the screen ("normal mode"). "Type …" and "press …" are NOT here: the chat model
 // does those itself in one reply (<type>, <keys>; shared/quickHands.ts), with the text from its own head, instead of

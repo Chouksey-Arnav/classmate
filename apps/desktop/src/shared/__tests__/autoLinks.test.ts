@@ -63,7 +63,9 @@ test('Auto is told to get the link first, learn as it goes, and never hand the j
   const p = desktopSystemPrompt('auto', { memories: [] });
   assert.match(p, /GET WHAT YOU NEED FIRST/);
   assert.match(p, /call remember/);
-  assert.match(p, /NEVER HAND THE JOB BACK/);
+  // By default the job is the setup (shared/autoScope.ts); with "Finish it for me" it's the whole thing.
+  assert.match(p, /do every setup step yourself and don't hand those back/);
+  assert.match(desktopSystemPrompt('auto', { memories: [], autoScope: 'finish' }), /NEVER HAND THE JOB BACK/);
 });
 
 // ---------- Classmate Voice shortcuts: double taps ----------

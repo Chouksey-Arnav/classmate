@@ -81,3 +81,21 @@ test('"do my homework" offers to set it up, or to finish it only if they chose t
   }
   assert.equal(autoOffer('open google docs and research mitosis', 'prep'), 'Want me to run this on Auto?');
 });
+
+test('homework Auto guessed from looser words says it will be set up too', () => {
+  for (const t of ['take care of my bio assignment', 'handle my history essay', 'get my math homework done', 'work on my lab report for me', 'answer the worksheet questions while I am in the shower']) {
+    assert.equal(parseDesktopIntent(t).kind, 'auto', t);
+    assert.match(autoOffer(t, 'prep'), /set it up so you can write it/, t);
+  }
+  for (const t of ['take care of my calendar', 'handle my downloads folder']) assert.equal(autoOffer(t, 'prep'), 'Want me to run this on Auto?', t);
+});
+
+test('auto scope: leaving the writing to them counts as done, and only then', () => {
+  const prep = desktopSystemPrompt('auto', { memories: [] });
+  assert.doesNotMatch(prep, /NEVER HAND THE JOB BACK/);
+  assert.match(prep, /SETTING IT UP IS THE WHOLE JOB/);
+  const finish = desktopSystemPrompt('auto', { memories: [], autoScope: 'finish' });
+  assert.match(finish, /NEVER HAND THE JOB BACK/);
+  assert.doesNotMatch(finish, /SETTING IT UP/);
+  for (const p of [prep, finish]) assert.doesNotMatch(p, /SCOPE_LINE|FINISH_LINE|HAND_BACK_LINE/);
+});
