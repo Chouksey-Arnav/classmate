@@ -63,7 +63,7 @@ const DAY: { stop: number; shot: string; tone: 'light' | 'dark'; time: string; t
   { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'In Learn mode, you show it the question you’re stuck on. It asks you something smaller, and you work your way there.', note: 'It looks at your screen only when you ask.' },
   { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it shows you why tonight, before the real test.' },
   { stop: 7, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'You did the homework last night, and you know it.' },
-  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks after class, in case nobody posted it', 'Fits homework around your games', 'Finds one like it you already solved', 'Study calls with people in your class'] },
+  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks you about homework nobody posted', 'Fits homework around your games', 'Finds one like it you already solved', 'Study calls with people in your class'] },
 ];
 // A typical chatbot, next to Classmate in Learn mode.
 const VERSUS: [string, string][] = [
