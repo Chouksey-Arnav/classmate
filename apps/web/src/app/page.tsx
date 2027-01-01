@@ -43,7 +43,7 @@ const MOMENTS: Moment[] = [
     title: 'It teaches you what you missed.',
     text: 'It puts the notes together, asks you small questions, then checks you’ve got it.',
   },
-  { shot: 'ready', alt: 'Morning light fills the classroom. The board says Wednesday.', tone: 'light', title: 'Walk in ready.', text: 'Lesson learned. Quiz done. Homework on your list, with a reminder.' },
+  { shot: 'ready', alt: 'Morning light fills the classroom. The board says Wednesday.', tone: 'light', title: 'Walk in ready.', text: 'Tuesday’s lesson, learned before Wednesday’s class.', note: 'Classmate also keeps your homework list and reminds you what’s due.' },
 ];
 const vars = { '--screens': SCREENS } as CSSProperties;
 
