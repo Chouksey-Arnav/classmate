@@ -51,7 +51,7 @@ const FAQ: [string, string][] = [
 const JOBS: [string, string, number][] = [
   ['Knows what’s due', 'Pulls in your Google Classroom.', 3],
   ['Gets you started', 'Say what you need and it opens.', 4],
-  ['Teaches the next step', 'Looks when you ask.', 5],
+  ['Teaches the next step', 'Asks you one question at a time.', 5],
   ['Checks you know it', 'Makes quizzes from your notes.', 6],
 ];
 // The day, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
@@ -61,9 +61,9 @@ const DAY: { stop: number; shot: string; tone: 'light' | 'dark'; time: string; t
   { stop: 3, shot: 'class', tone: 'light', time: '2:10 pm', title: 'You forget.\nIt doesn’t.', text: 'New homework in Google Classroom lands on your list with its due date, and Classmate reminds you.', note: 'Your school has to allow the connection. If it doesn’t, just tell Classmate what’s due.' },
   { stop: 4, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'Say it, and it opens.', text: 'Ask out loud for your doc, a timer or something new on your list. All that’s left is question 1.' },
   { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'In Learn mode, you show it the question you’re stuck on. It asks you something smaller, and you work your way there.', note: 'It looks at your screen only when you ask.' },
-  { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it shows you why tonight, before the real test.' },
+  { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it shows you why, before the real test.' },
   { stop: 7, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'You did the homework last night, and you know it.' },
-  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks you about homework nobody posted', 'Fits homework around your games', 'Finds one like it you already solved', 'Study calls with people in your class'] },
+  { stop: 8, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks you about homework nobody posted', 'Fits homework around your games', 'Shows you a similar one you solved', 'Study calls with people in your class'] },
 ];
 // A typical chatbot, next to Classmate in Learn mode.
 const VERSUS: [string, string][] = [
@@ -135,7 +135,7 @@ export default function Home() {
               </picture>
               <div>
                 <h1>The AI that already knows your homework.</h1>
-                <p>It connects to Google Classroom, then helps you start, get unstuck and learn it. Free for high school students, on Mac and Windows.</p>
+                <p>Google Classroom lists it. Chatbots answer it. Classmate helps you do it, then checks that you learned it. Free for high school students on Mac and Windows.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
                     Get Classmate, free
@@ -170,7 +170,7 @@ export default function Home() {
               <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
               <div>
                 <h2>{'From due\nto done.'}</h2>
-                <p>Google Classroom lists it. A chatbot answers it. Classmate helps you do it, then checks that you learned it.</p>
+                <p>Classmate knew what was due, got you started, taught you the next step and checked that you knew it.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
                     Get Classmate, free
