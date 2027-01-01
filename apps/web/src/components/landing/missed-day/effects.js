@@ -1,7 +1,7 @@
 // Everything that moves on the landing page after it loads: the live story's controls, the sample chat, the quiz, the
 // email. The markup is rendered by app/page.tsx; this only changes styles, classes and the empty boxes (quiz and email),
 // and it can be started and stopped any number of times.
-const { abs, floor } = Math;
+const { abs } = Math;
 const clamp = (x) => Math.min(Math.max(x, 0), 1), ease = (x) => { const k = clamp(x); return k * k * (3 - 2 * k); }, part = (x, from, to) => ease((x - from) / (to - from));
 
 const QUIZ = [
@@ -21,20 +21,14 @@ export function start(root) {
   const near = (el, room = 0.1) => { const r = el.getBoundingClientRect(); return r.bottom > -innerHeight * room && r.top < innerHeight * (1 + room); };
 
   // ---------- the live story at the top: see ../live. Its code and files load after the page's own text ----------
-  const story = $('.lp-story'), button = $('[data-play]', story); let live = null, ended = false, glideAfter = 0, glide = 0, carry = 0, raf = 0, before = 0;
-  const label = () => { button.textContent = live.paused ? 'Play' : ended ? 'Replay' : 'Pause'; };
-  const flat = () => story.classList.add('flat');
-  if (calm) flat();
-  else import('../live/stage.js').then(({ startStory }) => stop.signal.aborted ? null : startStory(story, { onDone() { ended = true; label(); if (glideAfter) { glide = glideAfter; glideAfter = 0; } } })).then((s) => {
-    if (stop.signal.aborted) { s?.stop(); return; } if (!s) { flat(); return; } live = s; button.hidden = false; label();
-    on(button, 'click', () => { if (live.paused) live.paused = false; else if (ended) { ended = false; live.replay(); } else live.paused = true; label(); });
-  }).catch(flat);
-
-  // for filming: a steady glide down the page
-  const frame = (now) => {
-    raf = requestAnimationFrame(frame); const gap = (now - before) / 1000; before = now; if (!glide || gap > 0.5) return;
-    carry += glide * innerHeight * Math.min(gap, 0.05); const step = floor(carry); carry -= step; if (step) { const open = through(close) < 1; scrollBy({ top: step, behavior: 'instant' }); if (open && through(close) >= 1) glide = 0; }
-  };
+  const story = $('.lp-story'), button = $('[data-play]', story); let live = null;
+  const label = () => { button.textContent = live.ride.paused ? 'Play' : 'Pause'; };
+  const begin = (s) => { live = s; $$('[data-job]', story).forEach((el) => on(el, 'click', () => s.ride.jump(+el.dataset.job))); };
+  if (calm) story.classList.add('flat');
+  else import('../live/stage.js').then(async ({ startStory, startPictures }) => {
+    if (stop.signal.aborted) return; const s = await startStory(story).catch(() => null); if (stop.signal.aborted) { s?.stop(); return; }
+    begin(s || startPictures(story)); if (!s) return; button.hidden = false; label(); on(button, 'click', () => { live.ride.pause(!live.ride.paused); label(); });
+  }).catch(() => story.classList.add('flat'));
 
   // ---------- what goes in, what comes out ----------
   const works = $('.lp-works'), says = $$('.lp-says > div', works), items = $$('.lp-item', works), nodes = $$('.lp-path span', works), rail = $('.lp-path i', works), dot = $('.lp-path u', works), replyWords = $$('[data-words] i', works), pickMe = $('[data-pick]', works), quiz = $('.lp-quiz', works);
@@ -79,13 +73,12 @@ export function start(root) {
   on(window, 'scroll', scrolled, { passive: true }); on(window, 'resize', scrolled);
   const seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { threshold: 0.25 }); $$('.lp-rise').forEach((el) => seen.observe(el));
 
-  // ---------- for filming: G plays the first screen from the start and then glides down at a steady speed (1 to 4 set it), H hides the menu
-  // and the pause button, Esc stops, and it stops by itself on the ending line ----------
-  const speeds = { 1: 0.16, 2: 0.24, 3: 0.36, 4: 0.55 };
-  on(window, 'keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName || '')) return; const k = e.key.toLowerCase(); if (k === 'g') { if (glide || glideAfter) glide = glideAfter = 0; else if (!calm && scrollY < innerHeight * 0.5) { scrollTo({ top: 0, behavior: 'instant' }); if (live) { ended = false; live.paused = false; live.replay(); label(); glideAfter = speeds[2]; } else glide = speeds[2]; } else glide = speeds[2]; } else if (speeds[k] && glide) glide = speeds[k]; else if (speeds[k] && glideAfter) glideAfter = speeds[k]; else if (k === 'h') root.classList.toggle('quiet'); else if (k === 'escape') glide = glideAfter = 0; });
-  for (const type of ['wheel', 'touchstart', 'pointerdown']) on(window, type, () => { glide = glideAfter = 0; }, { passive: true });
+  // ---------- for filming: G plays the whole story from the top at reading speed, Shift and G plays a short cut of it, H hides
+  // the menu and the pause button, and Esc or your own scroll stops ----------
+  on(window, 'keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey || !live || /input|textarea|select/i.test(e.target.tagName || '')) return; const k = e.key.toLowerCase(); if (k === 'g') live.ride.film(e.shiftKey); else if (k === 'h') root.classList.toggle('quiet'); else if (k === 'escape') live.ride.halt(); });
+  for (const type of ['wheel', 'touchstart', 'pointerdown']) on(window, type, () => live?.ride.halt(), { passive: true });
 
-  drawQuiz(0); scrolled(); raf = requestAnimationFrame(frame);
+  drawQuiz(0); scrolled();
 
-  return () => { stop.abort(); cancelAnimationFrame(raf); seen.disconnect(); live?.stop(); };
+  return () => { stop.abort(); seen.disconnect(); live?.stop(); };
 }

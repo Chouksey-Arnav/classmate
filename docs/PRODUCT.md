@@ -575,30 +575,34 @@ keystroke, drag and scroll it receives. It runs three times: Accessibility off, 
   `docs/MAC_APP_STORE.md`): Mac App Store apps must be sandboxed (guideline 2.4.5(i)), App Review has rejected apps
   for posting events under 2.4.5, and self-updating is not allowed there (2.4.5(vii)).
 
-## The landing page opens on a live 3D story (Dec 31, 2026)
+## The landing page opens on a live 3D story (Dec 31, 2026, rebuilt Jan 1, 2027)
 `apps/web/src/app/page.tsx`, with the story in `apps/web/src/components/landing/live/` and the rest of the page's motion in
-`apps/web/src/components/landing/missed-day/`. Most people never scroll, so the first screen has to explain the whole app by
-itself. It replaced an eight second film, which Arnav turned down: it felt like a film, and the students behind looked wrong.
-- **The story follows one AP World homework sheet.** First screen, by itself: a student rushes it at lunch without eating,
-  then five things turn up (catch it, plan it, learn it, do it together, keep it), the sheet gets done and they eat. It then
-  keeps going quietly and follows the pointer. Scrolling flies through the same story: the lunch room, back through the clock
-  to class, through the phone into a day of time blocks, through the page into old homework, a house at night with four
-  students on a call, and out of its window to the next day's lunch, finished.
-- **It's live, not recorded.** `rig.js` works out every pose each frame (where to look, what to hold, blinking, breathing),
-  `story.js` holds the six places and the doorways between them, `draw.js` is a small WebGL renderer, `stage.js` ties it to
-  the scroll and the page. No 3D library. `timing.js` sets how long each place lasts.
-- **Files:** `public/landing`, about 3.5 MB, loaded after the page's text. Shapes and light were made with scripts in Blender.
-  Everything is our own, see `public/landing/CREDITS.txt`. Nothing comes from any other website.
-- **When it can't run** (Reduce Motion, no WebGL, a very slow graphics card) the same moments show as still pictures with the
-  same words. On a slow computer it draws softer before it stutters. Off screen and in a hidden tab it stops. There's a pause
-  button.
-- **What isn't built says Planned, every time.** The after class question, planning round a game, "You did this before", study
-  calls, the borrowed list and the next day question are planned. "Works today" lines are only for what the desktop app or the
-  web page does now. Take a Planned label off only when it ships.
-- **Below it:** how it works with a sample chat and a real three question quiz, Classmate next to an answer bot, the rules, the
+`apps/web/src/components/landing/missed-day/`. The first version followed one homework sheet through five steps. Arnav liked
+the animations but it went too fast and made Classmate look like a homework tracker, so the story is now about the whole app.
+- **The one sentence:** Classmate is a free AI for high school students that already knows their classes and what's due, gets
+  them started, teaches the next step instead of giving the answer, and checks they really know it. A chatbot only answers
+  when you ask.
+- **The story is one school day lived twice.** Lunch with it, lunch without it, then the clock runs back: class (the homework
+  lands on the list), the sky over his game and dinner, his desk (he says it and it opens), a valley made of the worksheet (one
+  question at a time puts down a stone, and he makes the last jump), a quiz under the moon, a house with what's planned, the
+  next day's lunch, and then every place at once, set round a clock.
+- **Ten stops.** `timing.js` lists them. Scrolling flies to the next one at a set top speed, and letting go between two takes
+  you on to the nearest finished one (`ride.js`). What happens at a stop runs on its own clock once you arrive, so a fast
+  scroller still sees it.
+- **It's live, not recorded.** `rig.js` works out every pose each frame, `story.js` holds the nine places and the doorways
+  between them, `draw.js` is a small WebGL renderer, `stage.js` loads and draws. No 3D library.
+- **For filming:** G plays the whole day at reading speed (about 90 seconds), Shift and G plays a short cut (about 15 seconds:
+  the list, the next step, the quiz, the whole day), H hides the menu, Esc stops.
+- **Files:** `public/landing`, about 3.5 MB to start and 2.3 MB more on the way, loaded after the page's text. Everything is our
+  own, see `public/landing/CREDITS.txt`. Nothing comes from any other website.
+- **When it can't run:** with no WebGL the same scroll moves through still pictures; with Reduce Motion they're one under
+  another. Same words either way. On a slow computer it draws softer before it stutters. Off screen and in a hidden tab it stops.
+  There's a pause button.
+- **What isn't built is in one place,** the house, under "Planned": the after class question, planning round a game, "You did
+  this before" and study calls. Move one out only when it ships.
+- **Claims the story makes, and where they live:** Google Classroom work turning into tasks with due dates and reminders, if the
+  school allows the connection; opening an app, adding a task and starting a timer by voice; Learn mode's one step at a time
+  from the screen or paper; quizzes from notes that say why.
+- **Below it:** how it works with a sample chat and a real three question quiz, a chatbot next to Classmate, the rules, the
   email, install, FAQ.
 - **Auto mode is described honestly** in the FAQ (it can finish work, or only set it up), as the Dec 13 decision asked.
-  "Guided steps, never shortcuts" came off the page because Auto's default makes it untrue.
-- **No timed download popup on the landing page.** It landed on top of the story. Locked features still open it.
-- **For filming the page:** press G at the top to play the first screen from the start and then glide down (1 to 4 set the
-  speed), H to hide the menu and the pause button, Esc to stop. It stops by itself on the ending line.
