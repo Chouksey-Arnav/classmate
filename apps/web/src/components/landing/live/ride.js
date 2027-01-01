@@ -45,7 +45,9 @@ export function startRide(section, { ages, still, onPause }) {
       if (where < 0 || !seen || still) { where = g; speed = 0; }
       else if (!cutTo) {
         // far away: fade across instead of racing through the whole day
-        if (Math.abs(d) > 4.2 && !cutting && !film) cut(g, 0); else { const most = 0.62 * Math.max(1, Math.abs(d) / 1.9), want = clamp(d * 2.6, -most, most); speed += (want - speed) * (1 - Math.exp(-dt * 4.2)); where += speed * dt; if (Math.abs(d) < 0.0006 && Math.abs(speed) < 0.004) { where = g; speed = 0; } where = clamp(where, 0, 9); }
+        if (Math.abs(d) > 4.2 && !cutting && !film) cut(g, 0); else {
+          // the sky over his afternoon and the last pull back take their time
+          const most = 0.62 * Math.max(1, Math.abs(d) / 2.2) * (where > 2.95 && where < 4 ? 0.62 : where > 8.35 ? 0.72 : 1), want = clamp(d * 2.6, -most, most); speed += (want - speed) * (1 - Math.exp(-dt * 4.2)); where += speed * dt; if (Math.abs(d) < 0.0006 && Math.abs(speed) < 0.004) { where = g; speed = 0; } where = clamp(where, 0, 9); }
       }
       words(); return where;
     },

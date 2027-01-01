@@ -58,9 +58,9 @@ const JOBS: [string, string, number][] = [
 const DAY: { stop: number; shot: string; tone: 'light' | 'dark'; time: string; title: string; text: string; note?: string; list?: string[] }[] = [
   { stop: 1, shot: 'late', tone: 'light', time: 'Without it, 12:20 pm', title: 'Everyone knew but you.', text: 'Your calendar waited for you to type it in. A chatbot waited for you to ask. Nobody was keeping track.' },
   { stop: 2, shot: 'rewind', tone: 'dark', time: 'The day before', title: 'So run that day again.', text: 'This time, with Classmate.' },
-  { stop: 3, shot: 'class', tone: 'light', time: '2:10 pm', title: 'You forget. It doesn’t.', text: 'New homework in Google Classroom lands on your list with its due date, and Classmate reminds you.', note: 'Your school has to allow the connection. If it doesn’t, just tell Classmate what’s due.' },
+  { stop: 3, shot: 'class', tone: 'light', time: '2:10 pm', title: 'You forget.\nIt doesn’t.', text: 'New homework in Google Classroom lands on your list with its due date, and Classmate reminds you.', note: 'Your school has to allow the connection. If it doesn’t, just tell Classmate what’s due.' },
   { stop: 4, shot: 'desk', tone: 'dark', time: '7:30 pm', title: 'Say it, and you’re started.', text: 'Ask for your doc, your list or a timer, and it’s there before you can put it off.' },
-  { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer. The next step.', text: 'Show it the question you’re stuck on. It finds where you got lost and asks the one thing that gets you moving. You do the rest.' },
+  { stop: 5, shot: 'page', tone: 'light', time: '7:45 pm', title: 'Not the answer.\nThe next step.', text: 'Show it the question you’re stuck on. It finds where you got lost and asks the one thing that gets you moving. You do the rest.' },
   { stop: 6, shot: 'quiz', tone: 'dark', time: '9:40 pm', title: 'Now prove you know it.', text: 'It turns your notes into a quiz. Miss one and it tells you why tonight, so the test doesn’t have to.' },
   { stop: 7, shot: 'house', tone: 'dark', time: 'Planned', title: 'What we’re building next.', text: '', list: ['Asks after class if there’s homework', 'Fits homework around your game', 'Shows you where you solved this before', 'Study calls with people in your class'] },
   { stop: 8, shot: 'lunch', tone: 'light', time: '12:20 pm, the next day', title: 'Lunch is for lunch.', text: 'The homework’s done, and this time you actually get it.' },
@@ -131,7 +131,7 @@ export default function Home() {
             <article className="lp-cap lp-say on" data-stop={0} data-tone="light">
               <picture>
                 <source media="(max-width: 760px), (max-aspect-ratio: 9/10)" srcSet="/landing/first-phone.jpg" />
-                <img src="/landing/first.jpg" alt="Four friends at a lunch table. Three are eating. One is rushing through homework, lunch untouched." fetchPriority="high" />
+                <img src="/landing/first.jpg" alt="Four friends eating lunch. A card from Classmate hangs above them: due tomorrow, AP World, questions 1 to 7, from Google Classroom." fetchPriority="high" />
               </picture>
               <div>
                 <h1>The AI that already knows your homework.</h1>
@@ -169,7 +169,7 @@ export default function Home() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/landing/day.jpg" alt="" loading="lazy" width={1600} height={900} />
               <div>
-                <h2>One day. One Classmate.</h2>
+                <h2>{'One day.\nOne Classmate.'}</h2>
                 <p>A chatbot answers a question and waits for the next one. Classmate stays with you the whole day.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
