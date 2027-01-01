@@ -51,7 +51,7 @@ const FAQ: [string, string][] = [
 const JOBS: [string, string, number][] = [
   ['Knows what’s due', 'Pulls in your Google Classroom.', 3],
   ['Gets you started', 'Say what you need and it opens.', 4],
-  ['Teaches the next step', 'Looks at your page when you ask.', 5],
+  ['Teaches the next step', 'Looks when you ask.', 5],
   ['Checks you know it', 'Makes quizzes from your notes.', 6],
 ];
 // The day, stop by stop. tone says whether the words sit on a light or a dark part of the picture.
@@ -135,7 +135,7 @@ export default function Home() {
               </picture>
               <div>
                 <h1>The AI that already knows your homework.</h1>
-                <p>Classmate connects to your Google Classroom, so it knows what’s due. Then it helps you start, get unstuck and learn it. Free, for high school students on Mac and Windows.</p>
+                <p>It connects to Google Classroom, then helps you start, get unstuck and learn it. Free for high school students, on Mac and Windows.</p>
                 <div className="lp-go">
                   <a className="lp-btn" href="#install">
                     Get Classmate, free
